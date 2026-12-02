@@ -1194,3 +1194,478 @@ body:has(.org-setup-hero-page) {
     inset 0 1px 1px rgba(255, 255, 255, 0.9) !important;
 }
 
+/* ── Step 3: Light-Mode place search, GPS & IP helpers ───────────── */
+
+.org-workplace-location-card .org-place-search-input {
+  position: relative;
+  min-width: 240px;
+}
+
+.org-workplace-location-card .org-place-search-input .input-group-text {
+  background: #FFFFFF !important;
+  border: 1px solid #E4DCCB !important;
+  border-right: 0 !important;
+  border-radius: 10px 0 0 10px !important;
+  box-shadow: none !important;
+}
+
+.org-workplace-location-card .org-place-search-input .form-control {
+  background: #FFFFFF !important;
+  border: 1px solid #E4DCCB !important;
+  border-left: 0 !important;
+  border-radius: 0 10px 10px 0 !important;
+  box-shadow: none !important;
+  color: #2B2A27 !important;
+}
+
+.org-workplace-location-card .org-place-search-input .form-control:focus {
+  border-color: #C8A45C !important;
+  box-shadow: 0 0 0 3px rgba(200, 164, 92, 0.18) !important;
+}
+
+.org-place-results {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  background: #FFFFFF;
+  border: 1px solid #E4DCCB;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(91, 74, 43, 0.14);
+  padding: 6px;
+}
+
+.org-place-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #2B2A27;
+  cursor: pointer;
+}
+
+.org-place-result:hover,
+.org-place-result:focus-visible {
+  background: #FBF7EE;
+  outline: none;
+}
+
+.org-place-result-icon {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #F4F1EA;
+  color: #B58129;
+}
+
+.org-place-result-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.org-place-result-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #2B2A27;
+}
+
+.org-place-result-meta,
+.org-place-result-coords {
+  font-size: 11px;
+  color: #7A7670;
+}
+
+.org-place-result-coords {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #A36F1E;
+}
+
+.org-place-result-empty {
+  padding: 12px;
+  font-size: 12px;
+  color: #7A7670;
+  text-align: center;
+}
+
+.org-location-notice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.org-location-notice.is-success {
+  background: #F1F7F2;
+  border: 1px solid #CEE6D3;
+  color: #2F6B3B;
+}
+
+.org-location-notice.is-error {
+  background: #FFF4F4;
+  border: 1px solid #F2D0D0;
+  color: #A33A3A;
+}
+
+/* ── High-contrast visible input boxes (all setup steps) ─────────── */
+
+.org-setup-form-page .input-group {
+  background: #FFFFFF !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+.org-setup-form-page .input-group-text:first-child {
+  background: #FFFFFF !important;
+  border: 1px solid #CBD5E1 !important;
+  border-right: 0 !important;
+  border-radius: 8px 0 0 8px !important;
+  box-shadow: none !important;
+  color: #475569 !important;
+}
+
+.org-setup-form-page .form-control,
+.org-setup-form-page .form-select,
+.org-setup-form-page input,
+.org-setup-form-page select,
+.org-setup-form-page textarea {
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: #0F172A !important;
+  font-size: 13.5px !important;
+  min-height: 38px !important;
+  padding: 8px 12px !important;
+}
+
+.org-setup-form-page .input-group > .form-control {
+  border-left: 0 !important;
+  border-radius: 0 8px 8px 0 !important;
+}
+
+.org-setup-form-page .form-control::placeholder,
+.org-setup-form-page input::placeholder,
+.org-setup-form-page textarea::placeholder {
+  color: #94A3B8 !important;
+  opacity: 1 !important;
+}
+
+.org-setup-form-page .form-control:focus,
+.org-setup-form-page .form-select:focus,
+.org-setup-form-page input:focus,
+.org-setup-form-page select:focus,
+.org-setup-form-page textarea:focus {
+  border-color: #0F766E !important;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14) !important;
+  outline: none !important;
+}
+
+.org-setup-form-page .input-group:focus-within {
+  background: #FFFFFF !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.org-setup-form-page .input-group:focus-within .input-group-text:first-child {
+  border-color: #0F766E !important;
+  color: #0F766E !important;
+}
+
+.org-setup-form-page .form-control.is-invalid,
+.org-setup-form-page input.is-invalid,
+.org-setup-form-page .input-group:has(.is-invalid) .form-control {
+  border-color: #DC2626 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12) !important;
+}
+
+/* Action buttons: dark, high-contrast text on visible fills/borders */
+.org-setup-form-page .btn-ui-outline-primary,
+.org-setup-form-page .btn-ui-outline-secondary,
+.org-setup-form-page .btn-outline-primary,
+.org-setup-form-page .btn-outline-secondary {
+  background: #FFFFFF !important;
+  border: 1px solid #94A3B8 !important;
+  color: #0F172A !important;
+  font-weight: 700 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+}
+
+.org-setup-form-page .btn-ui-outline-primary:hover,
+.org-setup-form-page .btn-ui-outline-secondary:hover,
+.org-setup-form-page .btn-outline-primary:hover,
+.org-setup-form-page .btn-outline-secondary:hover {
+  background: #F1F5F9 !important;
+  border-color: #0F766E !important;
+  color: #0F172A !important;
+}
+
+.org-master-toolbar .btn-ui-primary,
+.org-master-toolbar .btn-primary {
+  background: #0F766E !important;
+  background-color: #0F766E !important;
+  border: 1px solid #0F766E !important;
+  color: #FFFFFF !important;
+  font-weight: 700 !important;
+}
+
+.org-master-toolbar .btn-ui-primary:hover,
+.org-master-toolbar .btn-primary:hover {
+  background: #115E59 !important;
+  border-color: #115E59 !important;
+  color: #FFFFFF !important;
+}
+
+/* ── Step 4: two clean cards with status pills and single-row grids ── */
+
+.org-master-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.org-master-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border: 1px solid #FED7AA;
+  border-radius: 12px;
+  background: #FFFBF5;
+}
+
+.org-master-card {
+  border: 1px solid #E2E8F0;
+  border-radius: 14px;
+  background: #FFFFFF;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.org-master-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+.org-master-preset-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #B45309;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.org-master-preset-link:hover {
+  color: #92400E;
+}
+
+.org-master-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.org-master-section {
+  border: 1px solid #EEF2F7;
+  border-radius: 10px;
+  background: #FFFFFF;
+  padding: 12px;
+}
+
+.org-master-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.org-master-status {
+  border: 1px solid;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.org-master-status.is-complete {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+  color: #047857;
+}
+
+.org-master-status.is-required {
+  background: #FFFBEB;
+  border-color: #FDE68A;
+  color: #B45309;
+}
+
+.org-master-status.is-optional {
+  background: #F8FAFC;
+  border-color: #E2E8F0;
+  color: #64748B;
+}
+
+.org-master-grid {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+}
+
+.org-master-grid--two {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 62px;
+}
+
+.org-master-grid--three {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1fr) 62px;
+}
+
+.org-master-grid--four {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 0.9fr) 62px;
+}
+
+.org-master-head {
+  margin-bottom: 6px;
+}
+
+.org-master-head span {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748B;
+  white-space: nowrap !important;
+}
+
+/* ACTION is a single-line header in every Step 4 grid */
+.org-master-head span:last-child {
+  min-width: 62px;
+  white-space: nowrap !important;
+  overflow: visible;
+}
+
+.org-master-row {
+  margin-bottom: 8px;
+}
+
+.org-master-row .form-control,
+.org-master-row .form-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px !important;
+  padding: 6px 9px !important;
+  font-size: 12.5px !important;
+  border-radius: 8px !important;
+}
+
+.org-master-row > .btn {
+  width: 36px;
+  height: 34px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.org-weekday-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+}
+
+.org-weekday-pills {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.org-weekday-pill {
+  border: 1px solid #CBD5E1;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: #475569;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.org-weekday-pill:hover {
+  border-color: #0F766E;
+  color: #0F766E;
+}
+
+.org-weekday-pill.is-active {
+  background: #0F766E;
+  border-color: #0F766E;
+  color: #FFFFFF;
+}
+
+.org-master-section-footer {
+  margin-top: 8px;
+}
+
+.org-master-add-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #0F766E;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.org-master-add-link:hover {
+  color: #115E59;
+  text-decoration: underline;
+}
+
+@media (max-width: 767px) {
+  .org-master-grid--two,
+  .org-master-grid--three,
+  .org-master-grid--four {
+    grid-template-columns: minmax(0, 1fr) 36px;
+  }
+
+  .org-master-head {
+    display: none;
+  }
+}
+

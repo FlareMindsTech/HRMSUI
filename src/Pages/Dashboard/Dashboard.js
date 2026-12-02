@@ -4,7 +4,14 @@ import Button from '../../Components/Common/Button';
 import { Container, Row, Col } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { selectAuthUser } from '../../redux/slices/authSlice';
+import {
+  selectAuthUser,
+  selectAuthMenus,
+  selectAuthPermissions,
+  useHasMenu,
+  useHasPermission,
+} from '../../redux/slices/authSlice';
+import { buildAccessContext, canSeeNavItem } from '../../config/accessRules';
 import { useBranch } from '../../context/BranchContext';
 import {
   fetchTodayAttendance,
@@ -33,6 +40,7 @@ import {
   MdCheckCircle,
 } from 'react-icons/md';
 import './Dashboard.css';
+import { getCurrentCoordinates } from '../../utils/geolocation';
 
 /**
  * High-Fidelity Executive Dashboard (Strictly Real Data, Zero Dummy Data)
@@ -41,6 +49,16 @@ import './Dashboard.css';
  */
 function Dashboard() {
   const user = useSelector(selectAuthUser);
+  const menus = useSelector(selectAuthMenus);
+  const permissions = useSelector(selectAuthPermissions);
+  const hasMenu = useHasMenu();
+  const hasPermission = useHasPermission();
+  const canReadTeamAttendance =
+    hasPermission('attendance.read.all') || hasPermission('attendance.read.team');
+  const access = useMemo(
+    () => buildAccessContext(user, menus, permissions),
+    [user, menus, permissions]
+  );
   const navigate = useNavigate();
   const { organization, branches } = useBranch();
 
@@ -77,11 +95,26 @@ function Dashboard() {
   const isOwnerOrAdmin = isOwner || isSystemAdmin;
   const isProjectManager = rawRole === 'PROJECT_MANAGER';
 
+  // Capability-driven UI flags. These reuse the centralized auth selectors and
+  // accessRules so the dashboard never exposes a control (or a card that links
+  // to a module) the role cannot actually reach. Role names are only used to
+  // select the overall layout, never to grant an action.
+  const canPunch = !isOwnerOrAdmin && !isProjectManager &&
+    (hasPermission('attendance.punch_in') || hasPermission('attendance.punch_out'));
+  const canViewApprovals = isOwnerOrAdmin ||
+    canSeeNavItem(access, { path: '/approval-workflows' });
+  const canViewLeave = isOwnerOrAdmin || hasMenu('LEAVE_MGMT');
+  const canApplyLeave = !isOwnerOrAdmin && canViewLeave &&
+    (hasPermission('leave.create.own') || hasPermission('leave.apply'));
+  const canViewMembers = isOwnerOrAdmin || hasMenu('USER_MANAGEMENT');
+  const canAddEmployee = isOwnerOrAdmin || (canViewMembers &&
+    (hasPermission('onboarding.create') || hasPermission('user.provision_account')));
+
   // Live seconds clock
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [canReadTeamAttendance]);
 
   // Fetch real data on mount
   const loadAllRealData = useCallback(async () => {
@@ -91,10 +124,15 @@ function Dashboard() {
       // onboarding, approval, leave or payroll calls are made for this role.
       if (isProjectManager) {
         const projectRes = await Promise.resolve(getMyProjectsApi()).catch(() => null);
+        // apiFetch resolves to { ok, data }, and the project endpoint wraps
+        // its records again as { success, data }. Accept both shapes so the
+        // PM dashboard counts the projects actually assigned to the user.
         const list = Array.isArray(projectRes)
           ? projectRes
           : Array.isArray(projectRes?.data)
           ? projectRes.data
+          : Array.isArray(projectRes?.data?.data)
+          ? projectRes.data.data
           : [];
         setMyProjects(list);
         return;
@@ -113,7 +151,7 @@ function Dashboard() {
       }
 
       // 1b. Real organization-wide team attendance for Owner & Admin roles
-      if (typeof fetchTeamAttendanceToday === 'function') {
+      if (canReadTeamAttendance && typeof fetchTeamAttendanceToday === 'function') {
         const teamRes = await Promise.resolve(fetchTeamAttendanceToday()).catch(() => null);
         if (teamRes) {
           const tData = teamRes.data || teamRes;
@@ -183,14 +221,20 @@ function Dashboard() {
 
     try {
       if (isPunchedIn) {
-        await punchOutUser().catch(() => null);
+        await punchOutUser();
         setIsPunchedIn(false);
         setPunchToast({
           type: 'out',
           message: `Punched out at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
         });
       } else {
-        await punchInUser().catch(() => null);
+        let coords = {};
+        try {
+          coords = await getCurrentCoordinates({ purpose: 'punch in' });
+        } catch {
+          // STATIC_IP / MANUAL modes still allow an empty payload.
+        }
+        await punchInUser(coords);
         setIsPunchedIn(true);
         setPunchToast({
           type: 'in',
@@ -201,8 +245,12 @@ function Dashboard() {
       if (refreshed) {
         setTodayAttendance(refreshed.data || refreshed);
       }
-    } catch {
+    } catch (err) {
       setIsPunchedIn(targetState);
+      setPunchToast({
+        type: 'out',
+        message: err?.message || 'Punch action failed. Please try again.',
+      });
     } finally {
       setPunchLoading(false);
       setTimeout(() => setPunchAnimating(false), 700);
@@ -243,7 +291,12 @@ function Dashboard() {
   // Present employees calculation:
   // For Owner / Admin: organization-wide present count from team attendance API if available
   // For Employee / HR: personal punch state
-  const orgPresentCount = teamAttendance?.present ?? teamAttendance?.working ?? (isPunchedIn ? 1 : 0);
+  const orgPresentCount =
+    teamAttendance?.presentCount ??
+    teamAttendance?.workingCount ??
+    teamAttendance?.present ??
+    teamAttendance?.working ??
+    (isPunchedIn ? 1 : 0);
   const inTodayCount = isOwnerOrAdmin ? orgPresentCount : (isPunchedIn ? 1 : 0);
   const notInYetCount = Math.max(totalEmployeesCount - inTodayCount, 0);
 
@@ -355,7 +408,9 @@ function Dashboard() {
               <div className="th-kpi-card h-100">
                 <div className="th-kpi-title">In progress</div>
                 <div className="th-kpi-num">
-                  {loadingRealData ? '—' : myProjects.filter((p) => String(p.status || '').toUpperCase() === 'IN_PROGRESS').length}
+                  {loadingRealData ? '—' : myProjects.filter((p) =>
+                    String(p.status || '').toUpperCase().replace(/[\s_]+/g, '') === 'INPROGRESS'
+                  ).length}
                 </div>
                 <div className="th-kpi-denom">Active delivery</div>
               </div>
@@ -409,13 +464,15 @@ function Dashboard() {
             </h1>
             <p className="th-cd-subtitle">
               {dayName}, {dateNum} {monthName}.{' '}
-              {pendingApprovals.length > 0
+              {canViewApprovals && pendingApprovals.length > 0
                 ? `${pendingApprovals.length} pending ${pendingApprovals.length === 1 ? 'request requires' : 'requests require'} management sign-off today.`
-                : 'All workflows processed and operational telemetry is clear.'}
+                : canViewApprovals
+                ? 'All workflows processed and operational telemetry is clear.'
+                : 'Your workspace is up to date.'}
             </p>
           </div>
           <div className="th-cd-header-actions">
-            {!isOwnerOrAdmin && (
+            {canApplyLeave && (
               <Button
                 variant="outline"
                 onClick={() => navigate('/leave')}
@@ -423,18 +480,20 @@ function Dashboard() {
                 Apply for leave
               </Button>
             )}
-            <Button
-              variant="primary"
-              icon={MdAdd}
-              onClick={() => navigate('/onboarding')}
-            >
-              Add employee
-            </Button>
+            {canAddEmployee && (
+              <Button
+                variant="primary"
+                icon={MdAdd}
+                onClick={() => navigate('/onboarding')}
+              >
+                Add employee
+              </Button>
+            )}
           </div>
         </div>
 
-        {/* ── 2. Hero Card: "Your day" (Hidden for Owner & Admin) ── */}
-        {!isOwnerOrAdmin && (
+        {/* ── 2. Hero Card: "Your day" (only for roles allowed to punch) ── */}
+        {canPunch && (
           <div className="th-cd-hero mb-4">
             <div className="th-cd-hero-bg-ring" />
 
@@ -605,7 +664,8 @@ function Dashboard() {
             </div>
           </Col>
 
-          {/* Card 2: Waiting for You */}
+          {/* Card 2: Waiting for You (approval workflows) */}
+          {canViewApprovals && (
           <Col xs={12} sm={6} lg={3}>
             <div
               className="th-kpi-card th-kpi-amber"
@@ -634,8 +694,10 @@ function Dashboard() {
               </div>
             </div>
           </Col>
+          )}
 
           {/* Card 3: On Leave Today */}
+          {canViewLeave && (
           <Col xs={12} sm={6} lg={3}>
             <div
               className="th-kpi-card th-kpi-sky"
@@ -666,8 +728,10 @@ function Dashboard() {
               </div>
             </div>
           </Col>
+          )}
 
           {/* Card 4: Joining this Month */}
+          {canViewMembers && (
           <Col xs={12} sm={6} lg={3}>
             <div
               className="th-kpi-card th-kpi-rose"
@@ -698,11 +762,13 @@ function Dashboard() {
               </div>
             </div>
           </Col>
+          )}
         </Row>
 
         {/* ── 4. Middle Section: Real Attention List + Attendance Trend ── */}
         <Row className="g-3 mb-4">
-          {/* Left Panel: Needs your attention (Real Pending Requests) */}
+          {/* Left Panel: Needs your attention (approval reviewers only) */}
+          {canViewApprovals && (
           <Col xs={12} lg={6}>
             <div className="th-surface-card h-100 d-flex flex-column justify-content-between">
               <div>
@@ -780,9 +846,10 @@ function Dashboard() {
               )}
             </div>
           </Col>
+          )}
 
           {/* Right Panel: Attendance Trend */}
-          <Col xs={12} lg={6}>
+          <Col xs={12} lg={canViewApprovals ? 6 : 12}>
             <div className="th-surface-card h-100 d-flex flex-column justify-content-between">
               <div>
                 <div className="th-card-header-row mb-3">
@@ -917,7 +984,8 @@ function Dashboard() {
             </div>
           </Col>
 
-          {/* Card 2: Workforce Overview (for Owner/Admin) OR Your Leave (for Employee/HR) */}
+          {/* Card 2: Workforce Overview (for Owner/Admin) OR Your Leave (for roles with leave access) */}
+          {(isOwnerOrAdmin || canViewLeave) && (
           <Col xs={12} md={6} lg={4}>
             {isOwnerOrAdmin ? (
               <div className="th-surface-card h-100 d-flex flex-column justify-content-between">
@@ -1087,6 +1155,8 @@ function Dashboard() {
               </div>
             )}
           </Col>
+
+          )}
 
           {/* Card 3: Coming Up (Real Organization Milestones) */}
           <Col xs={12} md={12} lg={4}>

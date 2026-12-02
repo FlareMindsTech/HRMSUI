@@ -378,7 +378,11 @@ function Attendance() {
   const requestedTab = tabParam || defaultTab;
   const activeTab = isTabAllowed(requestedTab) ? requestedTab : defaultTab;
   useEffect(() => {
-    if (tabParam && tabParam !== activeTab) {
+    // Always materialize the effective tab in the URL. Without this, a role
+    // whose default tab is not "overview" (e.g. PM -> my-team, Employee ->
+    // my-today) shows the correct content but the sidebar highlights/hides the
+    // wrong submenu item because it has no tab param to read.
+    if (tabParam !== activeTab) {
       setSearchParams((prev) => {
         const sp = new URLSearchParams(prev);
         sp.set('tab', activeTab);

@@ -26,6 +26,7 @@ import {
 } from "../../Api/leave/leave";
 import { fetchAllRoles, fetchAssignableRoles } from "../../services/rbacService";
 import { fetchAccessibleBranches } from "../../services/accessService";
+import { useHasPermission } from "../../redux/slices/authSlice";
 
 const AVAILABLE_TABS = [
   { id: "my-leave", label: "My Leave Requests", icon: FaCalendarAlt, desc: "Personal balances, apply form, and personal history table" },
@@ -53,6 +54,19 @@ const STANDARD_ROLES = [
   { code: "EMPLOYEE", name: "Employee" },
 ];
 
+// Owner/Admin view tabs are protected: branch-scoped managers may configure
+// ordinary roles only, both here and on the server.
+const PROTECTED_ROLE_CODES = ["OWNER", "ADMIN"];
+
+// Must mirror the backend leave view-config write permissions.
+const VIEW_CONFIG_WRITE_PERMISSIONS = [
+  "leave.policy.manage",
+  "leave.manage",
+  "approval.configure",
+  "workflow.manage",
+  "workflow.configure",
+];
+
 function LeaveViewCustomizer({ currentUser, isOwner, onConfigSaved }) {
   const [accessibleBranches, setAccessibleBranches] = useState([]);
   const [selectedScope, setSelectedScope] = useState("default"); // "default" or branchId
@@ -72,6 +86,10 @@ function LeaveViewCustomizer({ currentUser, isOwner, onConfigSaved }) {
   const userPriority = currentUser?.priority ?? 99;
   const userRole = (currentUser?.roleCode || currentUser?.role?.roleCode || "").toUpperCase();
   const isAdmin = isOwner || userPriority === 1 || userPriority === 2 || userRole === "ADMIN";
+  const canManageProtectedRoles = isAdmin;
+  const hasPermission = useHasPermission();
+  const canEditViewConfig =
+    canManageProtectedRoles || VIEW_CONFIG_WRITE_PERMISSIONS.some((p) => hasPermission(p));
 
   // User's assigned branch IDs for authority scoping
   const userAssignedBranchIds = useMemo(() => [
@@ -146,9 +164,12 @@ function LeaveViewCustomizer({ currentUser, isOwner, onConfigSaved }) {
       setIsOverrideActive(Boolean(data.branchOverride));
 
       // Construct map from activeConfigDoc or fallback to systemDefaults
-      const sourceList = activeConfigDoc?.roleConfigs?.length > 0
+      const rawSourceList = activeConfigDoc?.roleConfigs?.length > 0
         ? activeConfigDoc.roleConfigs
         : (data.systemDefaults || []);
+      const sourceList = canManageProtectedRoles
+        ? rawSourceList
+        : rawSourceList.filter((rc) => !PROTECTED_ROLE_CODES.includes(String(rc?.roleCode || "").toUpperCase()));
 
       const newMap = {};
       sourceList.forEach((rc) => {
@@ -159,8 +180,10 @@ function LeaveViewCustomizer({ currentUser, isOwner, onConfigSaved }) {
         };
       });
 
-      // Ensure standard roles have at least baseline defaults in the map
+      // Ensure standard roles have at least baseline defaults in the map.
+      // Protected roles are only materialized for Owner/Admin callers.
       STANDARD_ROLES.forEach((sr) => {
+        if (!canManageProtectedRoles && PROTECTED_ROLE_CODES.includes(sr.code)) return;
         if (!newMap[sr.code]) {
           const defaultTabs = sr.code === "OWNER"
             ? ["approvals", "team", "all", "calendar", "workflow"]
@@ -188,7 +211,7 @@ function LeaveViewCustomizer({ currentUser, isOwner, onConfigSaved }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedScope]);
+  }, [selectedScope, canManageProtectedRoles]);
 
   useEffect(() => {
     loadConfig();
@@ -202,6 +225,13 @@ function LeaveViewCustomizer({ currentUser, isOwner, onConfigSaved }) {
       defaultTab: "my-leave",
     };
   }, [roleConfigsMap, selectedRoleCode]);
+
+  // A non-admin must never land on a protected role's editor.
+  useEffect(() => {
+    if (!canManageProtectedRoles && PROTECTED_ROLE_CODES.includes(selectedRoleCode)) {
+      setSelectedRoleCode("EMPLOYEE");
+    }
+  }, [canManageProtectedRoles, selectedRoleCode]);
 
   // Toggle Tab
   const handleToggleTab = (tabId) => {
@@ -283,7 +313,9 @@ function LeaveViewCustomizer({ currentUser, isOwner, onConfigSaved }) {
         ? null
         : selectedScope;
 
-      const roleConfigsPayload = Object.entries(roleConfigsMap).map(([code, cfg]) => {
+      const roleConfigsPayload = Object.entries(roleConfigsMap)
+        .filter(([code]) => canManageProtectedRoles || !PROTECTED_ROLE_CODES.includes(code))
+        .map(([code, cfg]) => {
         let visibleTabs = cfg.visibleTabs || [];
         let permittedActions = cfg.permittedActions || [];
         if (code === "EMPLOYEE") {
@@ -349,8 +381,14 @@ function LeaveViewCustomizer({ currentUser, isOwner, onConfigSaved }) {
         list.push({ code, name: r.roleName || code });
       }
     });
-    return list;
-  }, [roles]);
+    return canManageProtectedRoles
+      ? list
+      : list.filter((item) => !PROTECTED_ROLE_CODES.includes(item.code));
+  }, [roles, canManageProtectedRoles]);
+
+  // Defense in depth: this component never renders its controls for a user
+  // without leave view-configuration write permission.
+  if (!canEditViewConfig) return null;
 
   return (
     <div className="leave-view-customizer">

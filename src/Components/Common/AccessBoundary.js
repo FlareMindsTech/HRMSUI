@@ -6,6 +6,7 @@ import {
   selectAuthMenus,
   selectAuthPermissions,
   selectAuthStatus,
+  selectAuthNextAction,
 } from '../../redux/slices/authSlice';
 import {
   buildAccessContext,
@@ -27,10 +28,18 @@ export default function AccessBoundary({ children }) {
   const menus = useSelector(selectAuthMenus);
   const permissions = useSelector(selectAuthPermissions);
   const status = useSelector(selectAuthStatus);
+  const nextAction = useSelector(selectAuthNextAction);
   const hasAccessData = menus.length > 0 || permissions.length > 0;
 
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  // Mandatory 5-step setup is a hard gate: no dashboard, onboarding or any
+  // other workspace route is reachable until setupStatus is COMPLETED on the
+  // server (which clears nextAction=SETUP_ORGANIZATION).
+  if (nextAction === 'SETUP_ORGANIZATION' && location.pathname !== '/setup') {
+    return <Navigate to="/setup" replace />;
   }
 
   if (status === 'loading' || (status !== 'succeeded' && !hasAccessData)) {

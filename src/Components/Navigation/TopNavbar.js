@@ -7,8 +7,13 @@ import {
 } from 'react-icons/md';
 import { useSelector, useDispatch } from 'react-redux';
 import { LuPanelLeft } from 'react-icons/lu';
-import { selectAuthUser, selectAuthMenus, selectAuthPermissions, selectIsSystemAdmin, logout } from '../../redux/slices/authSlice';
-import { buildAccessContext, canSeeSection, getSectionLandingPath } from '../../config/accessRules';
+import { selectAuthUser, selectAuthMenus, selectAuthPermissions, selectIsSystemAdmin, logout, clearLocalSession } from '../../redux/slices/authSlice';
+import {
+  buildAccessContext,
+  canSeeSection,
+  getSectionLandingPath,
+  getFirstAccessiblePath,
+} from '../../config/accessRules';
 import './TopNavbar.css';
 
 /* ── Navigation Schema ── */
@@ -55,9 +60,21 @@ export default function TopNavbar() {
   const permissions = useSelector(selectAuthPermissions);
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
   const access = buildAccessContext(user, menus, permissions);
-  const visibleNavItems = NAV_ITEMS.filter((item) => canSeeSection(access, item.key));
-  const navItemPath = (item) => getSectionLandingPath(access, item.key) || item.path;
-  const brandPath = getSectionLandingPath(access, 'home') || '/dashboard';
+  // Resolve each visible section to its first reachable route. When two
+  // sections resolve to the same route (e.g. Chairman has no DASHBOARD menu,
+  // so "Dashboard" and "Attendance" both point to /attendance), keep only the
+  // specific module label and drop the duplicate/dead tab.
+  const visibleNavItems = NAV_ITEMS
+    .filter((item) => canSeeSection(access, item.key))
+    .map((item) => ({ ...item, resolvedPath: getSectionLandingPath(access, item.key) }))
+    .filter((item) => Boolean(item.resolvedPath))
+    .filter((item, index, items) =>
+      items.map((other) => other.resolvedPath).lastIndexOf(item.resolvedPath) === index
+    );
+  const navItemPath = (item) => item.resolvedPath || item.path;
+  // Brand always resolves to a reachable workspace (platform users must not
+  // be sent to /dashboard, Chairman has no DASHBOARD menu).
+  const brandPath = getFirstAccessiblePath(access) || '/dashboard';
 
   // Mobile drawer state
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -128,12 +145,7 @@ export default function TopNavbar() {
 
   const handleConfirmLogout = () => {
     setShowSignoutModal(false);
-    try {
-      localStorage.clear();
-      sessionStorage.clear();
-    } catch {
-      // ignore
-    }
+    clearLocalSession();
     dispatch(logout());
     navigate('/login', { replace: true });
   };

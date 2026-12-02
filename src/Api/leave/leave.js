@@ -7,6 +7,15 @@
 
 import { apiFetch, apiError } from "../../config/api";
 
+/** Pending leave approvals for HR/Admin/Manager roles. */
+export const fetchPendingApprovalLeavesApi = async () => {
+  const result = await apiFetch("/leave/pending-approvals", { method: "GET" });
+  if (!result.ok) {
+    throw apiError(result, "Failed to load pending leave approvals.");
+  }
+  return result.data;
+};
+
 /**
  * Submit a new leave application.
  * @param {{ leaveTypeId: string, startDate: string, endDate: string, isHalfDay?: boolean, halfDayPeriod?: string, reason: string }} leaveData

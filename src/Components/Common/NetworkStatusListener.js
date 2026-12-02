@@ -14,6 +14,7 @@ export default function NetworkStatusListener() {
   useEffect(() => {
     const handleOnline = () => {
       setIsOffline(false);
+      setServerErrorBanner(null);
       setShowRestored(true);
       setDismissed(false);
       const timer = setTimeout(() => {

@@ -2,6 +2,7 @@ import { createSlice, createAsyncThunk, createSelector } from '@reduxjs/toolkit'
 import { useCallback } from 'react';
 import { useSelector } from 'react-redux';
 import { fetchAuthContext } from '../../services/rbacService';
+import { clearOrganizationCache } from '../../services/organizationService';
 import { API_BASE_URL, getAuthToken, setAuthToken, clearAuthToken, apiFetch } from '../../config/api';
 
 // Safely read initial user and auth state from localStorage
@@ -22,17 +23,34 @@ const SESSION_KEYS = [
   'isAuthenticated',
   'tenantId',
   'organizationId',
+  'branchId',
   'selectedBranchId',
   'cached_org_profile',
+  'cached_user_profile',
 ];
 
-const clearLocalSession = () => {
+// Tenant drafts kept in sessionStorage by onboarding / org setup.
+const SESSION_DRAFT_KEYS = [
+  'hrms_onboarding_viewTab',
+  'hrms_onboarding_activeFormTab',
+  'hrms_onboarding_editingId',
+  'hrms_onboarding_initialIdentity',
+  'hrms_onboarding_formData',
+  'org_setup_stage',
+  'org_setup_step',
+  'org_setup_form',
+];
+
+export const clearLocalSession = () => {
   clearAuthToken();
   try {
     SESSION_KEYS.forEach((k) => localStorage.removeItem(k));
+    SESSION_DRAFT_KEYS.forEach((k) => sessionStorage.removeItem(k));
   } catch {
     // ignore storage errors — Redux state clear below is what matters
   }
+  // In-memory service cache must not survive a tenant switch.
+  clearOrganizationCache();
 };
 
 const initialUser = getInitialUser();
@@ -214,6 +232,8 @@ export const login = createAsyncThunk(
   'auth/login',
   async ({ identifier, password }, { rejectWithValue }) => {
     try {
+      // Purge any previous tenant session before writing new credentials.
+      clearLocalSession();
       const res = await apiFetch('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ identifier, email: identifier, password }),
@@ -291,6 +311,7 @@ export const authSlice = createSlice({
     clearAuth: (state) => {
       state.user = null;
       state.role = null;
+      state.tenant = null;
       state.menus = [];
       state.permissions = [];
       state.tokenPresent = false;
@@ -404,6 +425,7 @@ export const authSlice = createSlice({
       .addCase(logout.pending, (state) => {
         state.user = null;
         state.role = null;
+        state.tenant = null;
         state.menus = [];
         state.permissions = [];
         state.tokenPresent = false;
@@ -417,6 +439,7 @@ export const authSlice = createSlice({
       .addCase(logout.fulfilled, (state) => {
         state.user = null;
         state.role = null;
+        state.tenant = null;
         state.menus = [];
         state.permissions = [];
         state.tokenPresent = false;

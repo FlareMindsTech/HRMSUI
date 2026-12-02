@@ -84,6 +84,13 @@ import ConfirmModal from "../../Components/Common/ConfirmModal";
 import AppToast from "../../Components/Common/AppToast";
 import SearchInput from "../../Components/Common/SearchInput";
 import FilterSelect from "../../Components/Common/FilterSelect";
+import {
+  MENU_TO_MODULES,
+  modulesForMenu,
+  scopeRoleMenus,
+  scopeCatalogKeys,
+  isFoundingOwner,
+} from "../../utils/roleModalAccess";
 import "./UserManagement.css";
 
 function UserManagement({ initialTab = "users" }) {
@@ -418,37 +425,8 @@ function UserManagement({ initialTab = "users" }) {
   };
 
   // ── Menu ↔ permission-module linkage (Section 1 drives Section 2) ──
-  // Menus (menuCode: ATTENDANCE, ASSETS…) and the permission catalog (module
-  // keys: ATTENDANCE, ASSET…) use different vocabularies, so an explicit map
-  // covers the known pairs and a token matcher covers the rest (menu
-  // LEAVE_MGMT ↔ module LEAVE, ASSETS ↔ ASSET, USER_MANAGEMENT ↔ USER…).
-  const MENU_TO_MODULES = {
-    DASHBOARD: ["DASHBOARD"],
-    ATTENDANCE: ["ATTENDANCE"],
-    PROJECTS: ["PROJECT"],
-    ORGANISATION: ["ORGANISATION", "ORGANIZATION"],
-    LEAVE_MGMT: ["LEAVE"],
-    REIMBURSEMENT: ["REIMBURSEMENT"],
-    USER_MANAGEMENT: ["USER", "ONBOARDING"],
-    ROLE_MANAGEMENT: ["ROLE", "APPROVAL"],
-    ASSETS: ["ASSET"],
-    PAYSLIP: ["PAYSLIP"],
-    EPFO: ["EPFO"],
-    MIS: ["MIS"],
-  };
-  const normToken = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]+/g, "");
+  // Mapping/fallback logic lives in utils/roleModalAccess so it can be tested.
   const getMenuId = (m) => String(m?._id || "");
-  const modulesForMenu = (menuCode, catalogKeys) => {
-    const direct = MENU_TO_MODULES[String(menuCode || "").toUpperCase()];
-    if (direct) return direct.filter((k) => catalogKeys.includes(k));
-    // Dynamic fallback: match catalog key against menu tokens, tolerating a
-    // trailing S (ASSETS→ASSET) and _MGMT-style suffixes (LEAVE_MGMT→LEAVE).
-    const tokens = String(menuCode || "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
-    return catalogKeys.filter((key) => {
-      const nk = normToken(key);
-      return tokens.some((t) => nk === t || nk === `${t}S` || t === `${nk}S` || nk.startsWith(t) || t.startsWith(nk));
-    });
-  };
   // Platform containment for non-platform creators (backend blocks `*` and
   // `platform.*`; the UI stops offering them instead of failing on save).
   const isPlatformCreator =
@@ -460,19 +438,24 @@ function UserManagement({ initialTab = "users" }) {
       if (isPlatformCreator) return true;
       return code !== "*" && !code.startsWith("platform.");
     });
+  // Platform-scoped menus and permission modules are never offered to tenant
+  // creators; the backend enforces the same rule on save.
+  const scopeMenus = useMemo(
+    () => scopeRoleMenus(menus || [], isPlatformCreator),
+    [menus, isPlatformCreator]
+  );
   // Modules linked to menus (menuId → catalog module keys). Unmapped catalog
-  // modules are still reachable: every catalog key appears under at least one
-  // menu via the token fallback, else under the focused menu's own group.
-  const catalogKeys = Object.keys(catalog || {});
+  // modules are still reachable via the token fallback in roleModalAccess.
+  const catalogKeys = scopeCatalogKeys(catalog || {}, isPlatformCreator);
   const catalogKeySig = catalogKeys.join("|");
   const menuIdToModules = useMemo(() => {
     const map = {};
-    (menus || []).forEach((m) => {
+    scopeMenus.forEach((m) => {
       map[getMenuId(m)] = modulesForMenu(m.menuCode, catalogKeys);
     });
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menus, catalogKeySig]);
+  }, [scopeMenus, catalogKeySig]);
   // Accordion state: which Section-1 menu cards are expanded to preview
   // their related API actions inline. Reset whenever the modal opens.
   const [focusedMenuId, setFocusedMenuId] = useState(null);
@@ -485,10 +468,10 @@ function UserManagement({ initialTab = "users" }) {
   // Focused menu drives the right panel: first checked menu, else first menu.
   const focusMenuId =
     focusedMenuId ||
-    (menus || []).map(getMenuId).find((id) => roleForm.selectedMenuIds.includes(id)) ||
-    getMenuId(menus[0]) ||
+    scopeMenus.map(getMenuId).find((id) => roleForm.selectedMenuIds.includes(id)) ||
+    getMenuId(scopeMenus[0]) ||
     "";
-  const focusMenu = (menus || []).find((m) => getMenuId(m) === focusMenuId) || null;
+  const focusMenu = scopeMenus.find((m) => getMenuId(m) === focusMenuId) || null;
   const focusLinkedModules = menuIdToModules[focusMenuId] || [];
   const focusAllPerms = focusLinkedModules.flatMap((mod) => grantablePerms(catalog[mod] || []));
   const focusVisiblePerms = focusAllPerms.filter((p) => {
@@ -503,11 +486,11 @@ function UserManagement({ initialTab = "users" }) {
   const toggleFocusModulePermissions = () => toggleModulePermissions(focusCodes);
   const visibleMenus = useMemo(() => {
     const q = moduleSearch.trim().toLowerCase();
-    if (!q) return menus || [];
-    return (menus || []).filter((m) =>
+    if (!q) return scopeMenus;
+    return scopeMenus.filter((m) =>
       `${m.menuName || ""} ${m.menuCode || ""}`.toLowerCase().includes(q)
     );
-  }, [menus, moduleSearch]);
+  }, [scopeMenus, moduleSearch]);
   // Icon per module (reuses already-imported icons; data keywords only).
   const moduleIcon = (key = "") => {
     const k = String(key).toUpperCase();
@@ -791,16 +774,16 @@ function UserManagement({ initialTab = "users" }) {
     try {
       const userId = managingUser._id || managingUser.id;
 
-      // 1. Update role if changed
+      // 1. Update role if changed — never for the founding OWNER.
       const currentRoleId = managingUser.role?._id || managingUser.role;
-      if (manageForm.roleId && manageForm.roleId !== currentRoleId) {
+      if (!isFoundingOwner(managingUser) && manageForm.roleId && manageForm.roleId !== currentRoleId) {
         await assignUserRole(userId, manageForm.roleId);
       }
 
-      // 2. Update status if changed
+      // 2. Update status if changed — the founding OWNER stays active/unblocked.
       await updateAccountStatus(userId, {
-        isActive: manageForm.isActive,
-        isBlocked: manageForm.isBlocked,
+        isActive: isFoundingOwner(managingUser) ? true : manageForm.isActive,
+        isBlocked: isFoundingOwner(managingUser) ? false : manageForm.isBlocked,
       });
 
       // 3. Reset password if provided
@@ -2092,13 +2075,14 @@ function UserManagement({ initialTab = "users" }) {
             {/* TAB 1: Account & Credentials */}
             {manageModalTab === "account" && (
               <div>
-                {/* Role Reassignment */}
+                {/* Role Reassignment — locked for the founding OWNER */}
                 <Form.Group className="mb-3">
                   <Form.Label className="rw-label"><FaShieldAlt className="rw-label-icon" /> Assigned Security Role</Form.Label>
                   <Form.Select
                     value={manageForm.roleId}
                     onChange={(e) => setManageForm({ ...manageForm, roleId: e.target.value })}
                     required
+                    disabled={isFoundingOwner(managingUser)}
                     className="shadow-none rw-control rw-field"
                   >
                     <option value="">-- Choose Role --</option>
@@ -2108,6 +2092,11 @@ function UserManagement({ initialTab = "users" }) {
                       </option>
                     ))}
                   </Form.Select>
+                  {isFoundingOwner(managingUser) && (
+                    <div className="text-muted extra-small mt-1">
+                      The founding OWNER role is permanent and cannot be reassigned.
+                    </div>
+                  )}
                 </Form.Group>
 
                 {/* Status Checks */}

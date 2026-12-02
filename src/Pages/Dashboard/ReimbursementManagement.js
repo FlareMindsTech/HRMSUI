@@ -41,7 +41,11 @@ function ReimbursementManagement() {
   const canSubmit = hasPermission('reimbursement.submit') || !!currentUser;
   const canReadAll = hasPermission('reimbursement.read') || isSystemAdmin || ['OWNER', 'ADMIN', 'HR', 'HR_MANAGER', 'FINANCE'].includes(userRole);
   const canPay = hasPermission('reimbursement.pay') || isSystemAdmin || ['OWNER', 'ADMIN', 'FINANCE'].includes(userRole);
-  const isHrOrAdmin = canReadAll;
+  // Employees are self-service even though their seed includes the generic
+  // `reimbursement.read` code: they must not see or download other people's
+  // claims, and must not get the org-wide tab.
+  const canViewOrgClaims = canReadAll && userRole !== 'EMPLOYEE';
+  const isHrOrAdmin = canViewOrgClaims;
   void hasMenu;
   void canSubmit;
 
@@ -84,6 +88,9 @@ function ReimbursementManagement() {
         page,
         limit: 10,
       };
+      // Self-service roles must never download organization-wide claims for
+      // client-side filtering — ask the API to scope the result to the caller.
+      if (!canViewOrgClaims) params.selfOnly = 'true';
       if (categoryFilter !== 'ALL') params.category = categoryFilter;
       if (statusFilter !== 'ALL') params.status = statusFilter;
       const res = await getReimbursements(params);
@@ -95,7 +102,7 @@ function ReimbursementManagement() {
     } finally {
       setLoading(false);
     }
-  }, [page, categoryFilter, statusFilter]);
+  }, [page, categoryFilter, statusFilter, canViewOrgClaims]);
 
   useEffect(() => {
     loadClaims();
@@ -146,7 +153,9 @@ function ReimbursementManagement() {
   };
 
   const myClaims = claims.filter((c) => {
-    const claimantId = c.userId?._id || c.userId || c.submittedBy?._id || c.submittedBy;
+    // The list API populates `employeeId`; older responses use `userId`.
+    const claimantId = c.employeeId?._id || c.employeeId || c.userId?._id ||
+      c.userId || c.submittedBy?._id || c.submittedBy;
     return String(claimantId) === String(currentUser?._id || currentUser?.id);
   });
 
