@@ -608,12 +608,17 @@ export default function TasksPage() {
 
   // Move Task Handler
   const handleMoveStage = useCallback((taskId, toStage) => {
+    const currentTask = tasks.find((t) => (t.id || t._id) === taskId);
+    const previousStage = currentTask?.stage || 'To do';
     dispatch(moveTask({ id: taskId, toStage, toIndex: 0 }));
     dispatch(updateTaskStatusAsync({ id: taskId, toStage }))
       .unwrap()
       .then(() => showAlert('success', `Task moved to ${toStage}`))
-      .catch(() => showAlert('warning', `Moved locally to ${toStage}`));
-  }, [dispatch, showAlert]);
+      .catch((err) => {
+        dispatch(moveTask({ id: taskId, toStage: previousStage, toIndex: 0 }));
+        showAlert('danger', err?.message || `Failed to move task to ${toStage}. Change reverted.`);
+      });
+  }, [dispatch, showAlert, tasks]);
 
   // Request Delete Task Confirmation
   const handleRequestDelete = useCallback((taskId) => {
@@ -759,7 +764,16 @@ export default function TasksPage() {
           )
             .unwrap()
             .then(() => showAlert('success', `Task moved to ${d.targetStage}`))
-            .catch(() => showAlert('warning', `Moved locally to ${d.targetStage}`));
+            .catch((err) => {
+              dispatch(
+                moveTask({
+                  id: d.taskId,
+                  toStage: d.sourceStage || 'To do',
+                  toIndex: 0,
+                })
+              );
+              showAlert('danger', err?.message || `Failed to move task to ${d.targetStage}. Change reverted.`);
+            });
         }
 
         // Clean up floating clone with short settle transition

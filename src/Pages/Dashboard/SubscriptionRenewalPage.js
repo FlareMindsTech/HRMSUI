@@ -14,7 +14,7 @@ import {
 } from 'react-icons/fa';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { fetchAuth, logout, selectAuthUser, selectAuthSubscription } from '../../redux/slices/authSlice';
+import { fetchAuth, logout, clearLocalSession, selectAuthUser, selectAuthSubscription } from '../../redux/slices/authSlice';
 import './Organisation.css';
 
 export default function SubscriptionRenewalPage() {
@@ -55,6 +55,7 @@ export default function SubscriptionRenewalPage() {
   };
 
   const handleLogout = () => {
+    clearLocalSession();
     dispatch(logout());
     navigate('/login', { replace: true });
   };

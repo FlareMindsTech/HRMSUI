@@ -32,6 +32,7 @@ import DataTable from "../Common/DataTable";
 import SearchInput from "../Common/SearchInput";
 import ConfirmModal from "../Common/ConfirmModal";
 import CrudModal from "../Common/CrudModal";
+import { reverseGeocode, formatPlaceAddress } from "../../utils/locationLookup";
 
 function LocationsSection({ lockedBranchId }) {
   const hasPermission = useHasPermission(); const isSystemAdmin = useSelector(selectIsSystemAdmin);
@@ -165,12 +166,32 @@ function LocationsSection({ lockedBranchId }) {
     }
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
+        const latitude = Number(pos.coords.latitude.toFixed(6));
+        const longitude = Number(pos.coords.longitude.toFixed(6));
         setFormData((prev) => ({
           ...prev,
-          latitude: Number(pos.coords.latitude.toFixed(6)),
-          longitude: Number(pos.coords.longitude.toFixed(6)),
+          latitude,
+          longitude,
         }));
+
+        // Shared Nominatim helper: fill only still-empty address fields.
+        try {
+          const place = await reverseGeocode(latitude, longitude);
+          if (place) {
+            const addressLine = formatPlaceAddress(place);
+            setFormData((prev) => ({
+              ...prev,
+              address: prev.address || addressLine,
+              city: prev.city || place.city,
+              state: prev.state || place.state,
+              pincode: prev.pincode || place.postcode,
+              country: prev.country || place.country || "India",
+            }));
+          }
+        } catch (e) {
+          /* coordinates are already captured */
+        }
         setLocating(false);
       },
       (err) => {

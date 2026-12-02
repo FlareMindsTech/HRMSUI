@@ -33,6 +33,7 @@ import {
   fetchMyLeavesApi,
   fetchTeamLeavesApi,
   fetchAllLeavesApi,
+  fetchPendingApprovalLeavesApi,
   cancelLeaveApi,
   approveLeaveApi,
   rejectLeaveApi,
@@ -176,6 +177,7 @@ function LeaveRequest() {
   const [myLeaves, setMyLeaves] = useState([]);
   const [teamLeaves, setTeamLeaves] = useState([]);
   const [allLeaves, setAllLeaves] = useState([]);
+  const [pendingApprovalLeaves, setPendingApprovalLeaves] = useState([]);
   const [loading, setLoading] = useState(false);
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -382,6 +384,20 @@ function LeaveRequest() {
     }
   }, [canReadAll]);
 
+  // Approvals queue for users with approval rights but restricted leave reads.
+  const loadPendingApprovalLeaves = useCallback(async () => {
+    if (!(canApprove || canReject) || canReadAll || canReadTeam) return;
+    try {
+      setLoading(true);
+      const res = await fetchPendingApprovalLeavesApi();
+      setPendingApprovalLeaves(Array.isArray(res?.data) ? res.data : []);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [canApprove, canReject, canReadAll, canReadTeam]);
+
   useEffect(() => {
     // Workflow and view customizers load independently of individual leave requests
     if (activeTab === "workflow") {
@@ -397,8 +413,9 @@ function LeaveRequest() {
     } else if (activeTab === "approvals" || activeTab === "calendar") {
       if (canReadAll) loadAllLeaves();
       else if (canReadTeam) loadTeamLeaves();
+      else loadPendingApprovalLeaves();
     }
-  }, [activeTab, loadBalance, loadMyLeaves, loadTeamLeaves, loadAllLeaves, canReadAll, canReadTeam]);
+  }, [activeTab, loadBalance, loadMyLeaves, loadTeamLeaves, loadAllLeaves, loadPendingApprovalLeaves, canReadAll, canReadTeam]);
 
   // Resolve Effective Policy for currently selected leave type
   const activeEffectivePolicy = React.useMemo(() => {
@@ -773,7 +790,11 @@ function LeaveRequest() {
   };
 
   // Pending Approvals List (Filtered for Approvers according to scope)
-  const approvalSourceList = canReadAll ? allLeaves : canReadTeam ? teamLeaves : [];
+  const approvalSourceList = canReadAll
+    ? allLeaves
+    : canReadTeam
+      ? teamLeaves
+      : pendingApprovalLeaves;
   const pendingApprovalsList = (approvalSourceList || []).filter((l) => l.status === "Pending");
 
   // Filtered List Helper (Status, Type & Multi-field text search)

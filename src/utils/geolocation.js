@@ -5,7 +5,7 @@
  * Location is only requested when an employee explicitly triggers Punch In.
  */
 
-export const getCurrentCoordinates = () => {
+export const getCurrentCoordinates = ({ purpose = "punch in" } = {}) => {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error("Geolocation is not supported by your browser."));
@@ -21,7 +21,7 @@ export const getCurrentCoordinates = () => {
         let message = "Unable to retrieve your location.";
         switch (error.code) {
           case error.PERMISSION_DENIED:
-            message = "Location permission is required to punch in. Please allow location access in your browser.";
+            message = `Location permission is required to ${purpose}. Please allow location access in your browser.`;
             break;
           case error.POSITION_UNAVAILABLE:
             message = "Location information is unavailable. Please check your device location / GPS settings.";

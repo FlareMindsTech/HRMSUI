@@ -31,7 +31,7 @@ import {
   MdCheckCircle,
 } from 'react-icons/md';
 import { useSelector, useDispatch } from 'react-redux';
-import { selectAuthUser, selectIsSystemAdmin, selectAuthMenus, selectAuthPermissions, useHasMenu, useHasPermission, logout } from '../../redux/slices/authSlice';
+import { selectAuthUser, selectIsSystemAdmin, selectAuthMenus, selectAuthPermissions, useHasMenu, useHasPermission, logout, clearLocalSession } from '../../redux/slices/authSlice';
 import {
   buildAccessContext,
   canSeeNavItem,
@@ -360,6 +360,7 @@ export default function Sidebar({
 
   const handleConfirmLogout = () => {
     setShowSignoutModal(false);
+    clearLocalSession();
     dispatch(logout());
     navigate('/login', { replace: true });
   };

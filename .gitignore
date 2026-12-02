@@ -45,3 +45,4 @@ yarn-error.log*
 **/__tests__/
 **/*.test.js
 **/*.spec.js
+/test-evidence/

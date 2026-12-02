@@ -388,6 +388,21 @@ export const fetchReportingTree = async () => {
   return res.data?.data;
 };
 
+/**
+ * Saves all mandatory Head Office operational masters and completes setup.
+ * Clears nextAction=SETUP_ORGANIZATION (server sets setupStatus=COMPLETED).
+ */
+export const setupHeadOffice = async (payload) => {
+  const res = await apiFetch("/organization/setup-head-office", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw apiError(res, "Failed to save Head Office setup");
+  }
+  return res.data?.data || res.data;
+};
+
 // ─── 2. BRANCHES ──────────────────────────────────────────────────
 
 export const fetchBranches = async (params = {}) => {

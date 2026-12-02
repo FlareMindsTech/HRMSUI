@@ -147,26 +147,11 @@ export const fetchTeamAttendance = async (params = {}) => {
   if (params.limit) queryParams.append("limit", params.limit);
 
   const queryString = queryParams.toString() ? `?${queryParams.toString()}` : "";
-  const endpoints = [
-    `/attendance/team${queryString}`,
-    `/api/attendance/team${queryString}`,
-    `/attendance/all${queryString}`,
-    `/api/attendance/all${queryString}`,
-    `/attendance${queryString}`,
-    `/api/attendance${queryString}`,
-  ];
-
-  for (const ep of endpoints) {
-    try {
-      const result = await apiFetch(ep, { method: "GET" });
-      if (result.ok && result.data && typeof result.data === "object") {
-        return result.data;
-      }
-    } catch (e) {}
+  const result = await apiFetch(`/attendance/team${queryString}`, { method: "GET" });
+  if (!result.ok) {
+    throw apiError(result, "Failed to fetch team attendance.");
   }
-
-  // Graceful fallback for empty/unconfigured attendance table
-  return { success: true, data: [], total: 0, totalPages: 1 };
+  return result.data;
 };
 
 /**
@@ -182,19 +167,11 @@ export const fetchAttendanceAnalytics = async (params = {}) => {
   if (params.endDate) queryParams.append("endDate", params.endDate);
 
   const qs = queryParams.toString() ? `?${queryParams.toString()}` : "";
-  const endpoints = [
-    `/attendance/analytics${qs}`,
-    `/api/attendance/analytics${qs}`,
-  ];
-
-  for (const ep of endpoints) {
-    try {
-      const result = await apiFetch(ep, { method: "GET" });
-      if (result.ok && result.data) return result.data;
-    } catch (e) {}
+  const result = await apiFetch(`/attendance/analytics${qs}`, { method: "GET" });
+  if (!result.ok) {
+    throw apiError(result, "Failed to fetch attendance analytics.");
   }
-
-  return { success: true, data: { present: 0, absent: 0, late: 0, halfDay: 0, totalEmployees: 0 } };
+  return result.data;
 };
 
 /**
@@ -207,21 +184,11 @@ export const fetchTeamAttendanceToday = async (params = {}) => {
   if (params.locationId) queryParams.append("locationId", params.locationId);
 
   const qs = queryParams.toString() ? `?${queryParams.toString()}` : "";
-  const endpoints = [
-    `/attendance/team/today${qs}`,
-    `/api/attendance/team/today${qs}`,
-    `/attendance/today${qs}`,
-    `/api/attendance/today${qs}`,
-  ];
-
-  for (const ep of endpoints) {
-    try {
-      const result = await apiFetch(ep, { method: "GET" });
-      if (result.ok && result.data) return result.data;
-    } catch (e) {}
+  const result = await apiFetch(`/attendance/team/today${qs}`, { method: "GET" });
+  if (!result.ok) {
+    throw apiError(result, "Failed to fetch team attendance for today.");
   }
-
-  return { success: true, data: { inScope: 0, present: 0, working: 0, absent: 0, late: 0, halfDay: 0 } };
+  return result.data;
 };
 
 /**
@@ -236,19 +203,11 @@ export const fetchAttendanceExceptions = async (params = {}) => {
   if (params.exceptionType) queryParams.append("exceptionType", params.exceptionType);
 
   const qs = queryParams.toString() ? `?${queryParams.toString()}` : "";
-  const endpoints = [
-    `/attendance/exceptions${qs}`,
-    `/api/attendance/exceptions${qs}`,
-  ];
-
-  for (const ep of endpoints) {
-    try {
-      const result = await apiFetch(ep, { method: "GET" });
-      if (result.ok && result.data) return result.data;
-    } catch (e) {}
+  const result = await apiFetch(`/attendance/exceptions${qs}`, { method: "GET" });
+  if (!result.ok) {
+    throw apiError(result, "Failed to fetch attendance exceptions.");
   }
-
-  return { success: true, data: [] };
+  return result.data;
 };
 
 /**
@@ -266,19 +225,11 @@ export const fetchOvertimeReport = async (params = {}) => {
   if (params.limit) queryParams.append("limit", params.limit);
 
   const qs = queryParams.toString() ? `?${queryParams.toString()}` : "";
-  const endpoints = [
-    `/attendance/overtime${qs}`,
-    `/api/attendance/overtime${qs}`,
-  ];
-
-  for (const ep of endpoints) {
-    try {
-      const result = await apiFetch(ep, { method: "GET" });
-      if (result.ok && result.data) return result.data;
-    } catch (e) {}
+  const result = await apiFetch(`/attendance/overtime${qs}`, { method: "GET" });
+  if (!result.ok) {
+    throw apiError(result, "Failed to fetch attendance overtime report.");
   }
-
-  return { success: true, data: [] };
+  return result.data;
 };
 
 /**
@@ -289,6 +240,13 @@ export const fetchAttendanceAuditLog = async (params = {}) => {
   if (params.search) queryParams.append("search", params.search);
   if (params.page) queryParams.append("page", params.page);
   if (params.limit) queryParams.append("limit", params.limit);
+  if (params.branchId) queryParams.append("branchId", params.branchId);
+  if (params.departmentId) queryParams.append("departmentId", params.departmentId);
+  if (params.locationId) queryParams.append("locationId", params.locationId);
+  if (params.shiftId) queryParams.append("shiftId", params.shiftId);
+  if (params.userId || params.employeeId) {
+    queryParams.append("userId", params.userId || params.employeeId);
+  }
 
   const qs = queryParams.toString() ? `?${queryParams.toString()}` : "";
   const result = await apiFetch(`/attendance/audit-log${qs}`, { method: "GET" });

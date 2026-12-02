@@ -27,25 +27,13 @@ export const authHeaders = (path = "") => {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  // Multi-tenant SaaS support: attach x-tenant-id and x-organization-id if present
-  const explicitTenant = localStorage.getItem("tenantId") || localStorage.getItem("organizationId");
+  // Tenant headers come from the active authenticated session only. The
+  // provider (registered by App) reads Redux; no stale localStorage fallback.
+  const sessionTenant = token && tenantHeaderProvider ? tenantHeaderProvider() : null;
+  const explicitTenant = sessionTenant?.organizationId;
   if (explicitTenant && explicitTenant !== "null" && explicitTenant !== "undefined") {
     headers["x-tenant-id"] = explicitTenant;
     headers["x-organization-id"] = explicitTenant;
-  } else {
-    try {
-      const storedUser = localStorage.getItem("user");
-      if (storedUser) {
-        const parsed = JSON.parse(storedUser);
-        const tid = parsed.tenantId || parsed.organizationId || parsed.tenant?._id || parsed.tenant;
-        if (tid && typeof tid === "string" && tid !== "null" && tid !== "undefined") {
-          headers["x-tenant-id"] = tid;
-          headers["x-organization-id"] = tid;
-        }
-      }
-    } catch (e) {
-      // Ignore JSON parse errors
-    }
   }
 
   // Organization-level root endpoints should not be scoped to a specific branch
@@ -71,8 +59,9 @@ export const authHeaders = (path = "") => {
       !cleanP.startsWith("/organization/holiday-calendar") &&
       !cleanP.startsWith("/organization/financial-year"));
 
-  // Branch context header if actively selected and not on an org-root endpoint
-  const selectedBranch = localStorage.getItem("selectedBranchId");
+  // Branch context header if actively selected and not on an org-root endpoint.
+  const selectedBranch =
+    (token && branchHeaderProvider && branchHeaderProvider()) || sessionTenant?.branchId;
   if (!isOrgRootPath && selectedBranch && selectedBranch !== "all" && selectedBranch !== "null" && selectedBranch !== "undefined") {
     headers["x-branch-id"] = selectedBranch;
   }
@@ -80,11 +69,33 @@ export const authHeaders = (path = "") => {
   return headers;
 };
 
+let tenantHeaderProvider = null;
+let branchHeaderProvider = null;
+
+/**
+ * App registers a provider that reads the authenticated Redux session. Headers
+ * are derived from that verified session only — never from stale localStorage.
+ */
+export const setTenantHeaderProvider = (fn) => {
+  tenantHeaderProvider = typeof fn === 'function' ? fn : null;
+};
+
+/** BranchContext registers its authoritative selected branch here. */
+export const setBranchHeaderProvider = (fn) => {
+  branchHeaderProvider = typeof fn === 'function' ? fn : null;
+};
+
 // ---- Centralized auth-recovery hooks (no store imports here — that would
 // create a module cycle. Owners with store access register handlers.) ----
 let unauthorizedHandler = null;
 let unauthorizedNotified = false;
 let branchMismatchHandler = null;
+
+const dispatchServerUnavailable = (detail) => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("teamhub:server-error", { detail }));
+  }
+};
 
 // Runtime 401 recovery (registered once by App using the existing logout
 // flow).
@@ -197,13 +208,6 @@ export const apiFetch = async (path, options = {}, isRetry = false) => {
       return apiFetch(path, { ...options, headers: retryHeaders }, true);
     }
 
-    // Auto-recovery for 404 route prefix mismatch: try with /api prefix if base doesn't have it
-    if (!res.ok && res.status === 404 && !isRetry) {
-      if (!cleanBase.endsWith("/api") && !cleanPath.startsWith("/api")) {
-        return apiFetch(`/api${cleanPath}`, options, true);
-      }
-    }
-
     // A successful response re-arms single-flight 401 notification so a
     // later, unrelated expiry can still trigger recovery.
     if (res.ok) {
@@ -217,20 +221,20 @@ export const apiFetch = async (path, options = {}, isRetry = false) => {
       notifyUnauthorized(cleanPath);
     }
 
-    if (res.status >= 500 && typeof window !== "undefined") {
-      window.dispatchEvent(
-        new CustomEvent("teamhub:server-error", {
-          detail: { status: res.status, message: data?.message || "Server error" },
-        })
-      );
+    if ([502, 503, 504].includes(res.status)) {
+      dispatchServerUnavailable({ status: res.status, message: data?.message || "Server error" });
     }
 
     return { ok: res.ok, status: res.status, data };
   } catch (netErr) {
+    const message = netErr.message || "Network request failed";
+    if (/failed to fetch|networkerror|load failed|fetch failed|connection refused|network request failed/i.test(message)) {
+      dispatchServerUnavailable({ status: 0, message });
+    }
     return {
       ok: false,
       status: 0,
-      data: { message: netErr.message || "Network request failed" },
+      data: { message },
     };
   }
 };

@@ -1,0 +1,51 @@
+{
+  "generatedAt": "2026-12-01T10:02:28.437Z",
+  "orgCode": "RBAC_E2E_ROLES",
+  "orgName": "RBAC E2E Roles Org",
+  "baseUrl": "http://127.0.0.1:3000",
+  "apiBaseUrl": "http://localhost:7800/api",
+  "orgId": "6b0e9b3205657a425ed0dbb9",
+  "branchAId": "6b0e9b3205657a425ed0dbbd",
+  "branchBId": "6b0e9b3205657a425ed0dbbf",
+  "assignedProjectId": "6b0e9b3405657a425ed0dbd9",
+  "assignedProjectName": "RBAC E2E Assigned Project",
+  "unassignedProjectId": "6b0e9b3405657a425ed0dbdc",
+  "unassignedProjectName": "RBAC E2E Unassigned Project",
+  "users": {
+    "saas": {
+      "email": "rbac_e2e_saas@platform.test",
+      "password": "Rbac@12345",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2YjBlOWIzMzA1NjU3YTQyNWVkMGRiYzMiLCJpZCI6IjZiMGU5YjMzMDU2NTdhNDI1ZWQwZGJjMyIsImVtYWlsIjoicmJhY19lMmVfc2Fhc0BwbGF0Zm9ybS50ZXN0IiwiZW1wbG95ZWVDb2RlIjoiUkJBQ19FMkVfU0FBUyIsInNjb3BlIjoiUExBVEZPUk0iLCJvcmdhbml6YXRpb25JZCI6bnVsbCwiYnJhbmNoSWQiOm51bGwsInJvbGUiOiJTQUFTX1NVUEVSX0FETUlOIiwicm9sZUNvZGUiOiJTQUFTX1NVUEVSX0FETUlOIiwicHJpb3JpdHkiOjAsImlzUGxhdGZvcm1BZG1pbiI6dHJ1ZSwiaWF0IjoxNzk2MTE5MzQ4LCJleHAiOjE3OTY3MjQxNDgsImF1ZCI6ImhybXMtY2xpZW50IiwiaXNzIjoiaHJtcyJ9.4RkzgctCvsenGSh1I-8-d_EMEbiIdEcXDxV6Goc599E"
+    },
+    "owner": {
+      "email": "rbac_e2e_owner@hrms.test",
+      "password": "Rbac@12345",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2YjBlOWIzMzA1NjU3YTQyNWVkMGRiYzYiLCJpZCI6IjZiMGU5YjMzMDU2NTdhNDI1ZWQwZGJjNiIsImVtYWlsIjoicmJhY19lMmVfb3duZXJAaHJtcy50ZXN0IiwiZW1wbG95ZWVDb2RlIjoiUkJBQ19FMkVfT1dORVIiLCJzY29wZSI6Ik9SR0FOSVpBVElPTiIsIm9yZ2FuaXphdGlvbklkIjoiNmIwZTliMzIwNTY1N2E0MjVlZDBkYmI5IiwiYnJhbmNoSWQiOm51bGwsInJvbGUiOiJPV05FUiIsInJvbGVDb2RlIjoiT1dORVIiLCJwcmlvcml0eSI6MSwiaWF0IjoxNzk2MTE5MzQ4LCJleHAiOjE3OTY3MjQxNDgsImF1ZCI6ImhybXMtY2xpZW50IiwiaXNzIjoiaHJtcyJ9.P6cR7EmfUjQykgC1pReRrOSO8H8IVMbuEleiSpXcWRE"
+    },
+    "admin": {
+      "email": "rbac_e2e_admin@hrms.test",
+      "password": "Rbac@12345",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2YjBlOWIzMzA1NjU3YTQyNWVkMGRiY2EiLCJpZCI6IjZiMGU5YjMzMDU2NTdhNDI1ZWQwZGJjYSIsImVtYWlsIjoicmJhY19lMmVfYWRtaW5AaHJtcy50ZXN0IiwiZW1wbG95ZWVDb2RlIjoiUkJBQ19FMkVfQURNSU4iLCJzY29wZSI6IkJSQU5DSCIsIm9yZ2FuaXphdGlvbklkIjoiNmIwZTliMzIwNTY1N2E0MjVlZDBkYmI5IiwiYnJhbmNoSWQiOiI2YjBlOWIzMjA1NjU3YTQyNWVkMGRiYmQiLCJyb2xlIjoiQURNSU4iLCJyb2xlQ29kZSI6IkFETUlOIiwicHJpb3JpdHkiOjIsImlhdCI6MTc5NjExOTM0OCwiZXhwIjoxNzk2NzI0MTQ4LCJhdWQiOiJocm1zLWNsaWVudCIsImlzcyI6ImhybXMifQ.hirfkr7i9iAfV1VYwBPwOoogxMpp8wcAhtaZsQoFGUo"
+    },
+    "chairman": {
+      "email": "rbac_e2e_chairman@hrms.test",
+      "password": "Rbac@12345",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2YjBlOWIzMzA1NjU3YTQyNWVkMGRiY2QiLCJpZCI6IjZiMGU5YjMzMDU2NTdhNDI1ZWQwZGJjZCIsImVtYWlsIjoicmJhY19lMmVfY2hhaXJtYW5AaHJtcy50ZXN0IiwiZW1wbG95ZWVDb2RlIjoiUkJBQ19FMkVfQ0hBSVJNQU4iLCJzY29wZSI6IkJSQU5DSCIsIm9yZ2FuaXphdGlvbklkIjoiNmIwZTliMzIwNTY1N2E0MjVlZDBkYmI5IiwiYnJhbmNoSWQiOiI2YjBlOWIzMjA1NjU3YTQyNWVkMGRiYmQiLCJyb2xlIjoiQ0hBSVJNQU4iLCJyb2xlQ29kZSI6IkNIQUlSTUFOIiwicHJpb3JpdHkiOjMsImlhdCI6MTc5NjExOTM0OCwiZXhwIjoxNzk2NzI0MTQ4LCJhdWQiOiJocm1zLWNsaWVudCIsImlzcyI6ImhybXMifQ.t5BNQm0wtPO1lYl43iP73ZgwXSkrnODa1kbPfPppMe4"
+    },
+    "employee": {
+      "email": "rbac_e2e_employee@hrms.test",
+      "password": "Rbac@12345",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2YjBlOWIzMzA1NjU3YTQyNWVkMGRiZDAiLCJpZCI6IjZiMGU5YjMzMDU2NTdhNDI1ZWQwZGJkMCIsImVtYWlsIjoicmJhY19lMmVfZW1wbG95ZWVAaHJtcy50ZXN0IiwiZW1wbG95ZWVDb2RlIjoiUkJBQ19FMkVfRU1QIiwic2NvcGUiOiJCUkFOQ0giLCJvcmdhbml6YXRpb25JZCI6IjZiMGU5YjMyMDU2NTdhNDI1ZWQwZGJiOSIsImJyYW5jaElkIjoiNmIwZTliMzIwNTY1N2E0MjVlZDBkYmJkIiwicm9sZSI6IkVNUExPWUVFIiwicm9sZUNvZGUiOiJFTVBMT1lFRSIsInByaW9yaXR5IjozLCJpYXQiOjE3OTYxMTkzNDgsImV4cCI6MTc5NjcyNDE0OCwiYXVkIjoiaHJtcy1jbGllbnQiLCJpc3MiOiJocm1zIn0.jd-cXPMhxseZ3ryUoGdzDGdgGoeIxOLonHeFACXQQ1U"
+    },
+    "projectManager": {
+      "email": "rbac_e2e_pm@hrms.test",
+      "password": "Rbac@12345",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2YjBlOWIzNDA1NjU3YTQyNWVkMGRiZDMiLCJpZCI6IjZiMGU5YjM0MDU2NTdhNDI1ZWQwZGJkMyIsImVtYWlsIjoicmJhY19lMmVfcG1AaHJtcy50ZXN0IiwiZW1wbG95ZWVDb2RlIjoiUkJBQ19FMkVfUE0iLCJzY29wZSI6IkJSQU5DSCIsIm9yZ2FuaXphdGlvbklkIjoiNmIwZTliMzIwNTY1N2E0MjVlZDBkYmI5IiwiYnJhbmNoSWQiOiI2YjBlOWIzMjA1NjU3YTQyNWVkMGRiYmQiLCJyb2xlIjoiUFJPSkVDVF9NQU5BR0VSIiwicm9sZUNvZGUiOiJQUk9KRUNUX01BTkFHRVIiLCJwcmlvcml0eSI6MywiaWF0IjoxNzk2MTE5MzQ4LCJleHAiOjE3OTY3MjQxNDgsImF1ZCI6ImhybXMtY2xpZW50IiwiaXNzIjoiaHJtcyJ9.FieBVGeN6A7S2YbS6bCreXLhtLeDamA7uoep6hAuOEQ"
+    },
+    "hr": {
+      "email": "rbac_e2e_hr@hrms.test",
+      "password": "Rbac@12345",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2YjBlOWIzNDA1NjU3YTQyNWVkMGRiZDYiLCJpZCI6IjZiMGU5YjM0MDU2NTdhNDI1ZWQwZGJkNiIsImVtYWlsIjoicmJhY19lMmVfaHJAaHJtcy50ZXN0IiwiZW1wbG95ZWVDb2RlIjoiUkJBQ19FMkVfSFIiLCJzY29wZSI6IkJSQU5DSCIsIm9yZ2FuaXphdGlvbklkIjoiNmIwZTliMzIwNTY1N2E0MjVlZDBkYmI5IiwiYnJhbmNoSWQiOiI2YjBlOWIzMjA1NjU3YTQyNWVkMGRiYmQiLCJyb2xlIjoiSFIiLCJyb2xlQ29kZSI6IkhSIiwicHJpb3JpdHkiOjMsImlhdCI6MTc5NjExOTM0OCwiZXhwIjoxNzk2NzI0MTQ4LCJhdWQiOiJocm1zLWNsaWVudCIsImlzcyI6ImhybXMifQ.DqozzFsqFEFStz4cI0LzoCLaEwxE4-hNuf5tULXUeKw"
+    }
+  }
+}

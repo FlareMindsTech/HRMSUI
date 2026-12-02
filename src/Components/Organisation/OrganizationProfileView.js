@@ -734,6 +734,51 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
                       )}
                     </Form.Group>
                   </Col>
+
+                  <Col xs={6}>
+                    <Form.Group>
+                      <Form.Label className="small text-muted mb-1">MSME / Udyam Number</Form.Label>
+                      {isEditing ? (
+                        <Form.Control
+                          className="font-monospace text-uppercase"
+                          value={formData.msmeNumber}
+                          onChange={(e) => setFormData({ ...formData, msmeNumber: e.target.value.toUpperCase() })}
+                        />
+                      ) : (
+                        <div className="font-monospace text-dark">{formData.msmeNumber || "—"}</div>
+                      )}
+                    </Form.Group>
+                  </Col>
+
+                  <Col xs={6}>
+                    <Form.Group>
+                      <Form.Label className="small text-muted mb-1">Labour Identification (LIN)</Form.Label>
+                      {isEditing ? (
+                        <Form.Control
+                          className="font-monospace text-uppercase"
+                          value={formData.lin}
+                          onChange={(e) => setFormData({ ...formData, lin: e.target.value.toUpperCase() })}
+                        />
+                      ) : (
+                        <div className="font-monospace text-dark">{formData.lin || "—"}</div>
+                      )}
+                    </Form.Group>
+                  </Col>
+
+                  <Col xs={6}>
+                    <Form.Group>
+                      <Form.Label className="small text-muted mb-1">Professional Tax No</Form.Label>
+                      {isEditing ? (
+                        <Form.Control
+                          className="font-monospace text-uppercase"
+                          value={formData.professionalTaxNumber}
+                          onChange={(e) => setFormData({ ...formData, professionalTaxNumber: e.target.value.toUpperCase() })}
+                        />
+                      ) : (
+                        <div className="font-monospace text-dark">{formData.professionalTaxNumber || "—"}</div>
+                      )}
+                    </Form.Group>
+                  </Col>
                 </Row>
               </Card.Body>
             </Card>

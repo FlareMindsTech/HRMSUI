@@ -11,8 +11,15 @@ import {
   FiCheckCircle,
 } from 'react-icons/fi';
 import { login, register, fetchAuth, selectAuthError } from '../redux/slices/authSlice';
+import { buildAccessContext, getFirstAccessiblePath } from '../config/accessRules';
 import { fetchTheme } from '../redux/slices/themeSlice';
 import './Login.css';
+
+/** First permitted workspace from the login payload (no /dashboard bounce). */
+const landingPathFor = (payload) =>
+  getFirstAccessiblePath(
+    buildAccessContext(payload?.user, payload?.menus, payload?.permissions)
+  ) || '/dashboard';
 
 /* ==========================================================================
    TRANSITION CONSTANTS
@@ -216,15 +223,21 @@ const Login = ({ onLogin, initialMode }) => {
       if (login.fulfilled.match(result)) {
         setLoading(false);
         onLogin && onLogin();
-        void dispatch(fetchAuth({ force: true }));
+        // Resolve the real auth context (menus/permissions arrive with
+        // /auth/me) before choosing the landing route, so roles without a
+        // DASHBOARD menu never bounce through an inaccessible /dashboard.
+        const refreshed = await dispatch(fetchAuth({ force: true }));
+        const authPayload = fetchAuth.fulfilled.match(refreshed) && refreshed.payload?.user
+          ? refreshed.payload
+          : result.payload;
 
-        const nextAction = result.payload?.nextAction;
+        const nextAction = authPayload?.nextAction || result.payload?.nextAction;
         if (nextAction === 'SETUP_ORGANIZATION') {
           navigate('/setup', { replace: true });
         } else if (nextAction === 'RENEW_SUBSCRIPTION') {
           navigate('/subscription-renewal', { replace: true });
         } else if (nextAction === 'OPEN_DASHBOARD' || !nextAction) {
-          navigate('/dashboard', { replace: true });
+          navigate(landingPathFor(authPayload), { replace: true });
         } else {
           setGeneralError(`Unknown access status (${nextAction}). Please contact system administrator.`);
         }
@@ -282,7 +295,7 @@ const Login = ({ onLogin, initialMode }) => {
           } else if (nextAction === 'RENEW_SUBSCRIPTION') {
             navigate('/subscription-renewal', { replace: true });
           } else {
-            navigate('/dashboard', { replace: true });
+            navigate(landingPathFor(data), { replace: true });
           }
         } else {
           // If backend requires sign in or email verification after registration

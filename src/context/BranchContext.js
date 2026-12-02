@@ -8,7 +8,7 @@ import {
   selectAuthNextAction,
   selectAuthAccessLevel,
 } from "../redux/slices/authSlice";
-import { setBranchMismatchHandler, getAuthToken } from "../config/api";
+import { setBranchMismatchHandler, setBranchHeaderProvider, getAuthToken } from "../config/api";
 import { fetchMyOrganization, fetchBranchesDropdown, fetchBranches } from "../services/organizationService";
 
 const BranchContext = createContext(null);
@@ -55,6 +55,30 @@ export const BranchProvider = ({ children }) => {
     localStorage.getItem("organizationId") ||
     localStorage.getItem("tenantId")
   );
+
+  // Publish the authoritative branch selection to api.js so x-branch-id
+  // follows the active BranchContext instead of stale localStorage.
+  useEffect(() => {
+    setBranchHeaderProvider(() => selectedBranchId || null);
+    return () => setBranchHeaderProvider(null);
+  }, [selectedBranchId]);
+
+  // Reset branch state immediately when the session or tenant identity is lost
+  // or changes. Refs are cleared so the load effects can refetch for the new org.
+  const organizationId = user?.organizationId || user?.tenantId || user?.tenant?._id || null;
+  const lastOrgIdRef = useRef(organizationId);
+  useEffect(() => {
+    const identityChanged = lastOrgIdRef.current !== organizationId;
+    lastOrgIdRef.current = organizationId;
+    if (!isAuthenticated || !userId || !organizationId || identityChanged) {
+      setOrganization(null);
+      setBranches([]);
+      setSelectedBranchIdState("");
+      orgLoadedForRef.current = null;
+      branchesLoadedForRef.current = null;
+      setLoading(false);
+    }
+  }, [isAuthenticated, userId, organizationId]);
 
   // Load Organization
   const loadOrganization = useCallback(async () => {

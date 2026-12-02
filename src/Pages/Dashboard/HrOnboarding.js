@@ -178,6 +178,7 @@ import {
   fetchDepartments,
   fetchDesignations,
 } from "../../services/organizationService";
+import { isFoundingOwner } from "../../utils/roleModalAccess";
 import { createAsset } from "../../services/assetService";
 import {
   fetchInventory,
@@ -5889,12 +5890,13 @@ function HrOnboarding() {
     try {
       const userId = manageTarget._id || manageTarget.id;
       const currentRoleId = manageTarget.role?._id || manageTarget.role;
-      if (manageForm.roleId && manageForm.roleId !== currentRoleId) {
+      const foundingOwner = isFoundingOwner(manageTarget);
+      if (!foundingOwner && manageForm.roleId && manageForm.roleId !== currentRoleId) {
         await assignUserRole(userId, manageForm.roleId);
       }
       await updateAccountStatus(userId, {
-        isActive: manageForm.isActive,
-        isBlocked: manageForm.isBlocked,
+        isActive: foundingOwner ? true : manageForm.isActive,
+        isBlocked: foundingOwner ? false : manageForm.isBlocked,
       });
       if (manageForm.newPassword && manageForm.newPassword.trim()) {
         await resetAccountCredentials(userId, manageForm.newPassword.trim());
@@ -13687,6 +13689,7 @@ function HrOnboarding() {
                 value={manageForm.roleId}
                 onChange={(e) => setManageForm({ ...manageForm, roleId: e.target.value })}
                 required
+                disabled={isFoundingOwner(manageTarget)}
               >
                 <option value="">-- Select Role --</option>
                 {assignableRoles.map((r) => (
@@ -13695,6 +13698,11 @@ function HrOnboarding() {
                   </option>
                 ))}
               </Form.Select>
+              {isFoundingOwner(manageTarget) && (
+                <div className="text-muted extra-small mt-1">
+                  The founding OWNER role is permanent and cannot be reassigned.
+                </div>
+              )}
             </Form.Group>
 
             <Row className="g-2 mb-3">

@@ -5,15 +5,21 @@ import { BranchProvider } from './context/BranchContext';
 import {
   selectIsAuthenticated,
   selectAuthNextAction,
+  selectAuthUser,
+  selectAuthMenus,
+  selectAuthPermissions,
   fetchAuth,
   clearAuth,
+  clearLocalSession,
   logout,
 } from './redux/slices/authSlice';
-import { getAuthToken, clearAuthToken, setUnauthorizedHandler } from './config/api';
-import { store } from './redux/store';
+import { buildAccessContext, getFirstAccessiblePath } from './config/accessRules';
+import { getAuthToken, setUnauthorizedHandler, setTenantHeaderProvider } from './config/api';
+import { store, tenantSessionReset } from './redux/store';
 import Layout from './Layout/Layout';
 import AccessBoundary from './Components/Common/AccessBoundary';
 import Login from './view/Login';
+import Signup from './view/Signup';
 import ResetPassword from './view/ResetPassword';
 import NetworkStatusListener from './Components/Common/NetworkStatusListener';
 
@@ -64,6 +70,9 @@ function App() {
   const dispatch = useDispatch();
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const nextAction = useSelector(selectAuthNextAction);
+  const user = useSelector(selectAuthUser);
+  const menus = useSelector(selectAuthMenus);
+  const permissions = useSelector(selectAuthPermissions);
   const [booted, setBooted] = useState(false);
 
   // Central runtime-401 recovery, registered once.
@@ -80,25 +89,66 @@ function App() {
     return () => setUnauthorizedHandler(null);
   }, [dispatch]);
 
+  // Header provider: tenant identity comes from the authenticated Redux state.
+  useEffect(() => {
+    setTenantHeaderProvider(() => {
+      const st = store.getState();
+      if (!getAuthToken()) return null;
+      let cachedUser = null;
+      if (!st.auth?.user) {
+        try {
+          cachedUser = JSON.parse(localStorage.getItem('user') || 'null');
+        } catch {
+          cachedUser = null;
+        }
+      }
+      const user = st.auth?.user || cachedUser || {};
+      const branchId = user.branchId?._id || user.branchId || null;
+      return {
+        organizationId:
+          user.organizationId ||
+          user.tenantId ||
+          user.tenant?._id ||
+          st.auth?.tenant?._id ||
+          st.auth?.tenant?.organizationId ||
+          null,
+        branchId: user.selectedBranchId || branchId,
+      };
+    });
+    return () => setTenantHeaderProvider(null);
+  }, []);
+
+  // Cross-tab logout: another tab removing the token must clear this tab too.
+  useEffect(() => {
+    const handleStorage = (event) => {
+      if (event.key === 'token' && !event.newValue) {
+        clearLocalSession();
+        dispatch(tenantSessionReset());
+        dispatch(clearAuth());
+        if (window.location.pathname !== '/login') {
+          window.location.assign('/login');
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [dispatch]);
+
   // Boot: validate any stored token via Redux.
   useEffect(() => {
     let cancelled = false;
     const boot = async () => {
       try {
         if (!getAuthToken()) {
+          clearLocalSession();
+          dispatch(tenantSessionReset());
           dispatch(clearAuth());
           return;
         }
         const result = await dispatch(fetchAuth());
         if (!cancelled && fetchAuth.rejected.match(result) && isAuthError(result.payload)) {
-          clearAuthToken();
-          try {
-            ['isAuthenticated', 'user', 'tenantId', 'organizationId', 'selectedBranchId', 'cached_org_profile'].forEach((k) =>
-              localStorage.removeItem(k)
-            );
-          } catch {
-            // ignore storage errors
-          }
+          clearLocalSession();
+          dispatch(tenantSessionReset());
           dispatch(clearAuth());
           window.location.href = '/login';
           return;
@@ -117,11 +167,14 @@ function App() {
     // Auth context loaded through Redux
   };
 
-  // Helper to determine destination for authenticated user
+  // Helper to determine destination for authenticated user. Use the same
+  // centralized rules as the route boundary so roles without a DASHBOARD menu
+  // (Chairman) and platform-only identities land directly on their workspace
+  // instead of bouncing through an inaccessible /dashboard first.
   const getAuthenticatedRedirect = () => {
     if (nextAction === 'SETUP_ORGANIZATION') return '/setup';
     if (nextAction === 'RENEW_SUBSCRIPTION') return '/subscription-renewal';
-    return '/dashboard';
+    return getFirstAccessiblePath(buildAccessContext(user, menus, permissions)) || '/dashboard';
   };
 
   // Boot splash only while initial token validation is outstanding.
@@ -147,17 +200,19 @@ function App() {
       <BrowserRouter>
         <NetworkStatusListener />
         <Routes>
-          {/* Organization Setup Route */}
+          {/* Organization Setup Route — owner onboarding only, not a general page */}
           <Route
             path="/setup"
             element={
               isAuthenticated ? (
-                nextAction === 'RENEW_SUBSCRIPTION' ? (
-                  <Navigate to="/subscription-renewal" replace />
-                ) : (
+                nextAction === 'SETUP_ORGANIZATION' ? (
                   <Suspense fallback={<div className="p-5 text-center text-muted">Loading setup...</div>}>
                     <InitialSetupPage />
                   </Suspense>
+                ) : nextAction === 'RENEW_SUBSCRIPTION' ? (
+                  <Navigate to="/subscription-renewal" replace />
+                ) : (
+                  <Navigate to={getAuthenticatedRedirect()} replace />
                 )
               ) : (
                 <Navigate to="/login" replace />
@@ -165,14 +220,18 @@ function App() {
             }
           />
 
-          {/* Subscription Renewal Route */}
+          {/* Subscription Renewal Route — billing interstitial for expiring orgs only */}
           <Route
             path="/subscription-renewal"
             element={
               isAuthenticated ? (
-                <Suspense fallback={<div className="p-5 text-center text-muted">Loading renewal...</div>}>
-                  <SubscriptionRenewalPage />
-                </Suspense>
+                nextAction === 'RENEW_SUBSCRIPTION' ? (
+                  <Suspense fallback={<div className="p-5 text-center text-muted">Loading renewal...</div>}>
+                    <SubscriptionRenewalPage />
+                  </Suspense>
+                ) : (
+                  <Navigate to={getAuthenticatedRedirect()} replace />
+                )
               ) : (
                 <Navigate to="/login" replace />
               )
@@ -190,13 +249,14 @@ function App() {
               )
             }
           />
+          {/* Signup — dedicated Light Mode Only screen (no dark theme card) */}
           <Route
             path="/signup"
             element={
               isAuthenticated ? (
                 <Navigate to={getAuthenticatedRedirect()} replace />
               ) : (
-                <Login onLogin={() => handleLogin(true)} initialMode="signup" />
+                <Signup />
               )
             }
           />

@@ -12,7 +12,7 @@ import {
 import { FaBuilding, FaCodeBranch, FaCheck } from 'react-icons/fa';
 import { useBranch } from '../../context/BranchContext';
 import { useSelector, useDispatch } from 'react-redux';
-import { selectAuthUser, selectIsSystemAdmin, logout } from '../../redux/slices/authSlice';
+import { selectAuthUser, selectIsSystemAdmin, logout, clearLocalSession } from '../../redux/slices/authSlice';
 import './Header.css';
 
 function Header({ isMobile }) {
@@ -66,8 +66,8 @@ function Header({ isMobile }) {
   }, []);
 
   const handleLogout = () => {
-    // Instant SPA logout — same contract as Sidebar: thunk owns session
-    // clear + server ping, route gate redirects. No full-page reload.
+    // Instant SPA logout — thunk owns session clear + server ping.
+    clearLocalSession();
     dispatch(logout());
     navigate('/login', { replace: true });
   };

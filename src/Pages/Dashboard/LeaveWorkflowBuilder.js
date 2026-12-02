@@ -28,6 +28,7 @@ import {
 } from "../../services/approvalWorkflowService";
 import { fetchAllRoles, fetchAssignableRoles } from "../../services/rbacService";
 import { fetchAccessibleBranches } from "../../services/accessService";
+import { useHasPermission } from "../../redux/slices/authSlice";
 
 const DEFAULT_LEVELS = [
   { level: 1, name: "Team Lead Approval", requiredRole: "", minimumPriority: 4, approvalType: "ANY", requiredApprovals: 1 },
@@ -39,6 +40,19 @@ function LeaveWorkflowBuilder({ currentUser, isOwner }) {
   const userRole = (currentUser?.roleCode || currentUser?.role?.roleCode || "").toUpperCase();
   const userPriority = currentUser?.priority ?? (isOwner ? 1 : 99);
   const isAdmin = isOwner || userPriority === 2 || userRole === "ADMIN";
+  const hasPermission = useHasPermission();
+
+  // Mirrors the backend view-config write permissions. Users who cannot edit
+  // view configurations must not even see the customizer controls.
+  const VIEW_CONFIG_WRITE_PERMISSIONS = [
+    "leave.policy.manage",
+    "leave.manage",
+    "approval.configure",
+    "workflow.manage",
+    "workflow.configure",
+  ];
+  const canEditViewConfig =
+    isOwner || isAdmin || VIEW_CONFIG_WRITE_PERMISSIONS.some((p) => hasPermission(p));
 
   // Branch & Scope States
   const [accessibleBranches, setAccessibleBranches] = useState([]);
@@ -537,19 +551,21 @@ function LeaveWorkflowBuilder({ currentUser, isOwner }) {
           >
             <FaSitemap className="me-2" /> Approval Stages & Hierarchy
           </button>
-          <button
-            type="button"
-            className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${
-              activeSection === "views" ? "btn-dark text-gold shadow-xs" : "btn-light text-muted border-0"
-            }`}
-            onClick={() => setActiveSection("views")}
-          >
-            <FaEye className="me-2" /> Role View & Actions Customizer
-          </button>
+          {canEditViewConfig && (
+            <button
+              type="button"
+              className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${
+                activeSection === "views" ? "btn-dark text-gold shadow-xs" : "btn-light text-muted border-0"
+              }`}
+              onClick={() => setActiveSection("views")}
+            >
+              <FaEye className="me-2" /> Role View & Actions Customizer
+            </button>
+          )}
         </div>
       </div>
 
-      {activeSection === "views" ? (
+      {activeSection === "views" && canEditViewConfig ? (
         <LeaveViewCustomizer currentUser={currentUser} isOwner={isOwner} />
       ) : (
         <>

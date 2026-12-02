@@ -200,7 +200,7 @@ export const updateTaskStatusAsync = createAsyncThunk(
           ? 'In Progress'
           : toStage === 'In review'
           ? 'Testing'
-          : 'Pending';
+          : 'To Do';
 
       await updateTaskStatusApi(id, { status: backendStatus });
       return { id, toStage };
@@ -313,6 +313,24 @@ export const tasksSlice = createSlice({
       // Create Task
       .addCase(createNewTask.fulfilled, (state, action) => {
         state.tasks.unshift(action.payload);
+      })
+      .addCase(updateTaskStatusAsync.fulfilled, (state, action) => {
+        const { id, toStage } = action.payload || {};
+        const task = state.tasks.find((t) => (t.id || t._id) === id);
+        if (task) {
+          task.stage = toStage;
+          task.status =
+            toStage === 'Done'
+              ? 'Completed'
+              : toStage === 'In progress'
+              ? 'In Progress'
+              : toStage === 'In review'
+              ? 'Testing'
+              : 'To Do';
+        }
+      })
+      .addCase(updateTaskStatusAsync.rejected, (state, action) => {
+        state.error = action.payload || 'Failed to update task status';
       })
       // Delete Task
       .addCase(deleteTaskAsync.fulfilled, (state, action) => {
