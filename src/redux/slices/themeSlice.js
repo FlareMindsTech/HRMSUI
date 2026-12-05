@@ -35,10 +35,9 @@ export const applyThemeToCssVariables = () => {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
 
-  root.style.setProperty("--color-primary", DEFAULT_THEME.primaryColor);
-  root.style.setProperty("--color-primary-dark", DEFAULT_THEME.primaryDarkColor);
-  root.style.setProperty("--color-primary-light", DEFAULT_THEME.primaryLightColor);
-  root.style.setProperty("--color-sidebar", DEFAULT_THEME.sidebarColor);
+  root.style.setProperty("--color-primary", "#1E293B");
+  root.style.setProperty("--color-primary-dark", "#0F172A");
+  root.style.setProperty("--color-primary-light", "#F1F5F9");
   root.style.setProperty("--color-background", DEFAULT_THEME.backgroundColor);
   root.style.setProperty("--color-surface", DEFAULT_THEME.surfaceColor);
   root.style.setProperty("--color-text", DEFAULT_THEME.textColor);

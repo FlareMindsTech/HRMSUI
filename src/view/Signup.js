@@ -1,23 +1,17 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
-import {
-  FiUser,
-  FiMail,
-  FiPhone,
-  FiEye,
-  FiEyeOff,
-  FiShield,
-  FiArrowRight,
-} from "react-icons/fi";
+import { FiUser, FiMail, FiPhone, FiEye, FiEyeOff } from "react-icons/fi";
 import { register, fetchAuth } from "../redux/slices/authSlice";
-import Button from "../Components/Common/Button";
-import FeedbackAlert from "../Components/Common/FeedbackAlert";
+import { toast } from "../Components/Common/StateToast";
+import { SAAS_NAME, SAAS_LOGO } from "../config/brand";
+import "./Login.css";
 import "./Signup.css";
 
 /**
- * Light-mode-only signup screen.
+ * Create-account screen.
  *
+ * Uses the exact same split-card auth design as /login (Login.css).
  * Credentials are created exactly once here. The organization setup wizard
  * later binds this authenticated account as the permanent founding OWNER and
  * never asks for a password again.
@@ -25,13 +19,30 @@ import "./Signup.css";
 export default function Signup() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const nameInputRef = useRef(null);
 
   const [form, setForm] = useState({ fullName: "", email: "", phoneNumber: "", password: "", confirmPassword: "" });
   const [errors, setErrors] = useState({});
+  const [focused, setFocused] = useState("fullName");
+  const [autoFocusDone, setAutoFocusDone] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [generalError, setGeneralError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    nameInputRef.current?.focus();
+  }, []);
+
+  // Page-level registration errors use the global unified StateToast system.
+  useEffect(() => {
+    if (generalError) toast.error("Registration failed", generalError);
+  }, [generalError]);
+
+  const blurField = () => {
+    setFocused(null);
+    setAutoFocusDone(false);
+  };
 
   const updateField = (key, value) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -84,124 +95,193 @@ export default function Signup() {
   };
 
   return (
-    <main className="signup-light-page">
-      <div className="signup-light-shell">
-        <header className="signup-light-header">
-          <div className="signup-light-brand">
-            <span className="signup-light-brand-mark">HR</span>
-            <span className="signup-light-brand-name">TeamHub HRMS</span>
-          </div>
-          <Link className="signup-light-text-link" to="/login">Already have an account? Sign in</Link>
-        </header>
+    <div className="auth-page">
+      {/* Ambient background noise — identical to /login */}
+      <div className="auth-bg-noise" aria-hidden="true" />
 
-        <section className="signup-light-card">
-          <div className="signup-light-intro">
-            <span className="signup-light-tag">CREATE YOUR ACCOUNT</span>
-            <h1>Start your organization setup</h1>
-            <p>One account for every person, process and policy. Your credentials are created here only — the setup wizard will never ask for a password again.</p>
-            <div className="signup-light-assurance">
-              <FiShield size={16} />
-              <span>The account you create becomes the permanent OWNER of your organization.</span>
+      {/* The same 880x580 split card, diagonal seam and cream/dark panels */}
+      <div className="auth-card signup-auth-card" data-mode="signup" data-phase="idle">
+        {/* ── Dark editorial panel (left in signup mode) ── */}
+        <div className="auth-layer-wrapper auth-layer-wrapper-dark">
+          <div className="auth-layer auth-layer-dark">
+            <div className="auth-brand-content is-left">
+              <div className="auth-brand-badge-row">
+                <img src={SAAS_LOGO} alt={SAAS_NAME} className="auth-brand-logo-img" />
+                <span className="auth-brand-tag">{SAAS_NAME}</span>
+              </div>
+              <div className="auth-brand-headline">
+                <span>Start your</span>
+                <br />
+                <span className="auth-italic-gold">organization.</span>
+              </div>
+              <p className="auth-brand-body">
+                One account for every person, process and policy. Your credentials are created here only — setup never asks for a password again.
+              </p>
             </div>
           </div>
+        </div>
 
-          {generalError && (
-            <FeedbackAlert variant="danger" message={generalError} onClose={() => setGeneralError("")} dismissible />
-          )}
+        {/* ── Cream form panel (right in signup mode) ── */}
+        <div className="auth-layer-wrapper auth-layer-wrapper-cream">
+          <div className="auth-layer auth-layer-cream">
+            <div className="auth-form-container is-right">
+              <form onSubmit={handleSubmit} className="auth-form" noValidate>
+                <div className="auth-form-header auth-stagger-item stagger-form-0">
+                  <h2 className="auth-form-title">Create account</h2>
+                  <div className="auth-form-bar auth-stagger-item stagger-form-1" />
+                </div>
 
-          <form className="signup-light-form" onSubmit={handleSubmit} noValidate>
-            <label className="signup-light-label" htmlFor="signup-name">Full name</label>
-            <div className="signup-light-input-wrap">
-              <FiUser className="signup-light-icon" />
-              <input
-                id="signup-name"
-                className={`signup-light-input ${errors.fullName ? "is-invalid" : ""}`}
-                value={form.fullName}
-                autoComplete="name"
-                placeholder="e.g. Aarav Sharma"
-                onChange={(e) => updateField("fullName", e.target.value)}
-              />
-            </div>
-            {errors.fullName && <span className="signup-light-error">{errors.fullName}</span>}
+                {/* Full name */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-2 ${focused === "fullName" ? `is-active${autoFocusDone ? " is-autofocused" : ""}` : ""} ${form.fullName ? "has-value" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="signup-name" className="auth-floating-label">Full name</label>
+                    <input
+                      ref={nameInputRef}
+                      id="signup-name"
+                      type="text"
+                      className="auth-input"
+                      value={form.fullName}
+                      onChange={(e) => updateField("fullName", e.target.value)}
+                      onFocus={() => setFocused("fullName")}
+                      onBlur={blurField}
+                      autoComplete="name"
+                    />
+                    <FiUser className="auth-input-icon" />
+                    <div className="auth-focus-underline" />
+                  </div>
+                  {errors.fullName && <span className="auth-error-msg">{errors.fullName}</span>}
+                </div>
 
-            <label className="signup-light-label" htmlFor="signup-email">Email address</label>
-            <div className="signup-light-input-wrap">
-              <FiMail className="signup-light-icon" />
-              <input
-                id="signup-email"
-                type="email"
-                className={`signup-light-input ${errors.email ? "is-invalid" : ""}`}
-                value={form.email}
-                autoComplete="email"
-                placeholder="you@company.com"
-                onChange={(e) => updateField("email", e.target.value)}
-              />
-            </div>
-            {errors.email && <span className="signup-light-error">{errors.email}</span>}
+                {/* Email address */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-3 ${focused === "email" ? "is-active" : ""} ${form.email ? "has-value" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="signup-email" className="auth-floating-label">Email address</label>
+                    <input
+                      id="signup-email"
+                      type="email"
+                      className="auth-input"
+                      value={form.email}
+                      onChange={(e) => updateField("email", e.target.value)}
+                      onFocus={() => setFocused("email")}
+                      onBlur={blurField}
+                      autoComplete="email"
+                    />
+                    <FiMail className="auth-input-icon" />
+                    <div className="auth-focus-underline" />
+                  </div>
+                  {errors.email && <span className="auth-error-msg">{errors.email}</span>}
+                </div>
 
-            <label className="signup-light-label" htmlFor="signup-phone">Phone number</label>
-            <div className="signup-light-input-wrap">
-              <FiPhone className="signup-light-icon" />
-              <input
-                id="signup-phone"
-                type="tel"
-                className={`signup-light-input ${errors.phoneNumber ? "is-invalid" : ""}`}
-                value={form.phoneNumber}
-                autoComplete="tel"
-                placeholder="10-digit mobile number"
-                onChange={(e) => updateField("phoneNumber", e.target.value)}
-              />
-            </div>
-            {errors.phoneNumber && <span className="signup-light-error">{errors.phoneNumber}</span>}
+                {/* Phone number */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-4 ${focused === "phoneNumber" ? "is-active" : ""} ${form.phoneNumber ? "has-value" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="signup-phone" className="auth-floating-label">Phone number</label>
+                    <input
+                      id="signup-phone"
+                      type="tel"
+                      className="auth-input"
+                      value={form.phoneNumber}
+                      onChange={(e) => updateField("phoneNumber", e.target.value)}
+                      onFocus={() => setFocused("phoneNumber")}
+                      onBlur={blurField}
+                      autoComplete="tel"
+                    />
+                    <FiPhone className="auth-input-icon" />
+                    <div className="auth-focus-underline" />
+                  </div>
+                  {errors.phoneNumber && <span className="auth-error-msg">{errors.phoneNumber}</span>}
+                </div>
 
-            <div className="signup-light-row">
-              <div>
-                <label className="signup-light-label" htmlFor="signup-password">Password</label>
-                <div className="signup-light-input-wrap">
-                  <input
-                    id="signup-password"
-                    type={showPassword ? "text" : "password"}
-                    className={`signup-light-input ${errors.password ? "is-invalid" : ""}`}
-                    value={form.password}
-                    autoComplete="new-password"
-                    placeholder="At least 6 characters"
-                    onChange={(e) => updateField("password", e.target.value)}
-                  />
-                  <button type="button" className="signup-light-eye" onClick={() => setShowPassword((v) => !v)} aria-label="Toggle password visibility">
-                    {showPassword ? <FiEyeOff /> : <FiEye />}
+                {/* Password */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-5 ${focused === "password" ? "is-active" : ""} ${form.password ? "has-value" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="signup-password" className="auth-floating-label">Password</label>
+                    <input
+                      id="signup-password"
+                      type={showPassword ? "text" : "password"}
+                      className="auth-input"
+                      minLength={6}
+                      maxLength={64}
+                      value={form.password}
+                      onChange={(e) => updateField("password", e.target.value)}
+                      onFocus={() => setFocused("password")}
+                      onBlur={blurField}
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      className="auth-eye-btn"
+                      onClick={() => setShowPassword((v) => !v)}
+                      tabIndex={-1}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? <FiEyeOff /> : <FiEye />}
+                    </button>
+                    <div className="auth-focus-underline" />
+                  </div>
+                  {errors.password && <span className="auth-error-msg">{errors.password}</span>}
+                </div>
+
+                {/* Confirm password */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-5 ${focused === "confirmPassword" ? "is-active" : ""} ${form.confirmPassword ? "has-value" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="signup-confirm" className="auth-floating-label">Confirm password</label>
+                    <input
+                      id="signup-confirm"
+                      type={showConfirmPassword ? "text" : "password"}
+                      className="auth-input"
+                      minLength={6}
+                      maxLength={64}
+                      value={form.confirmPassword}
+                      onChange={(e) => updateField("confirmPassword", e.target.value)}
+                      onFocus={() => setFocused("confirmPassword")}
+                      onBlur={blurField}
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      className="auth-eye-btn"
+                      onClick={() => setShowConfirmPassword((v) => !v)}
+                      tabIndex={-1}
+                      aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                    >
+                      {showConfirmPassword ? <FiEyeOff /> : <FiEye />}
+                    </button>
+                    <div className="auth-focus-underline" />
+                  </div>
+                  {errors.confirmPassword && <span className="auth-error-msg">{errors.confirmPassword}</span>}
+                </div>
+
+                {/* Rounded gold pill button — identical to /login */}
+                <div className="auth-stagger-item stagger-form-6">
+                  <button type="submit" className="auth-submit-btn" disabled={loading}>
+                    {loading ? "Creating account…" : "Create account"}
                   </button>
                 </div>
-                {errors.password && <span className="signup-light-error">{errors.password}</span>}
-              </div>
 
-              <div>
-                <label className="signup-light-label" htmlFor="signup-confirm">Confirm password</label>
-                <div className="signup-light-input-wrap">
-                  <input
-                    id="signup-confirm"
-                    type={showConfirmPassword ? "text" : "password"}
-                    className={`signup-light-input ${errors.confirmPassword ? "is-invalid" : ""}`}
-                    value={form.confirmPassword}
-                    autoComplete="new-password"
-                    placeholder="Repeat password"
-                    onChange={(e) => updateField("confirmPassword", e.target.value)}
-                  />
-                  <button type="button" className="signup-light-eye" onClick={() => setShowConfirmPassword((v) => !v)} aria-label="Toggle confirm password visibility">
-                    {showConfirmPassword ? <FiEyeOff /> : <FiEye />}
-                  </button>
+                <p className="signup-auth-note auth-stagger-item stagger-form-6">
+                  {"Your account becomes the permanent Owner — setup won't ask for a password again."}
+                </p>
+
+                <div className="auth-footer-text auth-stagger-item stagger-form-7">
+                  <span>Already have an account? </span>
+                  <Link className="auth-mode-link" to="/login">Sign in</Link>
                 </div>
-                {errors.confirmPassword && <span className="signup-light-error">{errors.confirmPassword}</span>}
-              </div>
+              </form>
             </div>
-
-            <Button type="submit" size="lg" fullWidth loading={loading} loadingText="Creating account…" icon={FiArrowRight} iconPosition="end">
-              Create account
-            </Button>
-          </form>
-        </section>
-
-        <footer className="signup-light-footer">TeamHub HRMS · Light Mode · Secure account creation</footer>
+          </div>
+        </div>
       </div>
-    </main>
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import './index.css';
 import './styles/ui-system.css';
 import App from './App';
 import { Provider } from 'react-redux';
+import StateToastProvider from './Components/Common/StateToast';
 import { store } from './redux/store';
 import { initSavedTheme } from './utils/themeEngine';
 import reportWebVitals from './reportWebVitals';
@@ -16,7 +17,9 @@ const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
   <React.StrictMode>
     <Provider store={store}>
-      <App />
+      <StateToastProvider>
+        <App />
+      </StateToastProvider>
     </Provider>
   </React.StrictMode>
 );

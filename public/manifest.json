@@ -1,7 +1,7 @@
 {
-  "short_name": "TeamHub",
-  "name": "TeamHub HRMS",
-  "description": "TeamHub Human Resource Management System by FlareMindsTech",
+  "short_name": "FM-HRMS",
+  "name": "FM-HRMS",
+  "description": "FM-HRMS Enterprise Multi-Branch Human Resource Management System",
   "icons": [
     {
       "src": "favicon.ico",

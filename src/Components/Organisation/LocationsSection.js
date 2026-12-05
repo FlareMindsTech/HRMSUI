@@ -24,7 +24,7 @@ import {
   fetchBranchesDropdown,
 } from "../../services/organizationService";
 import { useSelector } from 'react-redux';
-import { useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
+import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
 import PaginationBar from "../Common/PaginationBar";
 import FeedbackAlert from "../Common/FeedbackAlert";
 import EmptyState from "../Common/EmptyState";
@@ -36,6 +36,10 @@ import { reverseGeocode, formatPlaceAddress } from "../../utils/locationLookup";
 
 function LocationsSection({ lockedBranchId }) {
   const hasPermission = useHasPermission(); const isSystemAdmin = useSelector(selectIsSystemAdmin);
+  const authUser = useSelector(selectAuthUser);
+  const accessLevel = useSelector(selectAuthAccessLevel);
+  const isOwnerUser = authUser?.isOwner === true || String(authUser?.roleCode || "").toUpperCase() === "OWNER" || authUser?.priority === 1;
+  const isBranchScoped = !isOwnerUser && (accessLevel === "BRANCH" || Boolean(lockedBranchId) || Boolean(authUser?.branchId));
   const [locations, setLocations] = useState([]);
   const [branches, setBranches] = useState([]);
 
@@ -318,16 +322,28 @@ function LocationsSection({ lockedBranchId }) {
               </Form.Select>
             </Col>
             <Col md={2}>
-              <Form.Select
-                size="sm"
-                value={filterBranch}
-                onChange={(e) => { setFilterBranch(e.target.value); setPage(1); }}
-              >
-                <option value="">All Branches</option>
-                {branches.map((b) => (
-                  <option key={b._id} value={b._id}>{b.branchName}</option>
-                ))}
-              </Form.Select>
+              {isBranchScoped ? (() => {
+                const matched = branches.find((b) => String(b._id || b.id) === String(lockedBranchId || filterBranch || authUser?.branchId?._id || authUser?.branchId)) || (branches.length === 1 ? branches[0] : null);
+                const bName = matched?.branchName || authUser?.branchName || "Assigned Branch";
+                const bCode = matched?.branchCode || authUser?.branchCode || "";
+                return (
+                  <span className="badge bg-light text-dark border px-2.5 py-1.5 d-inline-flex align-items-center gap-1.5 rounded-pill" style={{ fontSize: "12px", fontWeight: 600 }}>
+                    <FaCodeBranch size={11} className="text-success" />
+                    Branch: {bName}{bCode ? ` (${bCode})` : ""}
+                  </span>
+                );
+              })() : (
+                <Form.Select
+                  size="sm"
+                  value={filterBranch}
+                  onChange={(e) => { setFilterBranch(e.target.value); setPage(1); }}
+                >
+                  <option value="">All Branches</option>
+                  {branches.map((b) => (
+                    <option key={b._id} value={b._id}>{b.branchName}</option>
+                  ))}
+                </Form.Select>
+              )}
             </Col>
             <Col md={2}>
               <Form.Select

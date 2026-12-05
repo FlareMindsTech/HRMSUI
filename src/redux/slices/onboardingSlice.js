@@ -33,6 +33,7 @@ const sameParams = (a, b) =>
 const initialState = {
   ids: [],
   entities: {},
+  summary: null,
   status: 'idle', // idle | loading | succeeded | failed
   error: null,
   lastFetched: null,
@@ -50,9 +51,10 @@ export const fetchPipeline = createAsyncThunk(
   'onboarding/fetchPipeline',
   async ({ status = '', search = '', force = false } = {}, { rejectWithValue }) => {
     try {
-      const res = await fetchOnboardings({ status, search });
+      const res = await fetchOnboardings({ status, search, limit: 100 });
       return {
         records: extractPipelineList(res?.data ?? res),
+        summary: res?.summary || res?.data?.summary || null,
         params: { status, search },
         // Timestamp is produced here in the thunk (side-effect-capable layer)
         // so the reducer stays a pure state transition.
@@ -125,6 +127,7 @@ export const onboardingSlice = createSlice({
           const id = getRecordId(rec);
           if (id) state.entities[id] = rec;
         }
+        state.summary = action.payload.summary || null;
         state.error = null;
         state.lastParams = action.payload.params;
         state.activeRequest = null;
@@ -191,5 +194,6 @@ export const selectPipelineLastFetched = createSelector(
   [(state) => state.onboarding?.lastFetched],
   (lastFetched) => lastFetched || null
 );
+export const selectPipelineSummary = (state) => state.onboarding?.summary || null;
 
 export default onboardingSlice.reducer;

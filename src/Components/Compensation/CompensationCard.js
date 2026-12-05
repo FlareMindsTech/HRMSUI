@@ -23,6 +23,7 @@ const CompensationCard = ({
   onSave = null,
   saving = false,
   readOnly = false,
+  isMandatory = true,
 }) => {
   // Compensation sub-object or top-level fallback
   const comp = data.compensation || data;
@@ -256,12 +257,18 @@ const CompensationCard = ({
             <span className="d-flex align-items-center gap-1.5">
               <FaFileContract className="text-primary" /> Salary Model & Terms
             </span>
+            <Badge
+              bg={isMandatory ? "danger-subtle" : "secondary-subtle"}
+              className={`${isMandatory ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
+            >
+              {isMandatory ? "Mandatory" : "Optional"}
+            </Badge>
           </div>
 
           <Row className="g-3">
             <Col md={3} sm={6}>
               <Form.Group>
-                <Form.Label className="extra-small fw-bold text-uppercase">Salary / Pay Type *</Form.Label>
+                <Form.Label className="extra-small fw-bold text-uppercase">Salary / Pay Type {isMandatory && <span className="text-danger">*</span>}</Form.Label>
                 {isEditMode && !readOnly ? (
                   <Form.Select
                     size="sm"
@@ -385,7 +392,7 @@ const CompensationCard = ({
               <Row className="g-3">
                 <Col md={4} sm={6}>
                   <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Annual CTC (Cost to Company) *</Form.Label>
+                    <Form.Label className="extra-small fw-bold text-uppercase">Annual CTC (Cost to Company) {isMandatory && <span className="text-danger">*</span>}</Form.Label>
                     {isEditMode && !readOnly ? (
                       <div>
                         <InputGroup size="sm">
@@ -416,7 +423,7 @@ const CompensationCard = ({
 
                 <Col md={4} sm={6}>
                   <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Monthly Gross Salary *</Form.Label>
+                    <Form.Label className="extra-small fw-bold text-uppercase">Monthly Gross Salary {isMandatory && <span className="text-danger">*</span>}</Form.Label>
                     {isEditMode && !readOnly ? (
                       <InputGroup size="sm">
                         <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
@@ -434,7 +441,7 @@ const CompensationCard = ({
 
                 <Col md={4} sm={6}>
                   <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Basic Salary *</Form.Label>
+                    <Form.Label className="extra-small fw-bold text-uppercase">Basic Salary {isMandatory && <span className="text-danger">*</span>}</Form.Label>
                     {isEditMode && !readOnly ? (
                       <InputGroup size="sm">
                         <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
@@ -572,7 +579,7 @@ const CompensationCard = ({
             <Row className="g-3">
               <Col md={4} sm={6}>
                 <Form.Group>
-                  <Form.Label className="extra-small fw-bold text-uppercase">Monthly Stipend Amount *</Form.Label>
+                  <Form.Label className="extra-small fw-bold text-uppercase">Monthly Stipend Amount {isMandatory && <span className="text-danger">*</span>}</Form.Label>
                   {isEditMode && !readOnly ? (
                     <div>
                       <InputGroup size="sm">
@@ -643,7 +650,7 @@ const CompensationCard = ({
             <Row className="g-3">
               <Col md={4} sm={6}>
                 <Form.Group>
-                  <Form.Label className="extra-small fw-bold text-uppercase">Contract Fee / Rate Amount *</Form.Label>
+                  <Form.Label className="extra-small fw-bold text-uppercase">Contract Fee / Rate Amount {isMandatory && <span className="text-danger">*</span>}</Form.Label>
                   {isEditMode && !readOnly ? (
                     <div>
                       <InputGroup size="sm">

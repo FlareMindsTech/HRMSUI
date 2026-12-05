@@ -40,7 +40,7 @@ import {
 } from "../../services/organizationService";
 import { useSelector, useDispatch } from 'react-redux';
 import { invalidateOrgResource } from '../../redux/slices/organizationSlice';
-import { useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
+import { selectAuthUser, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
 import { useBranch } from '../../context/BranchContext';
 import { useSearchParams } from 'react-router-dom';
 import FeedbackAlert from "../Common/FeedbackAlert";
@@ -170,9 +170,14 @@ function DepartmentsSection({
 }) {
   const hasPermission = useHasPermission();
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
+  const authUser = useSelector(selectAuthUser);
   const dispatch = useDispatch();
   const { selectedBranchId, accessLevel } = useBranch();
-  const isBranchScoped = accessLevel === "BRANCH" || Boolean(lockedBranchId);
+  const isOwnerUser =
+    authUser?.isOwner === true ||
+    String(authUser?.roleCode || "").toUpperCase() === "OWNER" ||
+    authUser?.priority === 1;
+  const isBranchScoped = !isOwnerUser && (accessLevel === "BRANCH" || Boolean(lockedBranchId) || Boolean(authUser?.branchId));
   const [searchParams] = useSearchParams();
 
   const [viewMode, setViewMode] = useState("table"); // "table" | "tree"
@@ -535,8 +540,8 @@ function DepartmentsSection({
         </div>
       )}
 
-      {/* ── Track By Branch Pills (when not locked to a single branch) ── */}
-      {!lockedBranchId && branches.length > 0 && (
+      {/* ── Track By Branch Pills (Owner org-wide only, when not locked to a single branch) ── */}
+      {!isBranchScoped && !lockedBranchId && branches.length > 0 && (
         <div className="dept-branch-filter-bar mb-3">
           <div className="dept-branch-filter-label">
             <FaCodeBranch size={12} className="text-secondary" /> Track by Branch:
@@ -595,17 +600,35 @@ function DepartmentsSection({
           </div>
 
           <div className="branches-filter-group d-flex align-items-center gap-2 flex-wrap">
-            <select
-              className="branches-filter-select"
-              value={lockedBranchId || filterBranch}
-              disabled={Boolean(lockedBranchId)}
-              onChange={(e) => { setFilterBranch(e.target.value); setPage(1); }}
-            >
-              {!lockedBranchId && <option value="">All Branches</option>}
-              {branches.map((b) => (
-                <option key={b._id} value={b._id}>{b.branchName}</option>
-              ))}
-            </select>
+            {isBranchScoped ? (() => {
+              const targetScopedId = lockedBranchId || filterBranch || selectedBranchId || authUser?.branchId?._id || authUser?.branchId;
+              const matchedBranch =
+                branches.find((b) => String(b._id || b.id) === String(targetScopedId)) ||
+                (branches.length === 1 ? branches[0] : null);
+              const scopedName = matchedBranch?.branchName || authUser?.branchName || "Assigned Branch";
+              const scopedCode = matchedBranch?.branchCode || authUser?.branchCode || "";
+              return (
+                <span
+                  className="badge bg-light text-dark border px-2.5 py-1.5 d-inline-flex align-items-center gap-1.5 rounded-pill"
+                  style={{ fontSize: "12px", fontWeight: 600 }}
+                >
+                  <FaCodeBranch size={11} className="text-success" />
+                  Branch: {scopedName}
+                  {scopedCode ? ` (${scopedCode})` : ""}
+                </span>
+              );
+            })() : (
+              <select
+                className="branches-filter-select"
+                value={filterBranch}
+                onChange={(e) => { setFilterBranch(e.target.value); setPage(1); }}
+              >
+                <option value="">All Branches</option>
+                {branches.map((b) => (
+                  <option key={b._id} value={b._id}>{b.branchName}</option>
+                ))}
+              </select>
+            )}
 
             <select
               className="branches-filter-select"

@@ -1,46 +1,57 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useLocation, Link } from 'react-router-dom';
 import {
   MdDashboard,
   MdAccessTime,
   MdWork,
-  MdAssignment,
   MdBusiness,
   MdDomain,
   MdGroups,
   MdEventNote,
   MdPayments,
-  MdPersonAdd,
-  MdHistoryEdu,
   MdAdminPanelSettings,
   MdAccountTree,
   MdDevices,
-  MdSecurity,
   MdReceipt,
   MdAccountBalance,
   MdAssessment,
   MdSettings,
   MdDns,
-  MdChevronRight,
   MdChevronLeft,
-  MdLogout,
   MdBadge,
   MdPeople,
+  MdPersonAdd,
   MdAttachMoney,
   MdRule,
-  MdCheckCircle,
+  MdLocationOn,
+  MdLayers,
+  MdDateRange,
+  MdSchedule,
+  MdEvent,
+  MdTune,
+  MdLan,
+  MdAssignmentInd,
+  MdInsights,
+  MdFactCheck,
+  MdMoreTime,
+  MdEventAvailable,
+  MdChecklist,
+  MdDescription,
+  MdRequestQuote,
+  MdApproval,
+  MdHistory,
+  MdVpnKey,
 } from 'react-icons/md';
-import { useSelector, useDispatch } from 'react-redux';
-import { selectAuthUser, selectIsSystemAdmin, selectAuthMenus, selectAuthPermissions, useHasMenu, useHasPermission, logout, clearLocalSession } from '../../redux/slices/authSlice';
+import { useSelector } from 'react-redux';
+import { selectAuthUser, selectAuthMenus, selectAuthPermissions } from '../../redux/slices/authSlice';
 import {
   buildAccessContext,
   canSeeNavItem,
-  canSeeAttendanceTab,
   canSeeSection,
   SECTION_NAV_ITEMS,
 } from '../../config/accessRules';
 import { useBranch } from '../../context/BranchContext';
-import { fetchMyLeavesApi, fetchTeamLeavesApi, fetchAllLeavesApi } from '../../Api/leave/leave';
+import { resolveMediaUrl } from '../../config/brand';
 import './Sidebar.css';
 
 /* ==========================================================================
@@ -60,53 +71,75 @@ const NAV_SECTIONS = {
         items: [
           { name: 'Dashboard Overview', path: '/dashboard', icon: MdDashboard, exact: true },
           { name: 'Daily Attendance', path: '/attendance', icon: MdAccessTime },
-          { name: 'Leave Requests', path: '/leave', icon: MdEventNote },
+          { name: 'Leave Requests', path: '/leave', icon: MdEventAvailable },
           { name: 'Projects & Tasks', path: '/projects', icon: MdWork },
         ],
       },
     ],
   },
-  people: {
-    tag: 'PEOPLE > ORGANISATION',
-    title: 'Organisation',
-    subtitle: 'Branches, policies and setup',
+  organization: {
+    tag: 'ORGANIZATION',
+    title: 'Organization',
+    subtitle: 'Company & branches, structure, policies and finance',
     icon: MdBusiness,
-    backLink: { label: 'Back to People', path: '/organisation' },
     theme: 'amber',
     groups: [
       {
-        header: 'OVERVIEW',
+        header: 'COMPANY & BRANCHES',
         items: [
           { name: 'Organisation', path: '/organisation', exact: true, icon: MdBusiness },
-          { name: 'Locations & Branches', path: '/organisation/branches', icon: MdDomain },
-          { name: 'Members & Staff', path: '/onboarding', icon: MdGroups },
-          { name: 'Role Management', path: '/roles', icon: MdAdminPanelSettings },
+          { name: 'Locations & Branches', path: '/organisation/branches', icon: MdLocationOn, exact: true, badge: '0' },
         ],
       },
       {
-        header: 'STRUCTURE',
+        header: 'ORG STRUCTURE',
         items: [
           { name: 'Departments', path: '/organisation/departments', icon: MdAccountTree },
           { name: 'Designations', path: '/organisation/designations', icon: MdBadge },
-          { name: 'Teams', path: '/organisation/teams', icon: MdPeople },
-          { name: 'Reporting Hierarchy', path: '/organisation/hierarchy', icon: MdAccountTree },
+          { name: 'Job Grades', path: '/organisation/job-grades', icon: MdLayers },
         ],
       },
       {
-        header: 'WORKPLACE & POLICIES',
+        header: 'POLICIES & SCHEDULES',
         items: [
-          { name: 'Work Calendars', path: '/organisation/work-calendars', icon: MdEventNote },
-          { name: 'Shifts', path: '/organisation/shifts', icon: MdAccessTime },
-          { name: 'Holiday Calendars', path: '/organisation/holidays', icon: MdEventNote },
-          { name: 'Leave Settings', path: '/organisation/leave-settings', icon: MdEventNote },
+          { name: 'Work Calendars', path: '/organisation/work-calendars', icon: MdDateRange },
+          { name: 'Shifts', path: '/organisation/shifts', icon: MdSchedule },
+          { name: 'Holiday Calendars', path: '/organisation/holidays', icon: MdEvent },
+          { name: 'Leave Settings', path: '/organisation/leave-settings', icon: MdTune },
         ],
       },
       {
-        header: 'HR MASTERS & FINANCE',
+        header: 'FINANCE MASTERS',
         items: [
-          { name: 'Job Grades', path: '/organisation/job-grades', icon: MdBadge },
           { name: 'Cost Centers', path: '/organisation/cost-centers', icon: MdAttachMoney },
           { name: 'Financial Years', path: '/organisation/financial-years', icon: MdAccountBalance },
+        ],
+      },
+    ],
+  },
+  people: {
+    tag: 'STAFF & ROLES',
+    title: 'Staff & Roles',
+    subtitle: 'Members, onboarding, teams & roles',
+    icon: MdPeople,
+    theme: 'amber',
+    groups: [
+      {
+        header: 'WORKFORCE',
+        items: [
+          { name: 'Members & Staff', path: '/people', icon: MdPeople },
+          { name: 'HR Onboarding', path: '/hr-onboarding', icon: MdPersonAdd },
+          { name: 'Role Management', path: '/roles', icon: MdAdminPanelSettings },
+          { name: 'Password Reset Governance', path: '/password-governance', icon: MdVpnKey },
+          { name: 'Teams', path: '/people/teams', icon: MdGroups },
+          { name: 'Reporting Hierarchy', path: '/people/hierarchy', icon: MdAccountTree },
+        ],
+      },
+      {
+        header: 'LIFECYCLE & ASSETS',
+        items: [
+          { name: 'Asset Management', path: '/assets', icon: MdDevices },
+          { name: 'Lifecycle & Separation', path: '/lifecycle', icon: MdAssignmentInd },
         ],
       },
     ],
@@ -119,26 +152,21 @@ const NAV_SECTIONS = {
     theme: 'amber',
     groups: [
       {
-        header: 'TIME & ATTENDANCE',
+        header: 'TIME TRACKING',
         items: [
-          {
-            name: 'Attendance',
-            path: '/attendance',
-            icon: MdAccessTime,
-            children: [
-              { name: 'Overview', path: '/attendance?tab=overview', tabKey: 'overview', icon: MdDashboard },
-              { name: 'Daily Attendance', path: '/attendance?tab=daily', tabKey: 'daily', icon: MdAccessTime },
-              { name: 'Exceptions', path: '/attendance?tab=exceptions', tabKey: 'exceptions', icon: MdRule },
-              { name: 'Regularization', path: '/attendance?tab=regularization', tabKey: 'regularization', icon: MdCheckCircle },
-              { name: 'Overtime', path: '/attendance?tab=overtime', tabKey: 'overtime', icon: MdHistoryEdu },
-              { name: 'Audit Log', path: '/attendance?tab=audit', tabKey: 'audit', icon: MdSecurity },
-              { name: 'Optional Holidays', path: '/attendance?tab=optional-holidays', tabKey: 'optional-holidays', icon: MdEventNote },
-              { name: 'My Attendance', path: '/attendance?tab=my-today', tabKey: 'my-today', icon: MdAccessTime },
-              { name: 'My Calendar', path: '/attendance?tab=my-calendar', tabKey: 'my-calendar', icon: MdEventNote },
-              { name: 'My Team', path: '/attendance?tab=my-team', tabKey: 'my-team', icon: MdPeople },
-            ],
-          },
-          { name: 'Leave Requests', path: '/leave', icon: MdEventNote },
+          { name: 'Attendance Overview', path: '/attendance?tab=overview', icon: MdInsights },
+          { name: 'Daily Logs', path: '/attendance?tab=daily', icon: MdFactCheck },
+          { name: 'My Attendance', path: '/attendance?tab=my-attendance', icon: MdAccessTime },
+          { name: 'Regularization & Exceptions', path: '/attendance?tab=regularization', icon: MdRule },
+          { name: 'Overtime', path: '/attendance?tab=overtime', icon: MdMoreTime },
+        ],
+        divider: true,
+      },
+      {
+        header: 'LEAVE & HOLIDAYS',
+        items: [
+          { name: 'Leave Requests', path: '/leave', icon: MdEventAvailable },
+          { name: 'Holiday List', path: '/attendance?tab=holiday_list', icon: MdEventNote },
         ],
       },
     ],
@@ -151,10 +179,10 @@ const NAV_SECTIONS = {
     theme: 'amber',
     groups: [
       {
-        header: 'PROJECT MANAGEMENT',
+        header: 'DELIVERY',
         items: [
           { name: 'Projects Overview', path: '/projects', icon: MdWork, exact: true },
-          { name: 'Tasks & Sprints', path: '/tasks', icon: MdAssignment },
+          { name: 'Tasks & Sprints', path: '/tasks', icon: MdChecklist },
         ],
       },
     ],
@@ -171,14 +199,14 @@ const NAV_SECTIONS = {
         items: [
           { name: 'Payslip', path: '/payslip', icon: MdReceipt },
           { name: 'EPFO', path: '/epfo', icon: MdAccountBalance },
-          { name: 'Tax Declarations', path: '/payslip?tab=tax', icon: MdEventNote },
+          { name: 'Tax Declarations', path: '/payslip?tab=tax', icon: MdDescription },
         ],
       },
       {
-        header: 'CLAIMS & EXPENSES',
+        header: 'CLAIMS & REPORTS',
         items: [
-          { name: 'Reimbursements', path: '/reimbursement', icon: MdPayments },
-          { name: 'Advance Requests', path: '/reimbursement?tab=advances', icon: MdAttachMoney },
+          { name: 'Reimbursements', path: '/reimbursement', icon: MdRequestQuote },
+          { name: 'Advance Requests', path: '/reimbursement?tab=advances', icon: MdPayments },
         ],
       },
       {
@@ -197,17 +225,15 @@ const NAV_SECTIONS = {
     theme: 'amber',
     groups: [
       {
-        header: 'GOVERNANCE',
+        header: 'ACCESS & GOVERNANCE',
         items: [
-          { name: 'Approval Workflows', path: '/approval-workflows', icon: MdAccountTree, badge: 14, badgeBrand: true },
-          { name: 'Audit Logs', path: '/audit-logs', icon: MdSecurity },
-          { name: 'Lifecycle & Separation', path: '/lifecycle', icon: MdHistoryEdu },
+          { name: 'Approval Workflows', path: '/approval-workflows', icon: MdApproval, badge: 14, badgeBrand: true },
+          { name: 'Audit Logs', path: '/audit-logs', icon: MdHistory },
         ],
       },
       {
-        header: 'SYSTEM & ASSETS',
+        header: 'SYSTEM',
         items: [
-          { name: 'Asset Management', path: '/assets', icon: MdDevices },
           { name: 'Settings', path: '/settings', icon: MdSettings },
           { name: 'Platform Admin', path: '/platform', icon: MdDns, isPlatformOnly: true },
         ],
@@ -216,15 +242,103 @@ const NAV_SECTIONS = {
   },
 };
 
+const ROUTE_ICON_MAP = {
+  '/dashboard': MdDashboard,
+  '/organisation': MdBusiness,
+  '/organisation/branches': MdLocationOn,
+  '/organisation/departments': MdAccountTree,
+  '/organisation/designations': MdBadge,
+  '/organisation/job-grades': MdLayers,
+  '/organisation/work-calendars': MdDateRange,
+  '/organisation/shifts': MdSchedule,
+  '/organisation/holidays': MdEvent,
+  '/organisation/holiday-calendars': MdEvent,
+  '/organisation/leave-settings': MdTune,
+  '/organisation/cost-centers': MdAttachMoney,
+  '/organisation/financial-years': MdAccountBalance,
+  '/people': MdPeople,
+  '/hr-onboarding': MdPersonAdd,
+  '/onboarding': MdPersonAdd,
+  '/users': MdPeople,
+  '/password-governance': MdVpnKey,
+  '/people/teams': MdGroups,
+  '/people/hierarchy': MdAccountTree,
+  '/organisation/teams': MdGroups,
+  '/organisation/hierarchy': MdLan,
+  '/assets': MdDevices,
+  '/lifecycle': MdAssignmentInd,
+  '/attendance': MdAccessTime,
+  '/attendance?tab=overview': MdInsights,
+  '/attendance?tab=daily': MdFactCheck,
+  '/attendance?tab=logs': MdFactCheck,
+  '/attendance?tab=my-today': MdAccessTime,
+  '/attendance?tab=my-attendance': MdAccessTime,
+  '/attendance?tab=regularization': MdRule,
+  '/attendance?tab=overtime': MdMoreTime,
+  '/leave': MdEventAvailable,
+  '/attendance?tab=holiday_list': MdEventNote,
+  '/projects': MdWork,
+  '/projects/tasks': MdChecklist,
+  '/tasks': MdChecklist,
+  '/payslip': MdReceipt,
+  '/epfo': MdAccountBalance,
+  '/payslip?tab=tax': MdDescription,
+  '/reimbursement': MdRequestQuote,
+  '/reimbursement?tab=advances': MdPayments,
+  '/mis': MdAssessment,
+  '/roles': MdAdminPanelSettings,
+  '/approval-workflows': MdApproval,
+  '/audit-logs': MdHistory,
+  '/settings': MdSettings,
+  '/platform': MdDns,
+};
+
+const TAB_KEY_ICON_MAP = {
+  overview: MdDomain,
+  members: MdPeople,
+  departments: MdAccountTree,
+  teams: MdGroups,
+  reporting: MdLan,
+  locations: MdLocationOn,
+  'work-calendars': MdDateRange,
+  shifts: MdSchedule,
+  holidays: MdEvent,
+  'leave-settings': MdTune,
+  'job-grades': MdLayers,
+  'cost-centers': MdAttachMoney,
+  'financial-years': MdAccountBalance,
+  settings: MdSettings,
+};
+
+const getItemIconComponent = (item) => {
+  if (!item) return MdDashboard;
+  if (item.tabKey && TAB_KEY_ICON_MAP[item.tabKey]) {
+    return TAB_KEY_ICON_MAP[item.tabKey];
+  }
+  const routeKey = String(item.path || '').trim();
+  if (ROUTE_ICON_MAP[routeKey]) {
+    return ROUTE_ICON_MAP[routeKey];
+  }
+  return item.icon || MdDashboard;
+};
+
 // Helper: map path to top nav section
+// Domain priority: people > organization > attendance > projects > finance > control > dashboard
 const getSectionFromPath = (pathname) => {
+  // 1. people (Staff & Roles): /hr-onboarding, /onboarding, /people, /people/teams, /people/hierarchy, /users, /roles, /password-governance, /organisation/teams, /organisation/hierarchy, /assets, /lifecycle
+  if (pathname === '/people' || pathname.startsWith('/people/') || pathname === '/hr-onboarding' || pathname.startsWith('/hr-onboarding/') || pathname === '/onboarding' || pathname.startsWith('/onboarding/') || pathname === '/users' || pathname === '/roles' || pathname.startsWith('/roles/') || pathname === '/password-governance' || pathname.startsWith('/password-governance/') || pathname.startsWith('/organisation/teams') || pathname.startsWith('/organisation/hierarchy') || pathname === '/assets' || pathname === '/lifecycle') return 'people';
+  // 2. organization: /organisation (and /organisation/branches, /organisation/departments, etc.)
+  if (pathname === '/organisation' || pathname.startsWith('/organisation/branches') || pathname.startsWith('/organisation/departments') || pathname.startsWith('/organisation/designations') || pathname.startsWith('/organisation/job-grades') || pathname.startsWith('/organisation/work-calendars') || pathname.startsWith('/organisation/shifts') || pathname.startsWith('/organisation/holidays') || pathname.startsWith('/organisation/holiday-calendars') || pathname.startsWith('/organisation/leave-settings') || pathname.startsWith('/organisation/cost-centers') || pathname.startsWith('/organisation/financial-years')) return 'organization';
+  // 3. attendance: /attendance, /leave
+  if (pathname === '/attendance' || pathname === '/leave') return 'time';
+  // 4. projects: /projects, /tasks
+  if (pathname.startsWith('/projects') || pathname === '/tasks') return 'project';
+  // 5. finance: /payslip, /epfo, /mis, /reimbursement, /finance
+  if (['/payslip', '/epfo', '/mis', '/reimbursement', '/finance'].some((p) => pathname.startsWith(p))) return 'finance';
+  // 6. control: /approval-workflows, /audit-logs, /settings, /control
+  if (['/approval-workflows', '/audit-logs', '/settings', '/control'].some((p) => pathname.startsWith(p))) return 'control';
+  // 7. dashboard
   if (pathname === '/dashboard' || pathname === '/') return 'home';
-  if (['/organisation', '/branches', '/onboarding'].some((p) => pathname.startsWith(p))) return 'people';
-  if (['/attendance', '/leave'].some((p) => pathname.startsWith(p))) return 'time';
-  if (['/projects', '/tasks'].some((p) => pathname.startsWith(p))) return 'project';
-  if (['/payslip', '/epfo', '/mis', '/reimbursement'].some((p) => pathname.startsWith(p))) return 'finance';
-  if (['/roles'].some((p) => pathname.startsWith(p))) return 'people';
-  if (['/approval-workflows', '/audit-logs', '/assets', '/users', '/lifecycle', '/platform', '/settings', '/subscription-renewal'].some((p) => pathname.startsWith(p))) return 'control';
   return 'home';
 };
 
@@ -233,73 +347,21 @@ export default function Sidebar({
   isPinned = false,
   isMobileOpen = false,
   onClose,
-  onTogglePin,
 }) {
-  const navigate = useNavigate();
   const location = useLocation();
-  const dispatch = useDispatch();
   const user = useSelector(selectAuthUser);
-  const isSystemAdmin = useSelector(selectIsSystemAdmin);
   const menus = useSelector(selectAuthMenus);
   const permissions = useSelector(selectAuthPermissions);
-  const access = buildAccessContext(user, menus, permissions);
-  const hasPermission = useHasPermission();
-  const [pendingLeaveCount, setPendingLeaveCount] = useState(0);
+  const access = useMemo(() => buildAccessContext(user, menus, permissions), [user, menus, permissions]);
 
   // Active top-nav section
   const [activeSection, setActiveSection] = useState(() => getSectionFromPath(location.pathname));
 
   const isExpanded = isHovered || isPinned || isMobileOpen;
 
-  useEffect(() => {
-    let isMounted = true;
-    const loadPendingLeaveCount = async () => {
-      const isOwner = user?.priority === 1 || user?.roleCode === 'OWNER';
-      const canReadAll = isOwner || hasPermission('leave.read.all') || hasPermission('*');
-      const canReadTeam = hasPermission('leave.read.team');
-      const canReadOwn = !isOwner && (hasPermission('leave.read.own') || hasPermission('leave.create.own'));
-
-      try {
-        const response = canReadAll
-          ? await fetchAllLeavesApi()
-          : canReadTeam
-          ? await fetchTeamLeavesApi()
-          : canReadOwn
-          ? await fetchMyLeavesApi()
-          : null;
-        const leaves = Array.isArray(response?.data) ? response.data : [];
-        const count = leaves.filter((leave) => {
-          const status = String(leave?.status || '').toUpperCase();
-          return status === 'PENDING' || status === 'SUBMITTED' || status === 'PENDING_APPROVAL';
-        }).length;
-        if (isMounted) setPendingLeaveCount(count);
-      } catch (error) {
-        if (isMounted) {
-          setPendingLeaveCount(0);
-          console.warn('Sidebar leave count unavailable:', error);
-        }
-      }
-    };
-
-    loadPendingLeaveCount();
-    return () => {
-      isMounted = false;
-    };
-  }, [hasPermission, user]);
-
-  // Submenu toggle state
-  const [openSubMenus, setOpenSubMenus] = useState({
-    '/attendance': true,
-    '/projects': location.pathname.startsWith('/projects'),
-  });
-
   // Track route changes
   useEffect(() => {
-    const sec = getSectionFromPath(location.pathname);
-    setActiveSection(sec);
-    if (location.pathname.startsWith('/attendance')) {
-      setOpenSubMenus((prev) => ({ ...prev, '/attendance': true }));
-    }
+    setActiveSection(getSectionFromPath(location.pathname));
   }, [location.pathname]);
 
   // Listen for top nav explicit section click events
@@ -311,64 +373,9 @@ export default function Sidebar({
     return () => window.removeEventListener('teamhub:nav-section', handler);
   }, []);
 
-  const [showSignoutModal, setShowSignoutModal] = useState(false);
-  const confirmBtnRef = useRef(null);
-
-  // Focus trap for sign-out dialog
-  useEffect(() => {
-    if (showSignoutModal && confirmBtnRef.current) {
-      confirmBtnRef.current.focus();
-    }
-  }, [showSignoutModal]);
-
-  // Keyboard accessibility for modal
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (showSignoutModal) {
-        if (e.key === 'Escape') setShowSignoutModal(false);
-        if (e.key === 'Enter') handleConfirmLogout();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showSignoutModal]);
-
-  const toggleSubMenu = (path, currentComputedOpen, e) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    setOpenSubMenus((prev) => ({
-      ...prev,
-      [path]: prev[path] !== undefined ? !prev[path] : !currentComputedOpen,
-    }));
-  };
-
-  const isVisible = (item) => {
-    if (item.isPlatformOnly) {
-      return Boolean(access.isPlatform);
-    }
-    return canSeeNavItem(access, item);
-  };
-
-  const isChildVisible = (child) => {
-    if (child.tabKey && child.path?.startsWith('/attendance')) {
-      return canSeeAttendanceTab(access, child.tabKey);
-    }
-    return canSeeNavItem(access, child);
-  };
-
-  const handleConfirmLogout = () => {
-    setShowSignoutModal(false);
-    clearLocalSession();
-    dispatch(logout());
-    navigate('/login', { replace: true });
-  };
-
-  const { branches } = useBranch();
+  const { branches, organization: activeOrganization } = useBranch();
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const branchId = searchParams.get('branchId');
-  const currentTab = searchParams.get('tab') || 'overview';
   const isBranchActive = location.pathname.startsWith('/organisation/branches') && Boolean(branchId);
   const currentBranch = useMemo(() => {
     if (!branchId || !Array.isArray(branches)) return null;
@@ -394,98 +401,84 @@ export default function Sidebar({
               path: `/organisation/branches?branchId=${branchId}`,
               tabKey: 'overview',
               icon: MdDomain,
-              children: [
-                {
-                  name: 'Branch Overview',
-                  path: `/organisation/branches?branchId=${branchId}&tab=overview`,
-                  tabKey: 'overview',
-                  icon: MdDomain,
-                },
-                {
-                  name: 'Branch Members & Staff',
-                  path: `/organisation/branches?branchId=${branchId}&tab=members`,
-                  tabKey: 'members',
-                  icon: MdGroups,
-                },
-                {
-                  name: 'Departments',
-                  path: `/organisation/branches?branchId=${branchId}&tab=departments`,
-                  tabKey: 'departments',
-                  icon: MdAccountTree,
-                },
-                {
-                  name: 'Designations',
-                  path: `/organisation/branches?branchId=${branchId}&tab=designations`,
-                  tabKey: 'designations',
-                  icon: MdBadge,
-                },
-                {
-                  name: 'Teams',
-                  path: `/organisation/branches?branchId=${branchId}&tab=teams`,
-                  tabKey: 'teams',
-                  icon: MdPeople,
-                },
-                {
-                  name: 'Reporting Hierarchy',
-                  path: `/organisation/branches?branchId=${branchId}&tab=reporting`,
-                  tabKey: 'reporting',
-                  icon: MdAccountTree,
-                },
-                {
-                  name: 'Locations',
-                  path: `/organisation/branches?branchId=${branchId}&tab=locations`,
-                  tabKey: 'locations',
-                  icon: MdDomain,
-                },
-                {
-                  name: 'Work Calendar',
-                  path: `/organisation/branches?branchId=${branchId}&tab=work-calendars`,
-                  tabKey: 'work-calendars',
-                  icon: MdEventNote,
-                },
-                {
-                  name: 'Shifts',
-                  path: `/organisation/branches?branchId=${branchId}&tab=shifts`,
-                  tabKey: 'shifts',
-                  icon: MdAccessTime,
-                },
-                {
-                  name: 'Holiday Calendars',
-                  path: `/organisation/branches?branchId=${branchId}&tab=holidays`,
-                  tabKey: 'holidays',
-                  icon: MdEventNote,
-                },
-                {
-                  name: 'Leave Settings',
-                  path: `/organisation/branches?branchId=${branchId}&tab=leave-settings`,
-                  tabKey: 'leave-settings',
-                  icon: MdEventNote,
-                },
-                {
-                  name: 'Job Grades',
-                  path: `/organisation/branches?branchId=${branchId}&tab=job-grades`,
-                  tabKey: 'job-grades',
-                  icon: MdBadge,
-                },
-                {
-                  name: 'Cost Centers',
-                  path: `/organisation/branches?branchId=${branchId}&tab=cost-centers`,
-                  tabKey: 'cost-centers',
-                  icon: MdAttachMoney,
-                },
-                {
-                  name: 'Financial Years',
-                  path: `/organisation/branches?branchId=${branchId}&tab=financial-years`,
-                  tabKey: 'financial-years',
-                  icon: MdAccountBalance,
-                },
-                {
-                  name: 'Branch Settings',
-                  path: `/organisation/branches?branchId=${branchId}&tab=settings`,
-                  tabKey: 'settings',
-                  icon: MdSettings,
-                },
-              ],
+            },
+            {
+              name: 'Branch Members & Staff',
+              path: `/organisation/branches?branchId=${branchId}&tab=members`,
+              tabKey: 'members',
+              icon: MdPeople,
+            },
+            {
+              name: 'Departments',
+              path: `/organisation/branches?branchId=${branchId}&tab=departments`,
+              tabKey: 'departments',
+              icon: MdAccountTree,
+            },
+            {
+              name: 'Teams',
+              path: `/organisation/branches?branchId=${branchId}&tab=teams`,
+              tabKey: 'teams',
+              icon: MdGroups,
+            },
+            {
+              name: 'Reporting Hierarchy',
+              path: `/organisation/branches?branchId=${branchId}&tab=reporting`,
+              tabKey: 'reporting',
+              icon: MdLan,
+            },
+            {
+              name: 'Locations',
+              path: `/organisation/branches?branchId=${branchId}&tab=locations`,
+              tabKey: 'locations',
+              icon: MdLocationOn,
+            },
+            {
+              name: 'Work Calendar',
+              path: `/organisation/branches?branchId=${branchId}&tab=work-calendars`,
+              tabKey: 'work-calendars',
+              icon: MdDateRange,
+            },
+            {
+              name: 'Shifts',
+              path: `/organisation/branches?branchId=${branchId}&tab=shifts`,
+              tabKey: 'shifts',
+              icon: MdSchedule,
+            },
+            {
+              name: 'Holiday Calendars',
+              path: `/organisation/branches?branchId=${branchId}&tab=holidays`,
+              tabKey: 'holidays',
+              icon: MdEvent,
+            },
+            {
+              name: 'Leave Settings',
+              path: `/organisation/branches?branchId=${branchId}&tab=leave-settings`,
+              tabKey: 'leave-settings',
+              icon: MdTune,
+            },
+            {
+              name: 'Job Grades',
+              path: `/organisation/branches?branchId=${branchId}&tab=job-grades`,
+              tabKey: 'job-grades',
+              icon: MdLayers,
+            },
+            {
+              name: 'Cost Centers',
+              path: `/organisation/branches?branchId=${branchId}&tab=cost-centers`,
+              tabKey: 'cost-centers',
+              icon: MdAttachMoney,
+            },
+            {
+              name: 'Financial Years',
+              path: `/organisation/branches?branchId=${branchId}&tab=financial-years`,
+              tabKey: 'financial-years',
+              icon: MdAccountBalance,
+            },
+            {
+              name: 'Branch Settings',
+              path: `/organisation/branches?branchId=${branchId}&tab=settings`,
+              tabKey: 'settings',
+              icon: MdSettings,
             },
           ],
         },
@@ -497,23 +490,7 @@ export default function Sidebar({
                   {
                     name: 'Switch Branch',
                     path: '/organisation/branches',
-                    icon: MdDomain,
-                    badge: `${branches.length}`,
-                    children: [
-                      {
-                        name: 'All Branches Directory',
-                        path: '/organisation/branches',
-                        exact: true,
-                        icon: MdDomain,
-                      },
-                      ...branches.map((b) => ({
-                        name: b.branchName,
-                        path: `/organisation/branches?branchId=${b._id || b.id}&tab=overview`,
-                        icon: MdDomain,
-                        badge: b.branchCode,
-                        branchId: String(b._id || b.id),
-                      })),
-                    ],
+                    icon: MdLocationOn,
                   },
                 ],
               },
@@ -523,52 +500,6 @@ export default function Sidebar({
     };
   }, [branchId, branchName, currentBranch, branches]);
 
-  const peopleSection = useMemo(() => {
-    const base = NAV_SECTIONS.people;
-    if (!base) return base;
-
-    const branchItems = Array.isArray(branches) && branches.length > 0
-      ? branches.map((b) => ({
-          name: b.branchName,
-          path: `/organisation/branches?branchId=${b._id || b.id}&tab=overview`,
-          icon: MdDomain,
-          badge: b.branchCode,
-          branchId: String(b._id || b.id),
-        }))
-      : [];
-
-    return {
-      ...base,
-      groups: [
-        {
-          header: 'OVERVIEW',
-          items: [
-            { name: 'Organisation', path: '/organisation', exact: true, icon: MdBusiness },
-            {
-              name: 'Locations & Branches',
-              path: '/organisation/branches',
-              icon: MdDomain,
-              exact: true,
-              badge: branchItems.length > 0 ? `${branchItems.length}` : undefined,
-              children: [
-                {
-                  name: 'All Branches Directory',
-                  path: '/organisation/branches',
-                  exact: true,
-                  icon: MdDomain,
-                },
-                ...branchItems,
-              ],
-            },
-            { name: 'Members & Staff', path: '/onboarding', icon: MdGroups },
-            { name: 'Role Management', path: '/roles', icon: MdAdminPanelSettings },
-          ],
-        },
-        ...base.groups.slice(1),
-      ],
-    };
-  }, [branches]);
-
   const effectiveSection = canSeeSection(access, activeSection)
     ? activeSection
     : Object.keys(SECTION_NAV_ITEMS).find((key) => canSeeSection(access, key)) || 'home';
@@ -576,264 +507,259 @@ export default function Sidebar({
     isBranchActive && canSeeNavItem(access, { path: '/organisation' }) && branchSection
       ? branchSection
       : effectiveSection === 'people'
-      ? peopleSection
+      ? NAV_SECTIONS.people
+      : effectiveSection === 'organization'
+      ? NAV_SECTIONS.organization
       : NAV_SECTIONS[effectiveSection] || NAV_SECTIONS.home;
 
-  // Drop unauthorized items/submenus and any group that becomes empty.
+  // Drop unauthorized items and any group that becomes empty.
   const visibleGroups = useMemo(() => {
-    const groups = (currentSection.groups || [])
-      .map((group) => {
-        const items = (group.items || [])
-          .filter(isVisible)
-          .map((item) => {
-            if (!Array.isArray(item.children) || item.children.length === 0) return item;
-            const children = item.children.filter(isChildVisible);
-            return children.length > 0 ? { ...item, children } : null;
-          })
-          .filter(Boolean);
-        return { ...group, items };
-      })
+    return (currentSection.groups || [])
+      .map((group) => ({
+        ...group,
+        items: (group.items || []).filter((item) => {
+          if (item.isPlatformOnly) return Boolean(access.isPlatform);
+          return canSeeNavItem(access, item);
+        }),
+      }))
       .filter((group) => group.items.length > 0);
-    return groups;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSection, access, user]);
+  }, [currentSection, access]);
 
-  const SectionIcon = currentSection.icon || MdBusiness;
-  const displayName = user?.name || user?.fullName || 'FM Sagadhevan';
-  const displayRole = user?.roleName || user?.roleCode || 'Owner · Head Office';
+  const sidebarNavLinks = useMemo(() => {
+    const links = [];
+    visibleGroups.forEach((group) => {
+      if (group.header) {
+        links.push({
+          name: group.header,
+          isSectionHeader: true,
+        });
+      }
+      group.items.forEach((item) => {
+        if (item.path) {
+          links.push({
+            name: item.name,
+            path: item.path,
+            icon: item.icon,
+            exact: item.exact,
+            tabKey: item.tabKey,
+            isPlatformOnly: item.isPlatformOnly,
+          });
+        }
+      });
+    });
+    return links;
+  }, [visibleGroups]);
 
-  const avatarBg = '#FFFFFF';
+  const isLinkActive = (link) => {
+    const [rawTargetPath, rawTargetSearch = ''] = String(link.path || '').split('?');
+    const targetPath = rawTargetPath.replace(/\/+$/, '') || '/';
+    const targetSearch = rawTargetSearch ? `?${rawTargetSearch}` : '';
+    const currentPath = location.pathname.replace(/\/+$/, '') || '/';
+
+    if (targetSearch) {
+      if (currentPath !== targetPath) return false;
+      if (location.search === targetSearch) return true;
+      if (
+        (targetSearch === '?tab=my-attendance' || targetSearch === '?tab=my-today') &&
+        (location.search === '?tab=my-attendance' || location.search === '?tab=my-today')
+      ) {
+        return true;
+      }
+      if (
+        (targetSearch === '?tab=daily' || targetSearch === '?tab=logs') &&
+        (location.search === '?tab=daily' || location.search === '?tab=logs')
+      ) {
+        return true;
+      }
+      if (
+        (targetSearch === '?tab=holiday_list' || targetSearch === '?tab=optional-holidays') &&
+        (location.search === '?tab=holiday_list' || location.search === '?tab=optional-holidays')
+      ) {
+        return true;
+      }
+      if (targetSearch === '?tab=overview' && currentPath === '/attendance' && !location.search) {
+        return true;
+      }
+      return false;
+    }
+
+    if (targetPath === '/people' && currentPath === '/users') return true;
+    if (targetPath === '/hr-onboarding' && currentPath === '/onboarding') return true;
+    if (
+      (targetPath === '/tasks' || targetPath === '/projects/tasks') &&
+      (currentPath === '/tasks' || currentPath === '/projects/tasks')
+    ) {
+      return true;
+    }
+    if ((targetPath === '/payslip' || targetPath === '/reimbursement') && location.search) {
+      return false;
+    }
+    if (targetPath === '/organisation/holidays' && currentPath === '/organisation/holiday-calendars') {
+      return true;
+    }
+    if (targetPath === '/organisation/branches' && branchId) {
+      return false;
+    }
+    if (targetPath === '/settings' && currentPath.startsWith('/settings/')) {
+      return true;
+    }
+
+    return currentPath === targetPath;
+  };
+
+  const activeLinkIndex = sidebarNavLinks.findIndex(
+    (link) => !link.isSectionHeader && isLinkActive(link)
+  );
+
+  const orgDisplayName =
+    activeOrganization?.displayName ||
+    activeOrganization?.organizationName ||
+    user?.organizationName ||
+    'yasertech';
+  const orgLogoSrc = resolveMediaUrl(
+    activeOrganization?.logo ||
+      activeOrganization?.logoUrl ||
+      activeOrganization?.branding?.logo ||
+      user?.organizationLogo ||
+      user?.organization?.logo ||
+      user?.organization?.logoUrl ||
+      ''
+  );
+  const orgInitials =
+    orgDisplayName
+      .trim()
+      .split(/\s+/)
+      .map((part) => part[0])
+      .filter(Boolean)
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'O';
+
+  const [orgLogoError, setOrgLogoError] = useState(false);
+  const [branchLogoError, setBranchLogoError] = useState(false);
+  useEffect(() => {
+    setOrgLogoError(false);
+  }, [orgLogoSrc]);
+
+  const assignedBranch = useMemo(() => {
+    if (currentBranch) return currentBranch;
+    const uBranchId =
+      user?.branchId?._id || user?.branchId || user?.primaryBranchId?._id || user?.primaryBranchId;
+    if (uBranchId && Array.isArray(branches) && branches.length > 0) {
+      const match = branches.find((b) => String(b._id || b.id) === String(uBranchId));
+      if (match) return match;
+    }
+    if (user?.branch && typeof user.branch === 'object') return user.branch;
+    if (user?.branchId && typeof user.branchId === 'object') return user.branchId;
+    if (!access.isOwner && Array.isArray(branches) && branches.length === 1) return branches[0];
+    return null;
+  }, [currentBranch, branches, user, access.isOwner]);
+
+  const assignedBranchName = assignedBranch?.branchName || user?.branchName || '';
+  const assignedBranchCode = assignedBranch?.branchCode || user?.branchCode || '';
+  const isScopedBranchView = isBranchActive || (!access.isOwner && Boolean(assignedBranchName));
+  const scopedBranchName = isBranchActive ? branchName : assignedBranchName;
+  const scopedBranchCode = isBranchActive ? currentBranch?.branchCode || '' : assignedBranchCode;
+  const scopedBranchLogoSrc = resolveMediaUrl(
+    (isBranchActive ? currentBranch?.logo : assignedBranch?.logo) ||
+      (!isBranchActive ? user?.branchLogo : '') ||
+      ''
+  );
+  useEffect(() => {
+    setBranchLogoError(false);
+  }, [scopedBranchLogoSrc]);
+
+  const sidebarSubtitle = isScopedBranchView
+    ? `${scopedBranchName}${scopedBranchCode ? ` · ${scopedBranchCode}` : ''}`
+    : access.isOwner
+    ? 'Org-Wide · All Branches'
+    : 'HRMS Workspace';
 
   return (
-    <>
-      <aside
-        className={`th-sidebar ${isExpanded ? 'is-expanded' : 'is-rail'} th-sidebar-theme-${currentSection.theme}`}
-        aria-label="Application Section Navigation"
-      >
-        {/* ── Scrollable Navigation Tree ── */}
-        <nav className="th-sb-nav-scroll">
-          {visibleGroups.map((group, gIdx) => (
-            <div key={gIdx} className="th-sb-group">
-              {group.header && (
-                <div className="th-sb-group-header">{group.header}</div>
+    <nav className={`th-sidebar ${isExpanded ? 'is-expanded' : ''}`} aria-label="Main Navigation">
+      {/* Stacked Workspace Header */}
+      <div className="th-sb-header-block">
+        <div className="th-sb-org-row" title={orgDisplayName}>
+          <div className="th-sb-org-logo-wrap">
+            {orgLogoSrc && !orgLogoError ? (
+              <img
+                src={orgLogoSrc}
+                alt={`${orgDisplayName} logo`}
+                className="th-sb-org-logo"
+                onError={() => setOrgLogoError(true)}
+              />
+            ) : (
+              <span className="th-sb-org-initials">{orgInitials}</span>
+            )}
+          </div>
+          <div className="th-sb-brand-title">{orgDisplayName}</div>
+        </div>
+        <div className="th-sb-brand-subtitle" title={sidebarSubtitle}>
+          {isScopedBranchView && (
+            <span className="th-sb-branch-logo-wrap" aria-hidden="true">
+              {scopedBranchLogoSrc && !branchLogoError ? (
+                <img
+                  src={scopedBranchLogoSrc}
+                  alt=""
+                  className="th-sb-branch-logo"
+                  onError={() => setBranchLogoError(true)}
+                />
+              ) : (
+                <MdAccountTree size={13} className="th-sb-branch-fallback-icon" />
               )}
-
-              <div className="th-sb-items-list">
-                {group.items.map((item) => {
-                  const Icon = item.icon || MdBusiness;
-                  const badgeValue = item.name === 'Leave Requests' ? pendingLeaveCount : item.badge;
-                  const shouldShowBadge = item.name === 'Leave Requests' ? pendingLeaveCount > 0 : Boolean(item.badge);
-                  const hasChildren = item.children && item.children.length > 0;
-                  const itemBase = item.path.split('?')[0];
-                  const isOpen = openSubMenus[item.path] !== undefined
-                    ? Boolean(openSubMenus[item.path])
-                    : Boolean(
-                        openSubMenus[itemBase] ||
-                        (itemBase === '/attendance' && location.pathname.startsWith('/attendance')) ||
-                        (isBranchActive && (item.tabKey === 'overview' || item.path.includes('branchId')))
-                      );
-
-                  // Determine active status
-                  let isActive = false;
-                  if (item.branchId) {
-                    isActive = searchParams.get('branchId') === item.branchId;
-                  } else if (isBranchActive && item.tabKey) {
-                    isActive = currentTab === item.tabKey;
-                  } else if (item.exact) {
-                    isActive = location.pathname === item.path && !searchParams.get('branchId');
-                  } else if (item.children) {
-                    isActive = location.pathname.startsWith(itemBase) && !searchParams.get('branchId');
-                  } else {
-                    isActive = location.pathname === item.path ||
-                      (item.path !== '/organisation' && location.pathname.startsWith(item.path));
-                  }
-
-                  const submenuId = hasChildren ? `th-sub-${item.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}` : undefined;
-
-                  return (
-                    <div key={item.path} className="th-sb-item-wrapper">
-                      <button
-                        type="button"
-                        className={`th-sb-item-btn ${isActive ? 'is-active' : ''}`}
-                        aria-expanded={hasChildren ? isOpen : undefined}
-                        aria-controls={hasChildren ? submenuId : undefined}
-                        onClick={() => {
-                          if (hasChildren) {
-                            setOpenSubMenus((prev) => ({
-                              ...prev,
-                              [item.path]: prev[item.path] !== undefined ? !prev[item.path] : !isOpen,
-                            }));
-                          }
-                          navigate(item.path);
-                        }}
-                        title={item.name}
-                      >
-                        {/* Always visible: Symbol/Icon */}
-                        <span className="th-sb-item-icon">
-                          <Icon size={18} />
-                        </span>
-
-                        {/* Hover only: Full Wording */}
-                        <div className="th-sb-item-wording">
-                          <span className="th-sb-item-label">{item.name}</span>
-
-                          {shouldShowBadge && (
-                            <span className={`th-sb-badge ${item.badgeBrand ? 'is-brand' : ''}`}>
-                              {badgeValue}
-                            </span>
-                          )}
-
-                          {hasChildren && (
-                            <span
-                              className={`th-sb-chevron ${isOpen ? 'is-open' : ''}`}
-                              onClick={(e) => toggleSubMenu(item.path, isOpen, e)}
-                              role="button"
-                              tabIndex={0}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault();
-                                  toggleSubMenu(item.path, isOpen, e);
-                                }
-                              }}
-                              aria-label={isOpen ? `Collapse ${item.name} sub-options` : `Expand ${item.name} sub-options`}
-                            >
-                              <MdChevronRight size={16} />
-                            </span>
-                          )}
-                        </div>
-                      </button>
-
-                      {/* Sub-menu if expanded (shown on hover) */}
-                      {hasChildren && isOpen && (
-                        <div id={submenuId} className="th-sb-sub-menu" role="group" aria-label={`${item.name} sub-options`}>
-                          {item.children.map((child) => {
-                            const ChildIcon = child.icon;
-                            const childBase = child.path.split('?')[0];
-                            const childQuery = child.path.includes('?') ? new URLSearchParams(child.path.split('?')[1]) : null;
-                            const childTab = child.tabKey || (childQuery ? childQuery.get('tab') : null);
-                            const activeTabParam = searchParams.get('tab');
-
-                            let isChildActive = false;
-                            if (child.branchId) {
-                              isChildActive = searchParams.get('branchId') === child.branchId;
-                            } else if (childTab) {
-                              const isTabMatch = activeTabParam
-                                ? activeTabParam === childTab
-                                : childTab === 'overview';
-                              isChildActive = location.pathname === childBase && isTabMatch;
-                            } else if (child.exact) {
-                              isChildActive = location.pathname === child.path && !searchParams.get('branchId');
-                            } else {
-                              isChildActive = location.pathname.startsWith(child.path);
-                            }
-
-                            return (
-                              <button
-                                key={child.path}
-                                type="button"
-                                className={`th-sb-sub-btn ${isChildActive ? 'is-active' : ''}`}
-                                onClick={() => navigate(child.path)}
-                                title={child.name}
-                              >
-                                {ChildIcon ? (
-                                  <ChildIcon size={14} className="th-sb-sub-icon" />
-                                ) : (
-                                  <span className="th-sb-sub-dot">•</span>
-                                )}
-                                <span className="th-sb-sub-label">{child.name}</span>
-                                {child.badge && (
-                                  <span className="th-sb-badge ms-auto" style={{ fontSize: '10px', padding: '1px 6px' }}>
-                                    {child.badge}
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </nav>
-
-        {/* ── Bottom Section: User Card (Symbols only when unhovered) ── */}
-        <div className="th-sb-bottom-block">
-          <div className="th-sb-user-card">
-            <div
-              className="th-sb-avatar"
-              style={{ backgroundColor: avatarBg, color: '#0F1F18' }}
-              title={`${displayName} (${displayRole}) — Click to sign out`}
-              role="button"
-              tabIndex={0}
-              onClick={() => setShowSignoutModal(true)}
-            >
-              {displayName.charAt(0).toUpperCase()}
-            </div>
-
-            {/* Hover only: Full user info and signout */}
-            <div className="th-sb-user-wording">
-              <div className="th-sb-user-info">
-                <span className="th-sb-user-name">{displayName}</span>
-                <span className="th-sb-user-role">{displayRole}</span>
-              </div>
-              <button
-                type="button"
-                className="th-sb-logout-btn"
-                onClick={() => setShowSignoutModal(true)}
-                title="Sign out of TeamHub"
-                aria-label="Sign out"
-              >
-                <MdLogout size={16} />
-              </button>
-            </div>
-          </div>
+            </span>
+          )}
+          <span className="th-sb-brand-subtitle-text">{sidebarSubtitle}</span>
         </div>
-      </aside>
-
-      {/* ── Sign-Out Confirmation Dialog ── */}
-      {showSignoutModal && (
-        <div
-          className="th-modal-backdrop"
-          onClick={() => setShowSignoutModal(false)}
-          role="presentation"
-        >
-          <div
-            className="th-modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="th-signout-title"
-            aria-describedby="th-signout-desc"
-            onClick={(e) => e.stopPropagation()}
+        {isBranchActive && currentSection.backLink && (
+          <Link
+            to={currentSection.backLink.path}
+            className="th-sb-back-link"
+            onClick={() => {
+              if (isMobileOpen && onClose) onClose();
+            }}
           >
-            <div className="th-modal-header">
-              <h2 id="th-signout-title" className="th-modal-title">Sign Out</h2>
-            </div>
-            <div id="th-signout-desc" className="th-modal-body">
-              Are you sure you want to end your current session? Any unsaved form drafts will be discarded.
-            </div>
-            <div className="th-modal-footer">
-              <button
-                type="button"
-                className="th-btn-secondary"
-                onClick={() => setShowSignoutModal(false)}
+            <MdChevronLeft size={14} />
+            <span>{currentSection.backLink.label}</span>
+          </Link>
+        )}
+      </div>
+
+      <ul className="th-sidebar-nav">
+        {sidebarNavLinks.map((link, index) => {
+          if (link.isSectionHeader) {
+            return (
+              <li
+                key={`section-${link.name}-${index}`}
+                className="th-sb-section-label"
               >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="th-btn-danger"
-                ref={confirmBtnRef}
-                onClick={handleConfirmLogout}
+                {link.name}
+              </li>
+            );
+          }
+
+          const active = index === activeLinkIndex;
+          const IconComponent = getItemIconComponent(link);
+
+          return (
+            <li key={link.path || `item-${index}`} className="th-sidebar-item">
+              <Link
+                to={link.path}
+                className={`th-sb-link ${active ? 'is-active' : ''}`}
+                title={!isExpanded ? link.name : undefined}
+                onClick={() => {
+                  if (isMobileOpen && onClose) onClose();
+                }}
               >
-                Sign Out
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+                <span className="th-sb-link-icon" aria-hidden="true">
+                  <IconComponent size={18} />
+                </span>
+                <span className="th-sb-link-text">{link.name}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }

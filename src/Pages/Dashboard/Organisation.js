@@ -52,6 +52,7 @@ import ReportingHierarchySection from "../../Components/Organisation/ReportingHi
 import OrgSetupWizard from "../../Components/Organisation/OrgSetupWizard";
 import EditOrgProfilePage from "../../Components/Organisation/EditOrgProfilePage";
 import "./Organisation.css";
+import { toast } from "../../Components/Common/StateToast";
 
 // ── Categorized Navigation Tabs matching Target UI Grouping ──
 const ORG_NAV_GROUPS = [
@@ -135,15 +136,40 @@ function Organisation() {
   const location = useLocation();
   const user = useSelector(selectAuthUser);
   const hasPermission = useHasPermission();
-  const { organization, refreshOrganization, refreshBranches } = useBranch();
+  const { organization, branches, refreshOrganization, refreshBranches } = useBranch();
   const dispatch = useDispatch();
   const orgProfile = useSelector(selectOrgProfile);
+
+  const isOwnerUser =
+    user?.isOwner === true ||
+    String(user?.roleCode || "").toUpperCase() === "OWNER" ||
+    user?.priority === 1 ||
+    user?.permissions?.includes("*");
+
+  const assignedBranch = useMemo(() => {
+    const uBId =
+      user?.branchId?._id ||
+      user?.branchId ||
+      user?.primaryBranchId?._id ||
+      user?.primaryBranchId;
+    if (uBId && Array.isArray(branches) && branches.length > 0) {
+      const match = branches.find((b) => String(b._id || b.id) === String(uBId));
+      if (match) return match;
+    }
+    if (user?.branch && typeof user.branch === "object") return user.branch;
+    if (user?.branchId && typeof user.branchId === "object") return user.branchId;
+    if (!isOwnerUser && Array.isArray(branches) && branches.length === 1) return branches[0];
+    return null;
+  }, [branches, user, isOwnerUser]);
+
+  const assignedBranchName = assignedBranch?.branchName || user?.branchName || "";
+  const assignedBranchCode = assignedBranch?.branchCode || user?.branchCode || "";
+  const assignedBranchCity = assignedBranch?.city || user?.branchCity || "";
 
   const [orgData, setOrgData] = useState(organization || null);
   const [loadingOrg, setLoadingOrg] = useState(!organization);
   const [activeTab, setActiveTab] = useState("overview");
   const [activeCategory, setActiveCategory] = useState("Overview");
-  const [copiedField, setCopiedField] = useState("");
   const [currentDateTime, setCurrentDateTime] = useState(() => new Date());
 
   useEffect(() => {
@@ -235,9 +261,12 @@ function Organisation() {
       setActiveCategory("HR Masters");
       return;
     }
-    if (section === "reporting" || section === "reporting-hierarchy") {
-      setActiveTab("hierarchy");
-      setActiveCategory("Structure");
+    if (section === "teams") {
+      navigate("/people/teams", { replace: true });
+      return;
+    }
+    if (section === "hierarchy" || section === "reporting" || section === "reporting-hierarchy") {
+      navigate("/people/hierarchy", { replace: true });
       return;
     }
     if (section === "profile") {
@@ -272,6 +301,14 @@ function Organisation() {
       navigate("/settings/branches");
       return;
     }
+    if (tabKey === "teams") {
+      navigate("/people/teams");
+      return;
+    }
+    if (tabKey === "hierarchy" || tabKey === "reporting" || tabKey === "reporting-hierarchy") {
+      navigate("/people/hierarchy");
+      return;
+    }
     if (tabKey === "attendance") {
       navigate("/attendance");
       return;
@@ -302,8 +339,7 @@ function Organisation() {
     if (!text) return;
     navigator.clipboard.writeText(text);
     if (fieldName) {
-      setCopiedField(fieldName);
-      setTimeout(() => setCopiedField(""), 2500);
+      toast.success("Copied to clipboard", `${fieldName} copied successfully.`);
     }
   };
 
@@ -477,205 +513,292 @@ function Organisation() {
   }
 
   const activeTabObj = ALL_TABS.find((t) => t.key === activeTab) || null;
-  const currentCategoryGroup = ORG_NAV_GROUPS.find((g) => g.groupTitle === activeCategory) || ORG_NAV_GROUPS[0];
+  const isMasterWorkspaceView = !["overview", "profile", "edit-profile", "subscription"].includes(activeTab);
+
+  const quickActionsMenu = (compact = false) => (
+    <Dropdown className="org-quick-actions-dropdown">
+      <Dropdown.Toggle
+        className="org-btn-quick-actions"
+        style={compact ? { height: "32px", padding: "0 12px", fontSize: "12px", display: "inline-flex", alignItems: "center" } : undefined}
+      >
+        <FaBolt className="me-1 text-warning" size={compact ? 11 : 13} /> Quick Actions
+      </Dropdown.Toggle>
+      <Dropdown.Menu align="end" className="org-dropdown-menu shadow">
+        <Dropdown.Item onClick={() => handleTabSelect("departments")}>
+          <FaPlus className="me-2 text-primary" /> Add Department
+        </Dropdown.Item>
+        {(isOwnerUser || (hasPermission && hasPermission("branch.create"))) && (
+          <Dropdown.Item onClick={() => navigate("/organisation/branches?action=create")}>
+            <FaPlus className="me-2 text-success" /> Add Branch
+          </Dropdown.Item>
+        )}
+        <Dropdown.Item onClick={() => handleTabSelect("hierarchy")}>
+          <FaPlus className="me-2 text-info" /> Add Employee Hierarchy
+        </Dropdown.Item>
+        <Dropdown.Item onClick={() => handleTabSelect("locations")}>
+          <FaPlus className="me-2 text-warning" /> Add Location
+        </Dropdown.Item>
+        <Dropdown.Item onClick={() => handleTabSelect("shifts")}>
+          <FaPlus className="me-2 text-danger" /> Configure Shift
+        </Dropdown.Item>
+        {(canEdit || isOwnerUser || (hasPermission && hasPermission("organizationSettings.view"))) && (
+          <Dropdown.Divider />
+        )}
+        {canEdit && (
+          <Dropdown.Item onClick={() => handleTabSelect("edit-profile")}>
+            <FaEdit className="me-2 text-warning" /> Edit Organization Profile
+          </Dropdown.Item>
+        )}
+        {(isOwnerUser || (hasPermission && hasPermission("organizationSettings.view"))) && (
+          <Dropdown.Item onClick={() => navigate("/settings/organization")}>
+            <FaCog className="me-2 text-secondary" /> Global Settings
+          </Dropdown.Item>
+        )}
+      </Dropdown.Menu>
+    </Dropdown>
+  );
 
   return (
     <PageShell className="org-dashboard-container">
-      {/* ── 1. TOP EXECUTIVE HEADER BAR ── */}
-      <div className="org-greeting-header-bar">
-        <div className="org-greeting-left">
-          <div className="org-header-breadcrumb">
-            <span
-              className="org-breadcrumb-root"
-              onClick={() => handleTabSelect("overview")}
-              role="button"
-              title="Return to Overview"
-              tabIndex={0}
-            >
-              Organization
-            </span>
-            {activeCategory !== "Overview" && (
-              <>
-                <span>/</span>
-                <span className="org-breadcrumb-current">{activeCategory}</span>
-              </>
-            )}
-            {activeTabObj && activeCategory !== "Overview" && activeTabObj.label !== activeCategory && (
-              <>
-                <span>/</span>
-                <span className="org-breadcrumb-current">{activeTabObj.label}</span>
-              </>
-            )}
-          </div>
-          <h2 className="org-greeting-headline">
-            {getStr(orgData?.displayName || orgData?.organizationName, "Enterprise Organization")}
-          </h2>
-          <p className="org-greeting-subline">
-            SaaS Tenant Governance &middot; {greetingText}, <span className="org-greeting-user">{userDisplayName}</span>
-          </p>
-        </div>
-
-        <div className="org-greeting-right">
-          <div className="org-datetime-card">
-            <div className="org-calendar-icon-box">
-              <FaRegCalendarAlt className="org-calendar-icon" />
-            </div>
-            <div className="org-datetime-content">
-              <div className="org-datetime-date">{dateFormatted}</div>
-              <div className="org-datetime-time">
-                <FaClock size={10} className="me-1 text-muted" />
-                {timeFormatted} &middot; <span className="text-secondary fw-semibold">{getStr(orgData?.timeZone, "Asia/Kolkata")}</span>
-              </div>
-            </div>
+      {isMasterWorkspaceView ? (
+        <div
+          className="d-flex align-items-center justify-content-between gap-3 flex-wrap"
+          style={{ marginBottom: "14px" }}
+        >
+          <div
+            style={{
+              fontSize: "11px",
+              fontWeight: 700,
+              letterSpacing: "0.08em",
+              color: "#64748B",
+              textTransform: "uppercase",
+            }}
+          >
+            ORGANIZATION{activeTabObj ? `  /  ${activeTabObj.label.toUpperCase()}` : ""}
           </div>
 
-          <Dropdown className="org-quick-actions-dropdown">
-            <Dropdown.Toggle className="org-btn-quick-actions">
-              <FaBolt className="me-1 text-warning" /> Quick Actions
-            </Dropdown.Toggle>
-            <Dropdown.Menu align="end" className="org-dropdown-menu shadow">
-              <Dropdown.Item onClick={() => handleTabSelect("departments")}>
-                <FaPlus className="me-2 text-primary" /> Add Department
-              </Dropdown.Item>
-              <Dropdown.Item onClick={() => navigate("/organisation/branches?action=create")}>
-                <FaPlus className="me-2 text-success" /> Add Branch
-              </Dropdown.Item>
-              <Dropdown.Item onClick={() => handleTabSelect("hierarchy")}>
-                <FaPlus className="me-2 text-info" /> Add Employee Hierarchy
-              </Dropdown.Item>
-              <Dropdown.Item onClick={() => handleTabSelect("locations")}>
-                <FaPlus className="me-2 text-warning" /> Add Location
-              </Dropdown.Item>
-              <Dropdown.Item onClick={() => handleTabSelect("shifts")}>
-                <FaPlus className="me-2 text-danger" /> Configure Shift
-              </Dropdown.Item>
-              <Dropdown.Divider />
-              {canEdit && (
-                <Dropdown.Item onClick={() => handleTabSelect("edit-profile")}>
-                  <FaEdit className="me-2 text-warning" /> Edit Organization Profile
-                </Dropdown.Item>
-              )}
-              <Dropdown.Item onClick={() => navigate("/settings/organization")}>
-                <FaCog className="me-2 text-secondary" /> Global Settings
-              </Dropdown.Item>
-            </Dropdown.Menu>
-          </Dropdown>
+          <div className="d-flex align-items-center flex-shrink-0">
+            {quickActionsMenu(true)}
+          </div>
         </div>
-      </div>
-
-      {/* ── 2. EXECUTIVE HERO BANNER CARD ── */}
-      {orgData && activeTab !== "edit-profile" && (
-        <div className="org-hero-card-exact mb-4">
-          <div className="org-hero-bg-glow" />
-          <svg className="org-hero-bg-waves" viewBox="0 0 1000 200" preserveAspectRatio="none">
-            <path d="M 400 0 C 650 180, 750 20, 1000 80 L 1000 0 Z" fill="var(--color-brand)" opacity="0.04" />
-          </svg>
-
-          <div className="org-hero-content-wrapper">
-            <div className="org-hero-main-section">
-              <div className="org-hero-logo-box">
-                {Boolean(resolveMediaUrl(getStr(orgData.logo))) ? (
-                  <img
-                    key={resolveMediaUrl(getStr(orgData.logo))}
-                    src={resolveMediaUrl(getStr(orgData.logo))}
-                    alt="Logo"
-                    className="org-hero-logo-image"
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                      if (e.currentTarget.nextElementSibling) {
-                        e.currentTarget.nextElementSibling.style.display = "flex";
-                      }
-                    }}
-                  />
-                ) : null}
-                <div
-                  className="org-hero-logo-monogram"
-                  style={{ display: resolveMediaUrl(getStr(orgData.logo)) ? "none" : "flex" }}
+      ) : (
+        <>
+          {/* ── 1. TOP EXECUTIVE HEADER BAR (Company Overview / Profile Only) ── */}
+          <div className="org-greeting-header-bar">
+            <div className="org-greeting-left">
+              <div className="org-header-breadcrumb">
+                <span
+                  className="org-breadcrumb-root"
+                  onClick={() => handleTabSelect("overview")}
+                  role="button"
+                  title="Return to Overview"
+                  tabIndex={0}
                 >
-                  {orgInitials}
+                  Organization
+                </span>
+                {activeCategory !== "Overview" && (
+                  <>
+                    <span>/</span>
+                    <span className="org-breadcrumb-current">{activeCategory}</span>
+                  </>
+                )}
+                {activeTabObj && activeCategory !== "Overview" && activeTabObj.label !== activeCategory && (
+                  <>
+                    <span>/</span>
+                    <span className="org-breadcrumb-current">{activeTabObj.label}</span>
+                  </>
+                )}
+              </div>
+              <h2 className="org-greeting-headline">
+                {getStr(orgData?.displayName || orgData?.organizationName, "Enterprise Organization")}
+              </h2>
+              <p className="org-greeting-subline">
+                SaaS Tenant Governance &middot; {greetingText}, <span className="org-greeting-user">{userDisplayName}</span>
+              </p>
+            </div>
+
+            <div className="org-greeting-right">
+              <div className="org-datetime-card">
+                <div className="org-calendar-icon-box">
+                  <FaRegCalendarAlt className="org-calendar-icon" />
+                </div>
+                <div className="org-datetime-content">
+                  <div className="org-datetime-date">{dateFormatted}</div>
+                  <div className="org-datetime-time">
+                    <FaClock size={10} className="me-1 text-muted" />
+                    {timeFormatted} &middot; <span className="text-secondary fw-semibold">{getStr(orgData?.timeZone, "Asia/Kolkata")}</span>
+                  </div>
                 </div>
               </div>
 
-              <div className="org-hero-details">
-                <div className="org-hero-name-row">
-                  <h1 className="org-hero-org-name">
-                    {getStr(orgData.displayName || orgData.organizationName, "Organization")}
-                  </h1>
-                  <span className="org-verified-badge" title="Verified SaaS Tenant Organization">
-                    <FaCheckCircle className="org-hero-check-badge text-success" /> Verified Tenant
-                  </span>
-                  {getStr(orgData.status) && (
-                    <span className="org-hero-pill-status">
-                      <span className="org-hero-green-circle" /> {getStr(orgData.status)}
-                    </span>
-                  )}
-                  {getStr(orgData.organizationType) && (
-                    <span className="org-hero-pill-entity">
-                      <FaBuilding className="me-1 text-muted small" />
-                      {getStr(orgData.organizationType).replace("_", " ")}
-                    </span>
-                  )}
-                </div>
+              {quickActionsMenu(false)}
+            </div>
+          </div>
 
-                <div className="org-hero-chips-bar mt-2">
-                  {getStr(orgData.organizationCode) && (
+          {/* ── 2. EXECUTIVE HERO BANNER CARD (Company Overview Only) ── */}
+          {orgData && activeTab !== "edit-profile" && (
+            <div className="org-hero-card-exact mb-4">
+              <div className="org-hero-bg-glow" />
+              <svg className="org-hero-bg-waves" viewBox="0 0 1000 200" preserveAspectRatio="none">
+                <path d="M 400 0 C 650 180, 750 20, 1000 80 L 1000 0 Z" fill="var(--color-brand)" opacity="0.04" />
+              </svg>
+
+              <div className="org-hero-content-wrapper">
+                <div className="org-hero-main-section">
+                  <div className="org-hero-logo-box">
+                    {Boolean(resolveMediaUrl(getStr(orgData.logo))) ? (
+                      <img
+                        key={resolveMediaUrl(getStr(orgData.logo))}
+                        src={resolveMediaUrl(getStr(orgData.logo))}
+                        alt="Logo"
+                        className="org-hero-logo-image"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                          if (e.currentTarget.nextElementSibling) {
+                            e.currentTarget.nextElementSibling.style.display = "flex";
+                          }
+                        }}
+                      />
+                    ) : null}
                     <div
-                      className="org-hero-chip code"
-                      onClick={() => copyToClipboard(getStr(orgData.organizationCode), "code")}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copyToClipboard(getStr(orgData.organizationCode), "code"); } }}
-                      title="Click to copy Organization Code"
+                      className="org-hero-logo-monogram"
+                      style={{ display: resolveMediaUrl(getStr(orgData.logo)) ? "none" : "flex" }}
                     >
-                      <span className="org-chip-icon-wrap"><FaBuilding /></span>
-                      <span className="font-monospace fw-bold">{getStr(orgData.organizationCode)}</span>
-                      {copiedField === "code" ? (
-                        <span className="org-chip-copied-text">Copied!</span>
-                      ) : (
-                        <span className="org-chip-copy-hint">Copy</span>
+                      {orgInitials}
+                    </div>
+                  </div>
+
+                  <div className="org-hero-details">
+                    <div className="org-hero-name-row">
+                      <h1 className="org-hero-org-name">
+                        {getStr(orgData.displayName || orgData.organizationName, "Organization")}
+                      </h1>
+                      <span className="org-verified-badge" title="Verified SaaS Tenant Organization">
+                        <FaCheckCircle className="org-hero-check-badge text-success" /> Verified Tenant
+                      </span>
+                      {getStr(orgData.status) && (
+                        <span className="org-hero-pill-status">
+                          <span className="org-hero-green-circle" /> {getStr(orgData.status)}
+                        </span>
+                      )}
+                      {getStr(orgData.organizationType) && (
+                        <span className="org-hero-pill-entity">
+                          <FaBuilding className="me-1 text-muted small" />
+                          {getStr(orgData.organizationType).replace("_", " ")}
+                        </span>
                       )}
                     </div>
-                  )}
 
-                  {getStr(orgData.industry) && (
-                    <div className="org-hero-chip industry">
-                      <span className="org-chip-icon-wrap"><FaBriefcase /></span>
-                      <span>{getStr(orgData.industry)}</span>
-                    </div>
-                  )}
+                    <div className="org-hero-chips-bar mt-2">
+                      {getStr(orgData.organizationCode) && (
+                        <div
+                          className="org-hero-chip code"
+                          onClick={() => copyToClipboard(getStr(orgData.organizationCode), "code")}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copyToClipboard(getStr(orgData.organizationCode), "code"); } }}
+                          title="Click to copy Organization Code"
+                        >
+                          <span className="org-chip-icon-wrap"><FaBuilding /></span>
+                          <span className="font-monospace fw-bold">{getStr(orgData.organizationCode)}</span>
+                          <span className="org-chip-copy-hint">Copy</span>
+                        </div>
+                      )}
 
-                  {[getStr(orgData.city), getStr(orgData.country)].filter(Boolean).join(", ") && (
-                    <div className="org-hero-chip location">
-                      <span className="org-chip-icon-wrap text-danger"><FaMapMarkerAlt /></span>
-                      <span>{[getStr(orgData.city), getStr(orgData.country)].filter(Boolean).join(", ")}</span>
-                    </div>
-                  )}
+                      {getStr(orgData.industry) && (
+                        <div className="org-hero-chip industry">
+                          <span className="org-chip-icon-wrap"><FaBriefcase /></span>
+                          <span>{getStr(orgData.industry)}</span>
+                        </div>
+                      )}
 
-                  {getStr(orgData.currency) && (
-                    <div className="org-hero-chip currency">
-                      <span className="org-chip-icon-wrap text-warning"><FaMoneyCheckAlt /></span>
-                      <span>{getStr(orgData.currency)}</span>
+                      {[getStr(orgData.city), getStr(orgData.country)].filter(Boolean).join(", ") && (
+                        <div className="org-hero-chip location">
+                          <span className="org-chip-icon-wrap text-danger"><FaMapMarkerAlt /></span>
+                          <span>{[getStr(orgData.city), getStr(orgData.country)].filter(Boolean).join(", ")}</span>
+                        </div>
+                      )}
+
+                      {getStr(orgData.currency) && (
+                        <div className="org-hero-chip currency">
+                          <span className="org-chip-icon-wrap text-warning"><FaMoneyCheckAlt /></span>
+                          <span>{getStr(orgData.currency)}</span>
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </div>
+                </div>
+
+                <div className="org-hero-right-section">
+                  {!isOwnerUser && assignedBranchName ? (
+                    <div
+                      className="d-flex flex-column gap-1 px-3 py-2 rounded-3 border bg-white shadow-xs"
+                      style={{ minWidth: 230 }}
+                    >
+                      <div className="d-flex align-items-center justify-content-between gap-2">
+                        <span
+                          className="text-uppercase fw-bold text-muted"
+                          style={{ fontSize: "10px", letterSpacing: "0.05em" }}
+                        >
+                          Assigned Branch
+                        </span>
+                        <span
+                          className="badge rounded-pill"
+                          style={{
+                            fontSize: "10px",
+                            padding: "2px 8px",
+                            backgroundColor: "rgba(99, 102, 241, 0.1)",
+                            color: "#4338ca",
+                            border: "1px solid rgba(99, 102, 241, 0.25)",
+                          }}
+                        >
+                          Branch Admin Scope
+                        </span>
+                      </div>
+                      <div className="d-flex align-items-center gap-1.5 flex-wrap">
+                        <FaCodeBranch className="text-success flex-shrink-0" size={13} />
+                        <span className="fw-bold text-dark" style={{ fontSize: "13.5px" }}>
+                          {assignedBranchName}
+                        </span>
+                        {assignedBranchCode && (
+                          <span
+                            className="badge bg-light text-dark border font-monospace"
+                            style={{ fontSize: "10.5px", padding: "2px 6px" }}
+                          >
+                            {assignedBranchCode}
+                          </span>
+                        )}
+                      </div>
+                      {assignedBranchCity && (
+                        <div className="extra-small text-muted d-flex align-items-center gap-1">
+                          <FaMapMarkerAlt size={10} className="text-danger opacity-75" />
+                          <span>{assignedBranchCity}</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : isOwnerUser ? (
+                    <div className="d-inline-flex align-items-center gap-1.5 px-2.5 py-1 rounded-pill border bg-white text-dark fw-semibold" style={{ fontSize: "11.5px" }}>
+                      <FaBuilding className="text-success" size={11} />
+                      <span>All Branches (Org-Wide)</span>
+                    </div>
+                  ) : null}
+
+                  <div className="org-hero-quick-meta">
+                    <div className="org-hero-meta-item">
+                      <span className="org-hero-meta-label">Financial Year</span>
+                      <span className="org-hero-meta-val">{getStr(orgData.financialYearStart, "04-01")}</span>
+                    </div>
+                    <div className="org-hero-meta-divider" />
+                    <div className="org-hero-meta-item">
+                      <span className="org-hero-meta-label">Timezone</span>
+                      <span className="org-hero-meta-val">{getStr(orgData.timeZone, "Asia/Kolkata")}</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
-
-            <div className="org-hero-right-section">
-              <div className="org-hero-quick-meta">
-                <div className="org-hero-meta-item">
-                  <span className="org-hero-meta-label">Financial Year</span>
-                  <span className="org-hero-meta-val">{getStr(orgData.financialYearStart, "04-01")}</span>
-                </div>
-                <div className="org-hero-meta-divider" />
-                <div className="org-hero-meta-item">
-                  <span className="org-hero-meta-label">Timezone</span>
-                  <span className="org-hero-meta-val">{getStr(orgData.timeZone, "Asia/Kolkata")}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+          )}
+        </>
       )}
 
       {/* ── ACTIVE MODULE VIEWPORT ── */}

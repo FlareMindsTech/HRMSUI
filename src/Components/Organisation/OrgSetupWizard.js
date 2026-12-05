@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import { SAAS_NAME, SAAS_LOGO } from "../../config/brand";
 import { Row, Col, Form, InputGroup, Card } from "react-bootstrap";
 import {
   FaBuilding,
@@ -30,12 +31,13 @@ import {
   fetchSystemSetupStatus,
   resolveMediaUrl,
   compressImageFile,
+  uploadOrganizationLogo,
   setupHeadOffice as saveHeadOfficeSetup,
 } from "../../services/organizationService";
 import { useDispatch, useSelector } from "react-redux";
-import { selectAuthUser, fetchAuth } from "../../redux/slices/authSlice";
+import { selectAuthUser, fetchAuth, updateAuthUser } from "../../redux/slices/authSlice";
 import { invalidateOrgResource } from "../../redux/slices/organizationSlice";
-import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import { useBranch } from "../../context/BranchContext";
 import { setAuthToken } from "../../config/api";
 import { getCurrentCoordinates } from "../../utils/geolocation";
@@ -50,10 +52,33 @@ import "./OrgSetupHero.css";
 
 const DEFAULT_LOCATION_NAME = "Head Office Workplace";
 
+/** A freshly picked logo is an in-memory data URI; persisted logos are CDN URLs. */
+const isLocalLogoValue = (value) =>
+  typeof value === "string" && value.trim().startsWith("data:");
+
+const PRIVATE_IP_ERROR =
+  "This is a local router/LAN IP (e.g. 192.168.x.x). Enter your public Static IPv4 assigned by your ISP.";
+
+const isPrivateOrReservedIpv4 = (value) => {
+  const ip = String(value || "").trim();
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) return false;
+  const parts = ip.split(".").map(Number);
+  if (parts.some((part) => part < 0 || part > 255)) return false;
+  const [a, b] = parts;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 127) return true;
+  if (ip === "0.0.0.0" || a === 0) return true;
+  return false;
+};
+
 const isValidIp = (value) => {
   const ip = String(value || "").trim();
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
-    return ip.split(".").every((part) => Number(part) >= 0 && Number(part) <= 255);
+    const parts = ip.split(".").map(Number);
+    if (!parts.every((part) => part >= 0 && part <= 255)) return false;
+    return !isPrivateOrReservedIpv4(ip);
   }
   // Basic IPv6 shape (colon-separated hex groups).
   return /^[0-9a-fA-F:]+$/.test(ip) && ip.includes(":");
@@ -90,11 +115,11 @@ const TIMEZONES = [
 ];
 
 const STEP_LABELS = [
-  { num: 1, label: "Entity & Brand", icon: FaBuilding },
-  { num: 2, label: "Tax & Compliance", icon: FaShieldAlt },
-  { num: 3, label: "HQ & Localization", icon: FaMapMarkerAlt },
-  { num: 4, label: "HQ Structure & Policies", icon: FaSitemap },
-  { num: 5, label: "Owner & Launch", icon: FaCrown },
+  { num: 1, label: "Entity & Brand", subtitle: "Legal identity, logo and brand essentials", icon: FaBuilding },
+  { num: 2, label: "Tax & Compliance", subtitle: "GST, PAN, TAN and statutory registrations", icon: FaShieldAlt },
+  { num: 3, label: "HQ & Localization", subtitle: "Head Office address, timezone and locale", icon: FaMapMarkerAlt },
+  { num: 4, label: "HQ Structure & Policies", subtitle: "Departments, roles, shifts and leave rules", icon: FaSitemap },
+  { num: 5, label: "Owner & Launch", subtitle: "Permanent Owner and final go-live", icon: FaCrown },
 ];
 
 /** One-click standard templates for the mandatory Head Office masters. */
@@ -305,6 +330,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   const [logoError, setLogoError] = useState("");
   const [showHelpModal, setShowHelpModal] = useState(false);
   const fileInputRef = useRef(null);
+  const logoFileRef = useRef(null);
 
   // Step 3 — shared, Light-Mode location search / GPS / IP helpers
   const [locationQuery, setLocationQuery] = useState("");
@@ -313,10 +339,26 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   const [placeSearchError, setPlaceSearchError] = useState("");
   const [showPlaceResults, setShowPlaceResults] = useState(false);
   const [locationNotice, setLocationNotice] = useState(null);
+  const [locationMode, setLocationMode] = useState("gps");
   const [locating, setLocating] = useState(false);
   const [detectingIp, setDetectingIp] = useState(false);
   const placeRequestRef = useRef(null);
   const skipNextSearchRef = useRef(false);
+
+  // All page-level setup feedback uses the global unified StateToast system.
+  useEffect(() => {
+    if (error) toast.error("Setup could not be completed", error);
+  }, [error]);
+
+  useEffect(() => {
+    if (successMessage) toast.success("Setup complete", successMessage);
+  }, [successMessage]);
+
+  useEffect(() => {
+    if (!locationNotice?.message) return;
+    const kind = locationNotice.variant === "danger" ? "error" : "success";
+    toast[kind]("Location", locationNotice.message);
+  }, [locationNotice]);
 
   useEffect(() => {
     fetchSystemSetupStatus()
@@ -342,10 +384,14 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     setFormData((prev) => {
       const next = { ...prev, [field]: value };
       try {
-        const { logo, ...serializable } = next;
-        sessionStorage.setItem("org_setup_form", JSON.stringify(serializable));
+        sessionStorage.setItem("org_setup_form", JSON.stringify(next));
       } catch (e) {
-        /* storage is best-effort */
+        try {
+          const { logo, ...serializable } = next;
+          sessionStorage.setItem("org_setup_form", JSON.stringify(serializable));
+        } catch (err) {
+          /* storage is best-effort */
+        }
       }
       return next;
     });
@@ -361,10 +407,14 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
 
   const persistForm = (next) => {
     try {
-      const { logo, ...serializable } = next;
-      sessionStorage.setItem("org_setup_form", JSON.stringify(serializable));
+      sessionStorage.setItem("org_setup_form", JSON.stringify(next));
     } catch (e) {
-      /* best-effort */
+      try {
+        const { logo, ...serializable } = next;
+        sessionStorage.setItem("org_setup_form", JSON.stringify(serializable));
+      } catch (err) {
+        /* best-effort */
+      }
     }
     return next;
   };
@@ -522,7 +572,10 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       const ip = await fetchPublicIp();
       setFormData((prev) => persistForm({ ...prev, staticIp: ip, latitude: "", longitude: "" }));
       clearFieldErrors(["staticIp", "latitude", "longitude", "radiusMeters"]);
-      setLocationNotice({ variant: "success", message: `Public IP detected: ${ip}. Static IP attendance is ready.` });
+      toast.warning(
+        "Verify this is your office Static IP",
+        "Detected IP will change on router restart if you are on standard broadband, hotspot, or VPN."
+      );
     } catch (err) {
       setLocationNotice({ variant: "danger", message: err.message || "Unable to detect your public IP. Enter it manually." });
     } finally {
@@ -614,6 +667,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       setLogoError("Logo image size must be less than 5MB");
       return;
     }
+    logoFileRef.current = file;
     setLogoError("");
     try {
       updateField("logo", await compressImageFile(file));
@@ -645,20 +699,65 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     }
 
     if (step === 2) {
-      const statutory = [
-        ["registrationNumber", "CIN"],
-        ["pan", "PAN"],
-        ["tan", "TAN"],
-        ["gstin", "GSTIN"],
-        ["incorporationDate", "Incorporation Date"],
-        ["pfNumber", "EPFO / PF Registration"],
-        ["esiNumber", "ESIC Registration"],
-        ["msmeNumber", "MSME / Udyam Number"],
-        ["lin", "Labour Identification (LIN)"],
-        ["professionalTaxNumber", "Professional Tax No"],
-      ];
-      for (const [key, label] of statutory) {
-        if (!String(formData[key] || "").trim()) errs[key] = `${label} is required.`;
+      // Only PAN and Incorporation Date are mandatory; the other 8 fields are optional
+      // but will be validated for format when non-empty.
+      const cleanPan = String(formData.pan || "").trim().toUpperCase();
+      if (!cleanPan) {
+        errs.pan = "PAN is required.";
+      } else if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
+        errs.pan = "PAN must be 10 characters: 5 letters + 4 digits + 1 letter (e.g. ABCDE1234F).";
+      }
+
+      const cleanIncDate = String(formData.incorporationDate || "").trim();
+      if (!cleanIncDate) {
+        errs.incorporationDate = "Incorporation Date is required.";
+      } else {
+        const parsedDate = new Date(cleanIncDate);
+        if (Number.isNaN(parsedDate.getTime())) {
+          errs.incorporationDate = "Please enter a valid Incorporation Date.";
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(cleanIncDate)) {
+          const [year, month, day] = cleanIncDate.split("-").map(Number);
+          const utcCheck = new Date(Date.UTC(year, month - 1, day));
+          const validCalendarDate =
+            utcCheck.getUTCFullYear() === year &&
+            utcCheck.getUTCMonth() === month - 1 &&
+            utcCheck.getUTCDate() === day;
+          const now = new Date();
+          const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+          if (!validCalendarDate) {
+            errs.incorporationDate = "Please enter a valid Incorporation Date.";
+          } else if (cleanIncDate > localToday) {
+            errs.incorporationDate = "Incorporation Date cannot be in the future.";
+          }
+        } else if (parsedDate > new Date()) {
+          errs.incorporationDate = "Incorporation Date cannot be in the future.";
+        }
+      }
+
+      // Optional field format validation (only when non-empty)
+      if (formData.registrationNumber && !/^[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$/.test(String(formData.registrationNumber).trim()) && !/^[A-Z]{3}-[0-9]{4}$/.test(String(formData.registrationNumber).trim())) {
+        errs.registrationNumber = "CIN must be a valid 21-character CIN or 8-character LLPIN (e.g. LU12345ABC12345678 or ABC-1234).";
+      }
+      if (formData.tan && !/^[A-Z]{4}[0-9]{5}[A-Z]$/.test(String(formData.tan).trim())) {
+        errs.tan = "TAN must match format: 4 uppercase letters + 5 digits + 1 letter (e.g. DELH12345A).";
+      }
+      if (formData.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(formData.gstin).trim())) {
+        errs.gstin = "GSTIN must match format: 2 digits + 5 uppercase letters + 4 digits + 1 uppercase/number + Z + 1 alphanumeric (e.g. 07ABCDE1234F1Z5).";
+      }
+      if (formData.pfNumber && !/^[A-Z0-9\s]+$/.test(String(formData.pfNumber).trim())) {
+        errs.pfNumber = "EPFO / PF must be alphanumeric.";
+      }
+      if (formData.esiNumber && !/^[A-Z0-9\s]+$/.test(String(formData.esiNumber).trim())) {
+        errs.esiNumber = "ESIC must be alphanumeric.";
+      }
+      if (formData.msmeNumber && !/^(UDYAM-[A-Z]{2}-[0-9]{2}-[0-9]{7}|[A-Z0-9\s]+)$/.test(String(formData.msmeNumber).trim())) {
+        errs.msmeNumber = "MSME / Udyam must match format: UDYAM-AA-99-9999999 or alphanumeric.";
+      }
+      if (formData.lin && !/^[0-9]{10}$/.test(String(formData.lin).trim())) {
+        errs.lin = "LIN must be a 10-digit number.";
+      }
+      if (formData.professionalTaxNumber && !/^[A-Z0-9\s]+$/.test(String(formData.professionalTaxNumber).trim())) {
+        errs.professionalTaxNumber = "Professional Tax No. must be alphanumeric.";
       }
     }
 
@@ -681,7 +780,9 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       const latValid = isCoordinate(formData.latitude, -90, 90);
       const lngValid = isCoordinate(formData.longitude, -180, 180);
       const hasCoordinates = latValid && lngValid;
-      const hasStaticIp = isValidIp(formData.staticIp);
+      const trimmedStaticIp = String(formData.staticIp || "").trim();
+      const isPrivateIp = isPrivateOrReservedIpv4(trimmedStaticIp);
+      const hasStaticIp = isValidIp(trimmedStaticIp);
       const radius = formData.radiusMeters === "" ? 200 : Number(formData.radiusMeters);
       const hasRadius = Number.isFinite(radius) && radius >= 10;
 
@@ -700,12 +801,16 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       if (hasCoordinates && !hasRadius) {
         errs.radiusMeters = "Radius must be at least 10 metres.";
       }
-      if (String(formData.staticIp || "").trim() && !hasStaticIp) {
-        errs.staticIp = "Enter a valid IPv4 or IPv6 address.";
+      if (trimmedStaticIp && isPrivateIp) {
+        errs.staticIp = PRIVATE_IP_ERROR;
+      } else if (trimmedStaticIp && !hasStaticIp) {
+        errs.staticIp = "Enter a valid public IPv4 or IPv6 address.";
       }
       if (!hasCoordinates && !hasStaticIp) {
-        errs.latitude = "Enter valid Latitude + Longitude (with Radius), or click “Use Current IP”.";
-        errs.staticIp = "A valid Static IP is required when coordinates are not provided.";
+        errs.latitude = "Enter valid Latitude + Longitude (with Radius), or provide a valid public Static IP.";
+        if (!errs.staticIp) {
+          errs.staticIp = "A valid public Static IP is required when coordinates are not provided.";
+        }
       }
     }
 
@@ -733,7 +838,12 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   };
 
   const handleNext = () => {
-    if (!validateStep(currentStep)) return;
+    if (!validateStep(currentStep)) {
+      if (currentStep === 2) {
+        toast.error("Please fix the validation errors in Tax & Compliance step before continuing.");
+      }
+      return;
+    }
     setStepPersisted(currentStep + 1);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -804,7 +914,18 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       let result = null;
 
       if (!orgId) {
-        result = await createOrganization(buildOrganizationPayload());
+        const orgPayload = buildOrganizationPayload();
+        let requestPayload = orgPayload;
+        if (logoFileRef.current instanceof File) {
+          const fd = new FormData();
+          fd.append("logo", logoFileRef.current);
+          Object.entries(orgPayload).forEach(([k, v]) => {
+            if (k === "logo" || v === undefined || v === null) return;
+            fd.append(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+          });
+          requestPayload = fd;
+        }
+        result = await createOrganization(requestPayload);
         orgResult = result?.organization || result?.data?.organization || result?.data || result;
         orgId = orgResult?._id || orgResult?.id;
         setExistingOrg(orgResult);
@@ -820,6 +941,42 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
 
       const newToken = result?.token || result?.data?.token;
       if (newToken) setAuthToken(newToken);
+
+      // Ensure logo persists onto Organization and syncs into Redux auth state immediately.
+      let finalSavedLogo =
+        orgResult?.logo || orgResult?.logoUrl || result?.data?.organization?.logo || "";
+      if (
+        (!finalSavedLogo || isLocalLogoValue(finalSavedLogo)) &&
+        (logoFileRef.current || isLocalLogoValue(formData.logo))
+      ) {
+        try {
+          const uploadedLogoUrl = await uploadOrganizationLogo(
+            logoFileRef.current || formData.logo,
+            orgId
+          );
+          if (uploadedLogoUrl) {
+            finalSavedLogo = uploadedLogoUrl;
+            setFormData((prev) => ({ ...prev, logo: uploadedLogoUrl }));
+          }
+        } catch (logoErr) {
+          console.warn("Organization setup logo follow-up upload failed:", logoErr?.message || logoErr);
+        }
+      } else if (finalSavedLogo && !isLocalLogoValue(finalSavedLogo)) {
+        setFormData((prev) => ({ ...prev, logo: finalSavedLogo }));
+      }
+
+      if (finalSavedLogo) {
+        dispatch(
+          updateAuthUser({
+            organizationLogo: finalSavedLogo,
+            organizationName:
+              orgResult?.displayName ||
+              orgResult?.organizationName ||
+              formData.displayName ||
+              formData.organizationName,
+          })
+        );
+      }
 
       // Mandatory HQ masters — saved under the organization's Head Office branch.
       await saveHeadOfficeSetup({
@@ -866,14 +1023,52 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       if (refreshOrganization) await refreshOrganization();
       if (refreshBranches) await refreshBranches();
 
-      setSuccessMessage("Setup complete! Opening your HRMS dashboard…");
+      setSuccessMessage("Setup complete! Opening your HRMS dashboard...");
       setTimeout(() => {
         if (onOrgCreated) onOrgCreated(orgResult);
         window.location.href = "/dashboard";
       }, 900);
     } catch (err) {
       console.error("Error completing organization setup:", err);
-      setError(err.message || "Failed to complete organization setup.");
+      const step2Fields = [
+        "registrationNumber",
+        "pan",
+        "tan",
+        "gstin",
+        "incorporationDate",
+        "pfNumber",
+        "esiNumber",
+        "msmeNumber",
+        "lin",
+        "professionalTaxNumber",
+      ];
+      const backendErrors =
+        err?.data?.errors && typeof err.data.errors === "object" ? err.data.errors : null;
+      const backendMessage =
+        err?.data?.message || err?.message || "Failed to complete organization setup.";
+      const detailMessages = backendErrors
+        ? Object.values(backendErrors).filter(Boolean).join(" ")
+        : "";
+      const fullErrorMessage =
+        detailMessages && !backendMessage.includes(detailMessages)
+          ? `${backendMessage}: ${detailMessages}`
+          : backendMessage;
+
+      const hasStep2FieldErrors =
+        backendErrors && Object.keys(backendErrors).some((key) => step2Fields.includes(key));
+      const mentionsStatutory =
+        /statutory|compliance|\bpan\b|\btan\b|\bgstin\b|\bcin\b|incorporation\s*date|\bepfo\b|\besic\b|\bmsme\b|\budyam\b|\blin\b|professional\s*tax/i.test(
+          fullErrorMessage
+        );
+
+      if (backendErrors) {
+        setValidationErrors((prev) => ({ ...prev, ...backendErrors }));
+      }
+      if (hasStep2FieldErrors || mentionsStatutory) {
+        setStepPersisted(2);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      setError(fullErrorMessage);
     } finally {
       setLoading(false);
     }
@@ -984,6 +1179,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               size="sm"
               icon={FaTrash}
               ariaLabel={`Remove ${section.label} entry`}
+              disabled={section.required && rows.length <= 1}
               onClick={() => removeMasterRow(key, index)}
             />
           </div>
@@ -1024,9 +1220,11 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       <div className="org-setup-hero-page">
         <header className="org-setup-hero-header">
           <div className="org-setup-hero-brand">
-            <div className="org-setup-brand-icon"><FaBuilding /></div>
+            <div className="org-setup-brand-icon" style={{ background: "transparent", padding: 0 }}>
+              <img src={SAAS_LOGO} alt={SAAS_NAME} style={{ width: 36, height: 36, objectFit: "contain", borderRadius: 8 }} />
+            </div>
             <div className="org-setup-brand-info">
-              <h2 className="org-setup-brand-title">TeamHub HRMS</h2>
+              <h2 className="org-setup-brand-title">{SAAS_NAME}</h2>
               <span className="org-setup-brand-subtitle">Enterprise Platform</span>
               <div className="org-setup-brand-accent-bar" />
             </div>
@@ -1080,29 +1278,17 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               Complete the 5 mandatory steps to configure your entity, statutory registrations, Head Office, workplace policies and permanent Owner.
             </p>
 
-            <div className="org-setup-horizontal-stepper">
-              {STEP_LABELS.map((step, idx) => (
-                <React.Fragment key={step.num}>
-                  <div className="org-setup-hstep-node">
-                    <div className="org-setup-hstep-badge">{step.num}</div>
-                    <div className="org-setup-hstep-label">{step.label}</div>
-                  </div>
-                  {idx < STEP_LABELS.length - 1 && <div className="org-setup-hstep-connector" />}
-                </React.Fragment>
-              ))}
-            </div>
-
             <div className="org-setup-cards-grid">
               {STEP_LABELS.map((step) => {
                 const Icon = step.icon;
                 return (
                   <div className="org-setup-step-box" key={step.num}>
-                    <div className="org-setup-step-box-top">
-                      <span className="org-setup-step-badge-num">0{step.num}</span>
-                      <div className="org-setup-step-badge-icon"><Icon /></div>
+                    <span className="org-setup-step-badge-num">0{step.num}</span>
+                    <div className="org-setup-step-copy">
+                      <div className="org-setup-step-title">{step.label}</div>
+                      <div className="org-setup-step-subtitle">{step.subtitle}</div>
                     </div>
-                    <div className="org-setup-step-title">{step.label}</div>
-                    <div className="org-setup-step-dash" />
+                    <div className="org-setup-step-badge-icon"><Icon /></div>
                   </div>
                 );
               })}
@@ -1122,7 +1308,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               </div>
               <div className="org-setup-footer-security">
                 <FaLock className="text-warning" size={11} />
-                <span>TeamHub HRMS – Secure single-organization onboarding</span>
+                <span>{SAAS_NAME} – Secure single-organization onboarding</span>
               </div>
             </div>
           </div>
@@ -1133,9 +1319,11 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
             <div className="org-setup-help-modal" onClick={(e) => e.stopPropagation()}>
               <div className="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
                 <div className="d-flex align-items-center gap-2">
-                  <div className="org-setup-brand-icon" style={{ width: 34, height: 34, fontSize: 16 }}><FaBuilding /></div>
+                  <div className="org-setup-brand-icon" style={{ width: 34, height: 34, fontSize: 16, background: "transparent", padding: 0 }}>
+                    <img src={SAAS_LOGO} alt={SAAS_NAME} style={{ width: 34, height: 34, objectFit: "contain", borderRadius: 6 }} />
+                  </div>
                   <div>
-                    <h5 className="mb-0 fw-bold text-dark" style={{ fontSize: 16 }}>TeamHub HRMS Support</h5>
+                    <h5 className="mb-0 fw-bold text-dark" style={{ fontSize: 16 }}>{SAAS_NAME} Support</h5>
                     <span className="text-muted extra-small">Enterprise Onboarding Desk</span>
                   </div>
                 </div>
@@ -1222,9 +1410,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
             <span className="onboarding-enterprise-pill">Step {currentStep} of 5</span>
           </div>
 
-          {error && <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} className="mb-4" message={error} />}
-          {successMessage && <FeedbackAlert variant="success" className="mb-4" message={successMessage} />}
-
           {/* STEP 1 — ENTITY & BRAND IDENTITY */}
           {currentStep === 1 && (
             <div>
@@ -1302,7 +1487,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                   </div>
                   <div className="d-flex gap-2">
                     <Button variant="outline-secondary" size="sm" onClick={() => fileInputRef.current?.click()}><FaUpload className="me-1" /> Change</Button>
-                    <Button variant="outline-danger" size="sm" onClick={() => updateField("logo", "")}><FaTrash /></Button>
+                    <Button variant="outline-danger" size="sm" onClick={() => { logoFileRef.current = null; updateField("logo", ""); }}><FaTrash /></Button>
                   </div>
                 </div>
               ) : (
@@ -1322,31 +1507,35 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
             <div>
               <Row className="g-4 mb-4">
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">CIN <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace" placeholder="Corporate Identification Number"
+                  <Form.Label className="small fw-bold text-dark">CIN <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control className="font-monospace" placeholder="Corporate Identification Number"
                     value={formData.registrationNumber} isInvalid={!!validationErrors.registrationNumber}
                     onChange={(e) => updateField("registrationNumber", e.target.value)} />
+                  {validationErrors.registrationNumber && <Form.Text className="text-danger extra-small mt-1">{validationErrors.registrationNumber}</Form.Text>}
                   <Form.Text className="text-muted extra-small">Saved as Organization.registrationNumber.</Form.Text>
                 </Col>
                 <Col md={6}>
                   <Form.Label className="small fw-bold text-dark">PAN <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace text-uppercase" placeholder="10-digit PAN"
+                  <Form.Control required className="font-monospace text-uppercase" placeholder="10-digit PAN (e.g. ABCDE1234F)"
                     value={formData.pan} isInvalid={!!validationErrors.pan}
                     onChange={(e) => updateField("pan", e.target.value.toUpperCase())} />
+                  {validationErrors.pan && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.pan}</Form.Text>}
                 </Col>
               </Row>
               <Row className="g-4 mb-4">
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">TAN <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace text-uppercase" placeholder="10-digit TAN"
+                  <Form.Label className="small fw-bold text-dark">TAN <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control className="font-monospace text-uppercase" placeholder="10-digit TAN"
                     value={formData.tan} isInvalid={!!validationErrors.tan}
                     onChange={(e) => updateField("tan", e.target.value.toUpperCase())} />
+                  {validationErrors.tan && <Form.Text className="text-danger extra-small mt-1">{validationErrors.tan}</Form.Text>}
                 </Col>
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">GSTIN <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace text-uppercase" placeholder="15-digit GSTIN"
+                  <Form.Label className="small fw-bold text-dark">GSTIN <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control className="font-monospace text-uppercase" placeholder="15-digit GSTIN"
                     value={formData.gstin} isInvalid={!!validationErrors.gstin}
                     onChange={(e) => updateField("gstin", e.target.value.toUpperCase())} />
+                  {validationErrors.gstin && <Form.Text className="text-danger extra-small mt-1">{validationErrors.gstin}</Form.Text>}
                 </Col>
               </Row>
               <Row className="g-4 mb-4">
@@ -1355,46 +1544,51 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                   <Form.Control required type="date" value={formData.incorporationDate}
                     isInvalid={!!validationErrors.incorporationDate}
                     onChange={(e) => updateField("incorporationDate", e.target.value)} />
+                  {validationErrors.incorporationDate && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.incorporationDate}</Form.Text>}
                 </Col>
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">EPFO / PF REGISTRATION <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace text-uppercase" placeholder="PF establishment code"
+                  <Form.Label className="small fw-bold text-dark">EPFO / PF REGISTRATION <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control className="font-monospace text-uppercase" placeholder="PF establishment code"
                     value={formData.pfNumber} isInvalid={!!validationErrors.pfNumber}
                     onChange={(e) => updateField("pfNumber", e.target.value.toUpperCase())} />
+                  {validationErrors.pfNumber && <Form.Text className="text-danger extra-small mt-1">{validationErrors.pfNumber}</Form.Text>}
                 </Col>
               </Row>
               <Row className="g-4 mb-4">
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">ESIC REGISTRATION <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace text-uppercase" placeholder="ESIC registration code"
+                  <Form.Label className="small fw-bold text-dark">ESIC REGISTRATION <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control className="font-monospace text-uppercase" placeholder="ESIC registration code"
                     value={formData.esiNumber} isInvalid={!!validationErrors.esiNumber}
                     onChange={(e) => updateField("esiNumber", e.target.value.toUpperCase())} />
+                  {validationErrors.esiNumber && <Form.Text className="text-danger extra-small mt-1">{validationErrors.esiNumber}</Form.Text>}
                 </Col>
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">MSME / UDYAM NUMBER <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace text-uppercase" placeholder="Udyam registration number"
+                  <Form.Label className="small fw-bold text-dark">MSME / UDYAM NUMBER <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control className="font-monospace text-uppercase" placeholder="Udyam registration number"
                     value={formData.msmeNumber} isInvalid={!!validationErrors.msmeNumber}
                     onChange={(e) => updateField("msmeNumber", e.target.value.toUpperCase())} />
+                  {validationErrors.msmeNumber && <Form.Text className="text-danger extra-small mt-1">{validationErrors.msmeNumber}</Form.Text>}
                 </Col>
               </Row>
               <Row className="g-4 mb-2">
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">LABOUR IDENTIFICATION (LIN) <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace text-uppercase" placeholder="Labour Identification Number"
+                  <Form.Label className="small fw-bold text-dark">LABOUR IDENTIFICATION (LIN) <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control className="font-monospace text-uppercase" placeholder="Labour Identification Number"
                     value={formData.lin} isInvalid={!!validationErrors.lin}
                     onChange={(e) => updateField("lin", e.target.value.toUpperCase())} />
+                  {validationErrors.lin && <Form.Text className="text-danger extra-small mt-1">{validationErrors.lin}</Form.Text>}
                 </Col>
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">PROFESSIONAL TAX NO <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace text-uppercase" placeholder="Professional tax registration number"
+                  <Form.Label className="small fw-bold text-dark">PROFESSIONAL TAX NO <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control className="font-monospace text-uppercase" placeholder="Professional tax registration number"
                     value={formData.professionalTaxNumber} isInvalid={!!validationErrors.professionalTaxNumber}
                     onChange={(e) => updateField("professionalTaxNumber", e.target.value.toUpperCase())} />
+                  {validationErrors.professionalTaxNumber && <Form.Text className="text-danger extra-small mt-1">{validationErrors.professionalTaxNumber}</Form.Text>}
                 </Col>
               </Row>
             </div>
           )}
 
-          {/* STEP 3 — HQ & LOCALIZATION */}
           {currentStep === 3 && (
             <div>
               <Row className="g-4 mb-4">
@@ -1433,14 +1627,14 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                   <Form.Label className="small fw-bold text-dark">CURRENCY <span className="text-danger">*</span></Form.Label>
                   <Form.Select required className="onboarding-dash-select" value={formData.currency}
                     onChange={(e) => updateField("currency", e.target.value)}>
-                    {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                    {CURRENCIES.map((currency) => <option key={currency} value={currency}>{currency}</option>)}
                   </Form.Select>
                 </Col>
                 <Col md={4}>
                   <Form.Label className="small fw-bold text-dark">TIME ZONE <span className="text-danger">*</span></Form.Label>
                   <Form.Select required className="onboarding-dash-select" value={formData.timeZone}
                     onChange={(e) => updateField("timeZone", e.target.value)}>
-                    {TIMEZONES.map((tz) => <option key={tz} value={tz}>{tz}</option>)}
+                    {TIMEZONES.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
                   </Form.Select>
                 </Col>
                 <Col md={4}>
@@ -1456,131 +1650,206 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               </Row>
 
               <div className="p-3 mb-3 rounded-3 bg-light border org-workplace-location-card">
-                <div className="fw-bold text-dark small mb-1">HQ WORKPLACE LOCATION <span className="text-danger">*</span></div>
+                <div className="fw-bold text-dark small mb-1">Office Attendance Verification (HQ Location) *</div>
                 <div className="text-muted extra-small mb-3">Saved under the Head Office branch for attendance verification.</div>
+                <div className="org-setup-seg-group mb-4" role="tablist" aria-label="HQ Location mode selector">
+                  <button
+                    type="button"
+                    className={`org-setup-seg-btn${locationMode === "gps" ? " is-active" : ""}`}
+                    onClick={() => setLocationMode("gps")}
+                    role="tab"
+                    aria-controls="gps-mode"
+                    aria-selected={locationMode === "gps"}
+                  >
+                    <span className="org-setup-seg-title">GPS Radius</span>
+                    <small className="org-setup-seg-sub">Recommended</small>
+                  </button>
+                  <button
+                    type="button"
+                    className={`org-setup-seg-btn${locationMode === "staticIp" ? " is-active" : ""}`}
+                    onClick={() => setLocationMode("staticIp")}
+                    role="tab"
+                    aria-controls="static-ip-mode"
+                    aria-selected={locationMode === "staticIp"}
+                  >
+                    <span className="org-setup-seg-title">Static IP</span>
+                    <small className="org-setup-seg-sub">Fixed ISP IP</small>
+                  </button>
+                </div>
 
-                {/* Place / address autocomplete */}
-                <div className="org-place-search mb-3">
-                  <Form.Label className="small fw-bold text-dark">Search Office Location / Address</Form.Label>
-                  <div className="d-flex flex-wrap gap-2 align-items-start">
-                    <div className="org-place-search-input flex-grow-1">
-                      <InputGroup>
-                        <InputGroup.Text className="bg-white text-muted px-3 border-end-0"><FaSearch size={14} /></InputGroup.Text>
-                        <Form.Control
-                          value={locationQuery}
-                          placeholder="e.g. 1 MG Road, Mumbai"
-                          onChange={(e) => {
-                            setLocationQuery(e.target.value);
-                            setShowPlaceResults(true);
-                          }}
-                          onFocus={() => {
-                            if (placeResults.length) setShowPlaceResults(true);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              runPlaceSearch(locationQuery);
+                {locationMode === "gps" && (
+                  <div id="gps-mode" className="gps-mode-card p-4 rounded-3 bg-white border">
+                    <p className="text-muted extra-small mb-3">Set a geofence around your Head Office. Employees punching in must be within this radius.</p>
+                    {formData.address && formData.city && formData.state && (
+                      <div className="mb-3">
+                        <Button variant="outline-primary" size="sm" className="w-100" onClick={() => {
+                          const address = [formData.address, formData.city, formData.state, formData.pincode].filter(Boolean).join(", ");
+                          searchPlaces(address).then((places) => {
+                            if (places && places.length > 0) {
+                              const place = places[0];
+                              setFormData((previous) => ({
+                                ...previous,
+                                workplaceAddress: place.displayName || place.name || "",
+                                locationAddress: place.displayName || place.name || "",
+                                latitude: place.latitude || "",
+                                longitude: place.longitude || "",
+                                radiusMeters: "200",
+                                locationName: place.name || formData.locationName || "Head Office Workplace",
+                                locationCode: place.id || formData.locationCode || "HQ-LOC",
+                              }));
+                              toast.success("Location auto-filled", "Head Office address auto-geocoded and saved.");
+                            } else {
+                              toast.info("No match found", "The address could not be geocoded. Please search manually or use current location.");
                             }
-                          }}
-                        />
-                      </InputGroup>
-                      {showPlaceResults && locationQuery.trim().length >= 3 && (
-                        <div className="org-place-results" role="listbox">
-                          {placeSearching && <div className="org-place-result-empty">Searching places…</div>}
-                          {!placeSearching && placeResults.length === 0 && (
-                            <div className="org-place-result-empty">No matching places found.</div>
+                          });
+                        }}><FaMapMarkerAlt size={14} /> Use HQ Address Above</Button>
+                      </div>
+                    )}
+                    <div className="mb-3">
+                      <Form.Label className="small fw-bold text-dark">Search Office Place / Landmark</Form.Label>
+                      <div className="org-place-search">
+                        <div className="org-place-search-input">
+                          <InputGroup>
+                            <InputGroup.Text className="bg-white text-muted px-3 border-end-0"><FaSearch size={14} /></InputGroup.Text>
+                            <Form.Control value={locationQuery} placeholder="e.g. 1 MG Road, Mumbai"
+                              onChange={(e) => setLocationQuery(e.target.value)}
+                              onFocus={() => { if (placeResults.length) setShowPlaceResults(true); }}
+                              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); runPlaceSearch(locationQuery); } }} />
+                          </InputGroup>
+                          {showPlaceResults && locationQuery.trim().length >= 3 && (
+                            <div className="org-place-results" role="listbox">
+                              {placeSearching && <div className="org-place-result-empty">Searching places...</div>}
+                              {!placeSearching && placeResults.length === 0 && <div className="org-place-result-empty">No matching places found.</div>}
+                              {placeResults.map((place) => (
+                                <button type="button" key={place.id} className="org-place-result" onClick={() => applyPlaceToForm(place)}>
+                                  <span className="org-place-result-icon"><FaMapMarkerAlt size={14} /></span>
+                                  <span className="org-place-result-body">
+                                    <span className="org-place-result-title">{place.name}</span>
+                                    <span className="org-place-result-meta">{[place.street, place.city, place.state, place.postcode, place.country].filter(Boolean).join(", ") || place.displayName}</span>
+                                    <span className="org-place-result-coords">{place.latitude}, {place.longitude}</span>
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
                           )}
-                          {placeResults.map((place) => (
-                            <button
-                              type="button"
-                              key={place.id}
-                              className="org-place-result"
-                              onClick={() => applyPlaceToForm(place)}
-                            >
-                              <span className="org-place-result-icon"><FaMapMarkerAlt size={14} /></span>
-                              <span className="org-place-result-body">
-                                <span className="org-place-result-title">{place.name}</span>
-                                <span className="org-place-result-meta">
-                                  {[place.street, place.city, place.state, place.postcode, place.country]
-                                    .filter(Boolean)
-                                    .join(", ") || place.displayName}
-                                </span>
-                                <span className="org-place-result-coords">{place.latitude}, {place.longitude}</span>
-                              </span>
-                            </button>
-                          ))}
+                        </div>
+                        <Button variant="outline-primary" size="sm" icon={FaSearch} disabled={placeSearching}
+                          className="org-place-search-btn"
+                          onClick={() => runPlaceSearch(locationQuery)}>Search</Button>
+                        <Button variant="outline-secondary" size="sm" icon={FaCrosshairs} loading={locating}
+                          className="org-place-locate-btn"
+                          loadingText="Locating..." onClick={handleUseCurrentLocation}>Use Current Location</Button>
+                      </div>
+                      {placeSearchError && <div className="text-danger small mt-2 d-flex align-items-center gap-1"><FaExclamationTriangle size={11} /> {placeSearchError}</div>}
+                    </div>
+                    <div className="org-setup-radius-row mb-3">
+                      {[
+                        { value: "100", label: "100 m", title: "100 m" },
+                        { value: "200", label: "200 m", title: "200 m (Recommended)" },
+                        { value: "500", label: "500 m", title: "500 m" },
+                      ].map((preset) => {
+                        const isSelected = String(formData.radiusMeters) === preset.value;
+                        return (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            className={`org-setup-radius-pill ${isSelected ? "is-active" : ""}`}
+                            onClick={() => updateField("radiusMeters", preset.value)}
+                            aria-pressed={isSelected}
+                            title={preset.title}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                      <Form.Control type="number" step="any" placeholder="e.g. 200" value={formData.radiusMeters}
+                        onChange={(e) => updateField("radiusMeters", e.target.value)} min="10" max="5000"
+                        className="org-setup-radius-input" aria-label="Custom radius in metres" />
+                    </div>
+                    {formData.latitude && formData.longitude && (
+                      <div className="org-location-notice is-success mt-3 p-3 rounded-3 bg-white border">
+                        <FaCheckCircle size={16} className="me-2" /><strong>Office GPS boundary set</strong>
+                        <div>Address: {formData.workplaceAddress || formData.locationName || "Head Office"} - Radius: {formData.radiusMeters || "200"} m</div>
+                      </div>
+                    )}
+                    <details className="mt-3">
+                      <summary className="fw-bold text-dark small cursor-pointer">Advanced: Location Name, Code &amp; Coordinates</summary>
+                      <Row className="g-3 mt-2 small">
+                        <Col md={4}><Form.Label className="form-label small">Location name</Form.Label>
+                          <Form.Control placeholder="e.g. Head Office Workplace" value={formData.locationName}
+                            onChange={(e) => updateField("locationName", e.target.value)} /></Col>
+                        <Col md={4}><Form.Label className="form-label small">Location code</Form.Label>
+                          <Form.Control className="font-monospace text-uppercase" placeholder="e.g. HQ-LOC" value={formData.locationCode}
+                            onChange={(e) => updateField("locationCode", e.target.value.toUpperCase())} /></Col>
+                        <Col md={4}><Form.Label className="form-label small">Workplace address</Form.Label>
+                          <Form.Control placeholder="e.g. 1 MG Road, Bangalore 560001" value={formData.workplaceAddress || formData.locationAddress || ""}
+                            onChange={(e) => updateField("workplaceAddress", e.target.value)} /></Col>
+                        <Col md={4}><Form.Label className="form-label small">Latitude</Form.Label>
+                          <Form.Control type="number" step="0.000001" placeholder="e.g. 12.9716" value={formData.latitude}
+                            onChange={(e) => updateField("latitude", e.target.value)} /></Col>
+                        <Col md={4}><Form.Label className="form-label small">Longitude</Form.Label>
+                          <Form.Control type="number" step="0.000001" placeholder="e.g. 77.5946" value={formData.longitude}
+                            onChange={(e) => updateField("longitude", e.target.value)} /></Col>
+                      </Row>
+                    </details>
+                  </div>
+                )}
+
+                {locationMode === "staticIp" && (() => {
+                  const staticIpError = isPrivateOrReservedIpv4(formData.staticIp)
+                    ? PRIVATE_IP_ERROR
+                    : validationErrors.staticIp;
+                  const staticIpValid = Boolean(String(formData.staticIp || "").trim()) && isValidIp(formData.staticIp);
+                  return (
+                    <div id="static-ip-mode" className="static-ip-mode-card p-4 rounded-3 bg-white border">
+                      <p className="text-muted extra-small mb-3">Only choose this if your office internet router has a permanent Static IP from your ISP (standard home/mobile broadband changes IP on restart).</p>
+                      <div className="mb-3">
+                        <Form.Label className="small fw-bold text-dark">Office Public IPv4</Form.Label>
+                        <Form.Control
+                          placeholder="Enter ISP Static IPv4, e.g. 203.0.113.10"
+                          value={formData.staticIp}
+                          isInvalid={Boolean(staticIpError)}
+                          onChange={(e) => updateField("staticIp", e.target.value)}
+                        />
+                        {staticIpError && (
+                          <div className="text-danger extra-small mt-1 d-flex align-items-center gap-1" role="alert">
+                            <FaExclamationTriangle size={11} />
+                            <span>{staticIpError}</span>
+                          </div>
+                        )}
+                        <div className="text-muted extra-small mt-1">
+                          Enter the permanent Public Static IPv4 assigned by your office ISP (found on your broadband bill or router WAN status).
+                        </div>
+                        <div className="mt-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="org-static-ip-autodetect-btn"
+                            loading={detectingIp}
+                            loadingText="Checking..."
+                            onClick={handleUseCurrentIp}
+                          >
+                            Fill my current connection&apos;s IP
+                          </Button>
+                        </div>
+                      </div>
+                      <Row className="g-3 mb-3">
+                        <Col md={6}><Form.Label className="small fw-bold text-dark">Location name</Form.Label>
+                          <Form.Control placeholder="e.g. Head Office Workplace" value={formData.locationName}
+                            onChange={(e) => updateField("locationName", e.target.value)} /></Col>
+                        <Col md={6}><Form.Label className="small fw-bold text-dark">Location code</Form.Label>
+                          <Form.Control className="font-monospace text-uppercase" placeholder="e.g. HQ-LOC" value={formData.locationCode}
+                            onChange={(e) => updateField("locationCode", e.target.value.toUpperCase())} /></Col>
+                      </Row>
+                      {staticIpValid && (
+                        <div className="org-location-notice is-success mt-3 p-3 rounded-3 bg-white border">
+                          <FaNetworkWired size={16} className="me-2" /><strong>Static IP recorded</strong>
+                          <div>IP: {formData.staticIp}. Static IP attendance is ready.</div>
                         </div>
                       )}
                     </div>
-                    <Button variant="outline-primary" size="sm" icon={FaSearch} disabled={placeSearching}
-                      onClick={() => runPlaceSearch(locationQuery)}>
-                      Search
-                    </Button>
-                    <Button variant="outline-secondary" size="sm" icon={FaCrosshairs} loading={locating}
-                      loadingText="Locating…" onClick={handleUseCurrentLocation}>
-                      Use Current Location
-                    </Button>
-                  </div>
-                  {placeSearchError && (
-                    <div className="text-danger small mt-2 d-flex align-items-center gap-1">
-                      <FaExclamationTriangle size={11} /> {placeSearchError}
-                    </div>
-                  )}
-                  {locationNotice && (
-                    <div className={`org-location-notice ${locationNotice.variant === "danger" ? "is-error" : "is-success"}`}>
-                      {locationNotice.variant === "danger" ? <FaExclamationTriangle size={11} /> : <FaCheckCircle size={11} />}
-                      <span>{locationNotice.message}</span>
-                    </div>
-                  )}
-                </div>
-
-                <Row className="g-3">
-                  <Col md={4}>
-                    <Form.Label className="small fw-bold text-dark">Location name</Form.Label>
-                    <Form.Control required placeholder="e.g. Head Office Workplace" value={formData.locationName}
-                      isInvalid={!!validationErrors.locationName} onChange={(e) => updateField("locationName", e.target.value)} />
-                    {validationErrors.locationName && <div className="text-danger extra-small mt-1">{validationErrors.locationName}</div>}
-                  </Col>
-                  <Col md={4}>
-                    <Form.Label className="small fw-bold text-dark">Location code</Form.Label>
-                    <Form.Control required className="font-monospace text-uppercase" value={formData.locationCode}
-                      onChange={(e) => updateField("locationCode", e.target.value.toUpperCase())} />
-                  </Col>
-                  <Col md={4}>
-                    <Form.Label className="small fw-bold text-dark">Workplace address</Form.Label>
-                    <Form.Control placeholder="Fill from search, GPS, or type manually" value={formData.locationAddress}
-                      onChange={(e) => updateField("locationAddress", e.target.value)} />
-                  </Col>
-                  <Col md={3}>
-                    <Form.Label className="small fw-bold text-dark">Latitude</Form.Label>
-                    <Form.Control type="number" step="any" placeholder="e.g. 19.076" value={formData.latitude}
-                      isInvalid={!!validationErrors.latitude} onChange={(e) => updateField("latitude", e.target.value)} />
-                    {validationErrors.latitude && <div className="text-danger extra-small mt-1">{validationErrors.latitude}</div>}
-                  </Col>
-                  <Col md={3}>
-                    <Form.Label className="small fw-bold text-dark">Longitude</Form.Label>
-                    <Form.Control type="number" step="any" placeholder="e.g. 72.8777" value={formData.longitude}
-                      isInvalid={!!validationErrors.longitude} onChange={(e) => updateField("longitude", e.target.value)} />
-                    {validationErrors.longitude && <div className="text-danger extra-small mt-1">{validationErrors.longitude}</div>}
-                  </Col>
-                  <Col md={3}>
-                    <Form.Label className="small fw-bold text-dark">Radius (m)</Form.Label>
-                    <Form.Control type="number" value={formData.radiusMeters}
-                      isInvalid={!!validationErrors.radiusMeters}
-                      onChange={(e) => updateField("radiusMeters", e.target.value)} />
-                    {validationErrors.radiusMeters && <div className="text-danger extra-small mt-1">{validationErrors.radiusMeters}</div>}
-                  </Col>
-                  <Col md={3}>
-                    <Form.Label className="small fw-bold text-dark">Static IP (alternative)</Form.Label>
-                    <Form.Control placeholder="e.g. 203.0.113.10" value={formData.staticIp}
-                      isInvalid={!!validationErrors.staticIp} onChange={(e) => updateField("staticIp", e.target.value)} />
-                    <Button variant="outline-secondary" size="sm" className="mt-2" icon={FaNetworkWired}
-                      loading={detectingIp} loadingText="Detecting…" onClick={handleUseCurrentIp}>
-                      Use Current IP
-                    </Button>
-                    {validationErrors.staticIp && <div className="text-danger extra-small mt-1">{validationErrors.staticIp}</div>}
-                  </Col>
-                </Row>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1661,11 +1930,11 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                   </Col>
                   <Col md={3}>
                     <div className="text-muted extra-small">Email</div>
-                    <div className="fw-bold text-dark">{ownerEmail || "—"}</div>
+                    <div className="fw-bold text-dark">{ownerEmail || "\u2014"}</div>
                   </Col>
                   <Col md={3}>
                     <div className="text-muted extra-small">Mobile</div>
-                    <div className="fw-bold text-dark">{ownerMobile || "—"}</div>
+                    <div className="fw-bold text-dark">{ownerMobile || "\u2014"}</div>
                   </Col>
                 </Row>
               </div>
@@ -1680,7 +1949,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               <div className="p-3 mb-4 rounded-3 border">
                 <div className="fw-bold text-dark small mb-2">Seven default roles are ready</div>
                 <div className="d-flex flex-wrap gap-2">
-                  {["SAAS_SUPER_ADMIN", "OWNER", "ADMIN", "HR", "EMPLOYEE", "PROJECT_MANAGER", "CHAIRMAN"].map((role) => (
+                  {["OWNER", "ADMIN", "HR", "EMPLOYEE", "PROJECT_MANAGER", "CHAIRMAN"].map((role) => (
                     <span className="badge bg-light text-dark border" key={role}>{role}</span>
                   ))}
                 </div>
@@ -1697,7 +1966,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
 
           {/* NAVIGATION */}
           <div className="d-flex align-items-center justify-content-between pt-4 mt-4 border-top flex-wrap gap-3">
-            <Button type="button" className="onboarding-nav-btn onboarding-prev-btn" onClick={handlePrev} disabled={loading}>
+            <Button type="button" variant="secondary" className="onboarding-nav-btn onboarding-prev-btn" onClick={handlePrev} disabled={loading}>
               <FaChevronLeft size={10} className="me-1" /> Back
             </Button>
             <div>
@@ -1707,7 +1976,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 </Button>
               ) : (
                 <Button type="submit" className="onboarding-nav-btn onboarding-submit-btn" loading={loading}
-                  loadingText="Completing setup…" onClick={handleSubmit}>
+                  loadingText="Completing setup..." onClick={handleSubmit}>
                   <FaRocket className="me-2" /> Complete Setup &amp; Launch
                 </Button>
               )}
@@ -1718,3 +1987,4 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     </div>
   );
 }
+

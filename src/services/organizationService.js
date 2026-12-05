@@ -1,4 +1,5 @@
-import { apiFetch, apiError, buildQuery, API_BASE_URL, setAuthToken } from "../config/api";
+import { apiFetch, apiError, buildQuery, setAuthToken } from "../config/api";
+import { resolveMediaUrl } from "../config/brand";
 
 // ============================================================
 // Organization Service (Multi-Tenant SaaS HRMS)
@@ -6,30 +7,7 @@ import { apiFetch, apiError, buildQuery, API_BASE_URL, setAuthToken } from "../c
 
 // ─── 1. ORGANIZATION OVERVIEW & PROFILE ───────────────────────────
 
-/**
- * Resolves any media/image URL (base64 data URI, blob URI, absolute HTTP/HTTPS URL,
- * or backend relative path) into a fully-qualified browser-loadable URL.
- */
-export const resolveMediaUrl = (url) => {
-  if (!url) return "";
-  if (typeof url === "object" && url !== null) {
-    url = url.url || url.secure_url || url.path || url.src || url.location || "";
-  }
-  if (typeof url !== "string") return "";
-  const trimmed = url.trim();
-  if (!trimmed) return "";
-  if (
-    trimmed.startsWith("data:") ||
-    trimmed.startsWith("blob:") ||
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("https://")
-  ) {
-    return trimmed;
-  }
-  const backendBase = (API_BASE_URL || "").replace(/\/api\/?$/, "");
-  const cleanPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return `${backendBase}${cleanPath}`;
-};
+export { resolveMediaUrl };
 
 /**
  * Compresses an image file in-browser using HTML5 Canvas before uploading or storing
@@ -156,7 +134,22 @@ export const normalizeOrganization = (raw) => {
     contactPersonEmail: org.contactPersonEmail || org.contactPerson?.email || org.primaryContact?.email || "",
     contactPersonPhone: org.contactPersonPhone || org.contactPerson?.phone || org.primaryContact?.phone || "",
     logo: (() => {
-      const rawLogo = org.logo ?? org.logoUrl ?? org.logo_url ?? org.companyLogo ?? org.company_logo ?? org.organizationLogo ?? org.orgLogo ?? org.profilePic ?? org.profilePhoto ?? org.image ?? org.avatar ?? org.picture ?? "";
+      const rawLogo =
+        org.logo ??
+        org.logoUrl ??
+        org.logo_url ??
+        org.branding?.logo ??
+        org.branding?.logoUrl ??
+        org.companyLogo ??
+        org.company_logo ??
+        org.organizationLogo ??
+        org.orgLogo ??
+        org.profilePic ??
+        org.profilePhoto ??
+        org.image ??
+        org.avatar ??
+        org.picture ??
+        "";
       return resolveMediaUrl(rawLogo);
     })(),
     stats: org.stats || {},
@@ -283,15 +276,18 @@ export const registerSaaSAccount = async (payload) => {
 };
 
 export const createOrganization = async (payload) => {
+  const isFormData = typeof FormData !== "undefined" && payload instanceof FormData;
+  const body = isFormData ? payload : JSON.stringify(payload);
+
   let res = await apiFetch("/organization/", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body,
   });
 
   if (!res.ok && res.status === 404) {
     res = await apiFetch("/organization/create", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body,
     });
   }
 
@@ -338,9 +334,10 @@ export const createOrganization = async (payload) => {
 };
 
 export const updateMyOrganization = async (payload, orgIdOverride = null) => {
+  const isFormData = typeof FormData !== "undefined" && payload instanceof FormData;
   const res = await apiFetch("/organization/me", {
     method: "PUT",
-    body: JSON.stringify(payload),
+    body: isFormData ? payload : JSON.stringify(payload),
   });
 
   if (!res.ok) {
@@ -353,12 +350,13 @@ export const updateMyOrganization = async (payload, orgIdOverride = null) => {
   if (org?.organization) org = org.organization;
 
   // Merge payload with response so updated logo, names, etc. are never lost even if backend returns partial data
+  const plainPayload = !isFormData && payload && typeof payload === "object" ? payload : {};
   const merged = {
-    ...payload,
+    ...plainPayload,
     ...(typeof org === "object" && org !== null ? org : {}),
   };
-  if (!merged.logo && payload.logo) {
-    merged.logo = payload.logo;
+  if (!merged.logo && plainPayload.logo) {
+    merged.logo = plainPayload.logo;
   }
 
   const normalized = normalizeOrganization(merged);
@@ -1030,6 +1028,18 @@ export const fetchOnboardedEmployees = async (params = {}) => {
     const name = u.fullName || u.name || [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email || "Employee";
     const status = (u.onboardingStatus || (u.isActive ? "COMPLETED" : "PENDING")).toUpperCase();
 
+    const roleCodeRaw = String(u.roleCode || u.role?.roleCode || (typeof u.role === "string" ? u.role : "") || "").toUpperCase();
+    const roleName =
+      u.roleName ||
+      u.role?.roleName ||
+      (roleCodeRaw === "OWNER" ? "Owner (Super Admin)" : roleCodeRaw) ||
+      "Employee";
+    const isOwner = Boolean(
+      u.isOwner === true ||
+      roleCodeRaw === "OWNER" ||
+      u.role?.priority === 1
+    );
+
     return {
       _id: u._id || u.id,
       id: u._id || u.id,
@@ -1045,11 +1055,15 @@ export const fetchOnboardedEmployees = async (params = {}) => {
       primaryBranchId: primaryB,
       primaryBranchName: primaryBName,
       primaryBranchCode: primaryBCode,
+      isHeadOffice: Boolean(u.isHeadOffice || u.branchId?.branchType === "HEAD_OFFICE" || primaryBCode === "HQ"),
       branchIds: bIds,
       onboardingStatus: status,
       isOnboarded: status === "COMPLETED" || status === "APPROVED" || status === "ACTIVE" || u.isOnboarded === true || u.hasCompletedOnboarding === true,
       isActive: u.isActive !== false && u.status !== "INACTIVE" && u.status !== "BLOCKED",
-      roleCode: u.roleCode || u.role?.roleCode || u.role || "EMPLOYEE",
+      isOwner,
+      roleCode: roleCodeRaw || "EMPLOYEE",
+      roleName,
+      priority: u.priority ?? u.role?.priority ?? null,
       avatar: u.profileImage || u.avatar || "",
     };
   });
@@ -1206,6 +1220,8 @@ export const uploadOrganizationLogo = async (fileOrBase64, organizationId = null
   }
 
   const data = res.data?.data || res.data;
-  return data?.logoUrl || data?.logo || data?.fileUrl || data?.url;
+  const logoUrl = data?.logoUrl || data?.logo || data?.fileUrl || data?.url;
+  if (!logoUrl) throw new Error("Logo upload succeeded but no URL was returned.");
+  return logoUrl;
 };
 

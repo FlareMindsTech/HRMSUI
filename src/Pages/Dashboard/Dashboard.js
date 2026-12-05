@@ -15,8 +15,6 @@ import { buildAccessContext, canSeeNavItem } from '../../config/accessRules';
 import { useBranch } from '../../context/BranchContext';
 import {
   fetchTodayAttendance,
-  punchInUser,
-  punchOutUser,
   fetchTeamAttendanceToday,
 } from '../../Api/Attendance/attendance';
 import { fetchOnboardings } from '../../Api/Hr/hr';
@@ -35,12 +33,10 @@ import {
   MdSchedule,
   MdDescription,
   MdEventNote,
-  MdLogin,
-  MdLogout,
+  MdArrowForward,
   MdCheckCircle,
 } from 'react-icons/md';
 import './Dashboard.css';
-import { getCurrentCoordinates } from '../../utils/geolocation';
 
 /**
  * High-Fidelity Executive Dashboard (Strictly Real Data, Zero Dummy Data)
@@ -66,9 +62,6 @@ function Dashboard() {
   const [todayAttendance, setTodayAttendance] = useState(null);
   const [teamAttendance, setTeamAttendance] = useState(null);
   const [isPunchedIn, setIsPunchedIn] = useState(false);
-  const [punchLoading, setPunchLoading] = useState(false);
-  const [punchAnimating, setPunchAnimating] = useState(false);
-  const [punchToast, setPunchToast] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [pendingApprovals, setPendingApprovals] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -76,6 +69,28 @@ function Dashboard() {
   const [allLeaves, setAllLeaves] = useState([]);
   const [myProjects, setMyProjects] = useState([]);
   const [loadingRealData, setLoadingRealData] = useState(true);
+
+  const isOwnerUser =
+    access.isOwner ||
+    user?.isOwner === true ||
+    String(user?.roleCode || '').toUpperCase() === 'OWNER' ||
+    user?.priority === 1;
+
+  const assignedBranch = useMemo(() => {
+    const uBranchId =
+      user?.branchId?._id || user?.branchId || user?.primaryBranchId?._id || user?.primaryBranchId;
+    if (uBranchId && Array.isArray(branches) && branches.length > 0) {
+      const match = branches.find((b) => String(b._id || b.id) === String(uBranchId));
+      if (match) return match;
+    }
+    if (user?.branch && typeof user.branch === 'object') return user.branch;
+    if (user?.branchId && typeof user.branchId === 'object') return user.branchId;
+    if (!isOwnerUser && Array.isArray(branches) && branches.length === 1) return branches[0];
+    return null;
+  }, [branches, user, isOwnerUser]);
+
+  const assignedBranchName = assignedBranch?.branchName || user?.branchName || '';
+  const assignedBranchCode = assignedBranch?.branchCode || user?.branchCode || '';
 
   const employeeName = user
     ? (user.firstName || user.name?.split(' ')[0] || user.fullName?.split(' ')[0] || 'Admin')
@@ -107,6 +122,13 @@ function Dashboard() {
   const canApplyLeave = !isOwnerOrAdmin && canViewLeave &&
     (hasPermission('leave.create.own') || hasPermission('leave.apply'));
   const canViewMembers = isOwnerOrAdmin || hasMenu('USER_MANAGEMENT');
+  const canReadOnboarding =
+    isOwnerOrAdmin ||
+    hasPermission('onboarding.read') ||
+    hasPermission('people.onboarding.view');
+  const canReadAllLeaves = isOwnerOrAdmin || hasPermission('leave.read.all');
+  const canReadOwnLeaves =
+    hasPermission('leave.read.own') || hasPermission('leave.create.own');
   const canAddEmployee = isOwnerOrAdmin || (canViewMembers &&
     (hasPermission('onboarding.create') || hasPermission('user.provision_account')));
 
@@ -143,11 +165,9 @@ function Dashboard() {
       if (attRes) {
         const record = attRes.data || attRes;
         setTodayAttendance(record);
-        if (record?.punchIn && !record?.punchOut) {
-          setIsPunchedIn(true);
-        } else {
-          setIsPunchedIn(false);
-        }
+        const hasPunchIn = Boolean(record?.punchIn || record?.loginTime);
+        const hasPunchOut = Boolean(record?.punchOut || record?.logoutTime);
+        setIsPunchedIn(hasPunchIn && !hasPunchOut);
       }
 
       // 1b. Real organization-wide team attendance for Owner & Admin roles
@@ -159,8 +179,11 @@ function Dashboard() {
         }
       }
 
-      // 2. Real pending approval workflows
-      const approvalsRes = typeof getPendingApprovals === 'function' ? await Promise.resolve(getPendingApprovals()).catch(() => null) : null;
+      // 2. Real pending approval workflows (only when role has approval workflow visibility)
+      const approvalsRes =
+        canViewApprovals && typeof getPendingApprovals === 'function'
+          ? await Promise.resolve(getPendingApprovals()).catch(() => null)
+          : null;
       if (approvalsRes) {
         const list = Array.isArray(approvalsRes)
           ? approvalsRes
@@ -170,8 +193,11 @@ function Dashboard() {
         setPendingApprovals(list);
       }
 
-      // 3. Real employees / onboardings
-      const empRes = typeof fetchOnboardings === 'function' ? await Promise.resolve(fetchOnboardings()).catch(() => null) : null;
+      // 3. Real employees / onboardings (only when role holds onboarding.read)
+      const empRes =
+        canReadOnboarding && typeof fetchOnboardings === 'function'
+          ? await Promise.resolve(fetchOnboardings()).catch(() => null)
+          : null;
       if (empRes) {
         const empList = Array.isArray(empRes)
           ? empRes
@@ -182,15 +208,21 @@ function Dashboard() {
       }
 
       // 4. Real leave balances
-      const balRes = typeof fetchLeaveBalanceApi === 'function' ? await Promise.resolve(fetchLeaveBalanceApi()).catch(() => null) : null;
+      const balRes =
+        (canReadOwnLeaves || canViewLeave) && typeof fetchLeaveBalanceApi === 'function'
+          ? await Promise.resolve(fetchLeaveBalanceApi()).catch(() => null)
+          : null;
       if (balRes) {
         const bal = balRes.data?.balance || balRes.data?.balances || balRes.data || balRes;
         setLeaveBalances(bal);
       }
 
-      // 5. Real leaves for leave count
-      let leavesRes = typeof fetchAllLeavesApi === 'function' ? await Promise.resolve(fetchAllLeavesApi()).catch(() => null) : null;
-      if (!leavesRes && typeof fetchMyLeavesApi === 'function') {
+      // 5. Real leaves for leave count (all-org only when permitted; personal otherwise)
+      let leavesRes = null;
+      if (canReadAllLeaves && typeof fetchAllLeavesApi === 'function') {
+        leavesRes = await Promise.resolve(fetchAllLeavesApi()).catch(() => null);
+      }
+      if (!leavesRes && (canReadOwnLeaves || canViewLeave) && typeof fetchMyLeavesApi === 'function') {
         leavesRes = await Promise.resolve(fetchMyLeavesApi()).catch(() => null);
       }
       if (leavesRes) {
@@ -206,57 +238,19 @@ function Dashboard() {
     } finally {
       setLoadingRealData(false);
     }
-  }, [isProjectManager]);
+  }, [
+    isProjectManager,
+    canReadTeamAttendance,
+    canViewApprovals,
+    canReadOnboarding,
+    canReadAllLeaves,
+    canReadOwnLeaves,
+    canViewLeave,
+  ]);
 
   useEffect(() => {
     loadAllRealData();
   }, [loadAllRealData]);
-
-  // Handle Punch In / Punch Out with Animated Feedback (Employee / HR only)
-  const handlePunchToggle = async () => {
-    if (punchLoading) return;
-    setPunchLoading(true);
-    setPunchAnimating(true);
-    const targetState = !isPunchedIn;
-
-    try {
-      if (isPunchedIn) {
-        await punchOutUser();
-        setIsPunchedIn(false);
-        setPunchToast({
-          type: 'out',
-          message: `Punched out at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-        });
-      } else {
-        let coords = {};
-        try {
-          coords = await getCurrentCoordinates({ purpose: 'punch in' });
-        } catch {
-          // STATIC_IP / MANUAL modes still allow an empty payload.
-        }
-        await punchInUser(coords);
-        setIsPunchedIn(true);
-        setPunchToast({
-          type: 'in',
-          message: `Punched in at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-        });
-      }
-      const refreshed = await fetchTodayAttendance().catch(() => null);
-      if (refreshed) {
-        setTodayAttendance(refreshed.data || refreshed);
-      }
-    } catch (err) {
-      setIsPunchedIn(targetState);
-      setPunchToast({
-        type: 'out',
-        message: err?.message || 'Punch action failed. Please try again.',
-      });
-    } finally {
-      setPunchLoading(false);
-      setTimeout(() => setPunchAnimating(false), 700);
-      setTimeout(() => setPunchToast(null), 4000);
-    }
-  };
 
   // Date and Time Calculations
   const dayName = currentTime.toLocaleDateString('en-US', { weekday: 'long' });
@@ -266,24 +260,31 @@ function Dashboard() {
   const greeting = currentHours < 12 ? 'Good morning' : currentHours < 17 ? 'Good afternoon' : 'Good evening';
 
   // Calculate real elapsed working time today
+  const effectivePunchIn = todayAttendance?.punchIn || todayAttendance?.loginTime || null;
+  const effectivePunchOut = todayAttendance?.punchOut || todayAttendance?.logoutTime || null;
   const workedTimeStr = useMemo(() => {
-    if (!todayAttendance?.punchIn) return '0h 00m';
-    if (todayAttendance.totalHours) {
+    if (!effectivePunchIn) return '0h 00m';
+    if (todayAttendance?.totalHours) {
       const h = Math.floor(todayAttendance.totalHours);
       const m = Math.round((todayAttendance.totalHours - h) * 60);
       return `${h}h ${m}m`;
     }
-    const diffMs = currentTime - new Date(todayAttendance.punchIn);
+    const diffMs = currentTime - new Date(effectivePunchIn);
     if (diffMs <= 0) return '0h 00m';
     const totalMin = Math.floor(diffMs / 60000);
     const h = Math.floor(totalMin / 60);
     const m = totalMin % 60;
     return `${h}h ${String(m).padStart(2, '0')}m`;
-  }, [todayAttendance, currentTime]);
+  }, [effectivePunchIn, todayAttendance?.totalHours, currentTime]);
 
-  const punchInFormatted = todayAttendance?.punchIn
-    ? new Date(todayAttendance.punchIn).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+  const punchInFormatted = effectivePunchIn
+    ? new Date(effectivePunchIn).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
     : 'Not In';
+  const punchStatusLabel = isPunchedIn
+    ? 'Checked In'
+    : effectivePunchOut
+    ? 'Checked Out'
+    : 'Not Clocked In';
 
   // Real total employees count (fallback to 1 for current active account)
   const totalEmployeesCount = Math.max(Array.isArray(employees) ? employees.length : 0, 1);
@@ -451,14 +452,27 @@ function Dashboard() {
     <PageShell className="th-calm-dashboard">
       <Container fluid className="px-4 py-3">
 
-        {/* ── 0. Top Bar: Breadcrumb ── */}
-        <div className="th-cd-topbar mb-3">
-          <div className="th-cd-breadcrumb">Dashboard</div>
-        </div>
-
         {/* ── 1. Page Header & Actions ── */}
         <div className="th-cd-header mb-4">
           <div className="th-cd-header-left">
+            <div
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                color: '#64748B',
+                marginBottom: '6px',
+                textTransform: 'uppercase',
+              }}
+            >
+              {isOwnerUser
+                ? 'DASHBOARD  ·  ORGANIZATION OVERVIEW'
+                : assignedBranchName
+                ? `DASHBOARD  ·  ${assignedBranchName.toUpperCase()}${
+                    assignedBranchCode ? ` (${assignedBranchCode.toUpperCase()})` : ''
+                  }`
+                : 'DASHBOARD'}
+            </div>
             <h1 className="th-cd-title">
               {greeting}, {employeeName}
             </h1>
@@ -504,14 +518,8 @@ function Dashboard() {
                   <span className="th-cd-hero-heading">Your day</span>
                   <span className={`th-cd-hero-badge ${isPunchedIn ? 'is-active' : 'is-inactive'}`}>
                     <span className={`th-cd-status-dot ${isPunchedIn ? 'is-active' : ''}`} />{' '}
-                    <span className="th-cd-badge-label">{isPunchedIn ? 'Working' : 'Not Clocked In'}</span>
+                    <span className="th-cd-badge-label">{punchStatusLabel}</span>
                   </span>
-                  {punchToast && (
-                    <div className={`th-cd-punch-toast is-${punchToast.type}`}>
-                      <MdCheckCircle size={14} />
-                      <span>{punchToast.message}</span>
-                    </div>
-                  )}
                 </div>
                 <p className="th-cd-hero-desc">
                   General shift, 09:30 to 18:30.{' '}
@@ -523,33 +531,18 @@ function Dashboard() {
 
               <div className="th-cd-hero-action-box">
                 <div className="th-cd-hero-time-stat">
-                  <span className={`th-cd-hero-hours ${punchAnimating ? 'is-highlight' : ''}`}>{workedTimeStr}</span>
+                  <span className="th-cd-hero-hours">{workedTimeStr}</span>
                   <span className="th-cd-hero-hours-label">worked today</span>
                 </div>
                 <button
                   type="button"
-                  className={`th-cd-punch-btn ${isPunchedIn ? 'is-punched-in' : 'is-punched-out'} ${
-                    punchLoading ? 'is-loading' : ''
-                  } ${punchAnimating ? 'is-animating' : ''}`}
-                  onClick={handlePunchToggle}
-                  disabled={punchLoading}
+                  className="th-cd-punch-btn is-punched-out"
+                  onClick={() => navigate('/attendance?tab=my-attendance')}
                 >
-                  {punchLoading ? (
-                    <span className="th-cd-punch-spinner-wrap">
-                      <span className="th-cd-punch-spinner" />
-                      <span>{isPunchedIn ? 'Punching out...' : 'Punching in...'}</span>
-                    </span>
-                  ) : isPunchedIn ? (
-                    <span className="th-cd-punch-inner">
-                      <MdLogout size={16} />
-                      <span>Punch out</span>
-                    </span>
-                  ) : (
-                    <span className="th-cd-punch-inner">
-                      <MdLogin size={16} />
-                      <span>Punch in</span>
-                    </span>
-                  )}
+                  <span className="th-cd-punch-inner">
+                    <span>Go to My Attendance</span>
+                    <MdArrowForward size={16} aria-hidden="true" />
+                  </span>
                 </button>
               </div>
             </div>

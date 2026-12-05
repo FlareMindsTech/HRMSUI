@@ -15,15 +15,23 @@ import Button from "./Button";
 function CrudModal({
   show,
   onClose,
+  onHide,
   title,
   onSubmit,
   saving = false,
+  loading = false,
   saveLabel = "Save",
+  submitLabel,
   modalError,
+  error,
   children,
   width = 640,
   dialogClassName = "",
 }) {
+  const handleClose = onClose || onHide;
+  const isSaving = Boolean(saving || loading);
+  const resolvedSaveLabel = saveLabel && saveLabel !== "Save" ? saveLabel : (submitLabel || saveLabel || "Save");
+  const resolvedError = modalError || error;
   const widthClass =
     width === 480
       ? "modal-ui-confirm"
@@ -36,7 +44,7 @@ function CrudModal({
   return (
     <Modal
       show={show}
-      onHide={onClose}
+      onHide={handleClose}
       centered
       backdrop="static"
       dialogClassName={modalDialogClassName}
@@ -48,25 +56,26 @@ function CrudModal({
           </Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          {modalError && (
-            <FeedbackAlert variant="danger" message={modalError} className="mb-3" />
+          {resolvedError && (
+            <FeedbackAlert variant="danger" message={resolvedError} className="mb-3" />
           )}
           {children}
         </Modal.Body>
         <Modal.Footer>
           <Button
+            type="button"
             variant="secondary"
-            onClick={onClose}
-            disabled={saving}
+            onClick={handleClose}
+            disabled={isSaving}
           >
             Cancel
           </Button>
           <Button
             variant="primary"
             type="submit"
-            loading={saving}
+            loading={isSaving}
           >
-            {saveLabel}
+            {resolvedSaveLabel}
           </Button>
         </Modal.Footer>
       </Form>

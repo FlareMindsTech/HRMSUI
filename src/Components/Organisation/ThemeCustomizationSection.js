@@ -16,6 +16,7 @@ import {
   getLuminance,
 } from "../../utils/themeEngine";
 import AvengersSnapTransition from "../Common/AvengersSnapTransition";
+import { SAAS_NAME, SAAS_TAGLINE } from "../../config/brand";
 import "./ThemeCustomizationSection.css";
 
 export default function ThemeCustomizationSection() {
@@ -103,7 +104,7 @@ export default function ThemeCustomizationSection() {
             <MdPalette className="text-brand fs-4" /> Appearance &amp; Global Theme Studio
           </h4>
           <p className="text-muted small mb-0">
-            Configure system-wide visual identity across all modules using four curated enterprise theme palettes.
+            Customize TopNavbar and Sidebar colors using four curated enterprise palettes without altering inside-page buttons, cards, or typography.
           </p>
         </div>
         <div className="d-flex align-items-center gap-2">
@@ -171,12 +172,12 @@ export default function ThemeCustomizationSection() {
                         <span className="th-swatch-hex">{preset.ink}</span>
                       </div>
 
-                      {/* Primary Button Swatch */}
+                      {/* Active Pill / Accent Swatch */}
                       <div
                         className="th-swatch-box"
                         style={{ backgroundColor: preset.brand, color: preset.btnText }}
                       >
-                        <span className="th-swatch-label">Primary Button</span>
+                        <span className="th-swatch-label">ACTIVE PILL / ACCENT</span>
                         <span className="th-swatch-hex">{preset.brand}</span>
                       </div>
                     </div>
@@ -200,7 +201,7 @@ export default function ThemeCustomizationSection() {
             }`}
           >
             <MdCheckCircle size={14} />
-            <span>Button Contrast: {contrastRatio}:1 (WCAG AA Pass)</span>
+            <span>Active Pill Contrast: {contrastRatio}:1 ({contrastPass ? "WCAG AA Pass" : "Low Contrast"})</span>
           </span>
         </div>
 
@@ -213,9 +214,9 @@ export default function ThemeCustomizationSection() {
                   className="th-mini-badge"
                   style={{ backgroundColor: selectedBrand, color: selectedBtnText }}
                 >
-                  T
+                  F
                 </div>
-                <span>TeamHub Enterprise HRMS</span>
+                <span>{SAAS_NAME} · {SAAS_TAGLINE}</span>
               </div>
               <div className="th-mini-nav-tabs">
                 <span
@@ -258,9 +259,9 @@ export default function ThemeCustomizationSection() {
               <div className="th-mini-workspace">
                 <div className="th-mini-card">
                   <div className="th-mini-card-header">
-                    <span>Card Surface (Isolated Neutral White)</span>
+                    <span>Card Surface (Fixed Light Enterprise UI)</span>
                     <span className="badge bg-secondary-subtle text-secondary small">
-                      Active Theme Preview
+                      Inside Pages Unchanged
                     </span>
                   </div>
 
@@ -269,8 +270,8 @@ export default function ThemeCustomizationSection() {
                     <span
                       className="th-mini-tab is-active"
                       style={{
-                        color: selectedBrand,
-                        borderBottom: `2px solid ${selectedBrand}`,
+                        color: "#1E293B",
+                        borderBottom: "2px solid #1E293B",
                       }}
                     >
                       General Info
@@ -286,15 +287,11 @@ export default function ThemeCustomizationSection() {
                       className="th-mini-input"
                       value="Standard Form Input"
                       readOnly
-                      style={{
-                        boxShadow: `0 0 0 2px color-mix(in srgb, ${selectedBrand} 30%, transparent)`,
-                        borderColor: selectedBrand,
-                      }}
                     />
                     <button
                       type="button"
                       className="th-mini-btn-primary"
-                      style={{ backgroundColor: selectedBrand, color: selectedBtnText }}
+                      style={{ backgroundColor: "#1E293B", color: "#FFFFFF" }}
                     >
                       Primary Action
                     </button>
@@ -318,7 +315,7 @@ export default function ThemeCustomizationSection() {
           <div className="row g-3">
             <div className="col-12 col-md-6">
               <label className="form-label extra-small fw-bold text-muted text-uppercase">
-                Navbar / Sidebar / Depth Color
+                Navbar &amp; Sidebar Background
               </label>
               <div className="d-flex align-items-center gap-2">
                 <input
@@ -341,13 +338,13 @@ export default function ThemeCustomizationSection() {
                   }}
                   style={{ maxWidth: "140px" }}
                 />
-                <span className="small text-muted">Navigation chrome</span>
+                <span className="small text-muted">TopNavbar &amp; Sidebar background</span>
               </div>
             </div>
 
             <div className="col-12 col-md-6">
               <label className="form-label extra-small fw-bold text-muted text-uppercase">
-                Primary Button / Accent Color
+                ACTIVE PILL / ACCENT
               </label>
               <div className="d-flex align-items-center gap-2">
                 <input
@@ -374,7 +371,7 @@ export default function ThemeCustomizationSection() {
                   }}
                   style={{ maxWidth: "140px" }}
                 />
-                <span className="small text-muted">Primary action buttons</span>
+                <span className="small text-muted">Navbar &amp; Sidebar active pill</span>
               </div>
             </div>
           </div>

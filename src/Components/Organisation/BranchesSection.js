@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Button from "../Common/Button";
 import {
-  Card,
   Table,
   Badge,
   Modal,
@@ -9,7 +8,6 @@ import {
   Row,
   Col,
   Spinner,
-  InputGroup,
 } from "react-bootstrap";
 import {
   FaCodeBranch,
@@ -31,14 +29,10 @@ import {
   FaSitemap,
   FaCalendarWeek,
   FaUmbrellaBeach,
-  FaCog,
   FaEye,
-  FaChevronLeft,
-  FaChevronRight,
   FaBarcode,
   FaEnvelope,
   FaPhoneAlt,
-  FaHome,
   FaCity,
   FaGlobe,
   FaMailBulk,
@@ -48,8 +42,10 @@ import {
   FaSyncAlt,
   FaUserMinus,
 } from "react-icons/fa";
+import { MdGroupAdd } from "react-icons/md";
 import {
   fetchBranches,
+  fetchBranchById,
   createBranch,
   updateBranch,
   deleteBranch,
@@ -59,9 +55,11 @@ import {
   removeEmployeeFromBranch,
   fetchFinancialYearsDropdown,
   fetchDepartments,
+  compressImageFile,
 } from "../../services/organizationService";
+import { resolveMediaUrl } from "../../config/brand";
 import { useSelector, useDispatch } from 'react-redux';
-import { useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
+import { useHasPermission, selectIsSystemAdmin, selectAuthUser, updateAuthUser } from '../../redux/slices/authSlice';
 import {
   fetchOrgResource,
   invalidateOrgResource,
@@ -114,7 +112,8 @@ export default function BranchesSection({
 }) {
   const hasPermission = useHasPermission();
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
-  const { organization, refreshBranches, setSelectedBranchId, selectedBranchId } = useBranch();
+  const authUser = useSelector(selectAuthUser);
+  const { refreshBranches, setSelectedBranchId, selectedBranchId } = useBranch();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -158,12 +157,14 @@ export default function BranchesSection({
 
   // 5-Step Add Branch Multi-Step Modal State
   const [showAddModal, setShowAddModal] = useState(false);
-  const [addStep, setAddStep] = useState(1); // 1: Basic, 2: Address, 3: Location, 4: Config, 5: Review
   const [editingBranchId, setEditingBranchId] = useState(null);
   const [modalLoading, setModalLoading] = useState(false);
+  const [editHydrating, setEditHydrating] = useState(false);
   const [modalError, setModalError] = useState("");
   const [formErrors, setFormErrors] = useState({});
   const [locating, setLocating] = useState(false);
+  const branchLogoInputRef = useRef(null);
+  const [branchLogoError, setBranchLogoError] = useState(false);
   const [showPostCreateModal, setShowPostCreateModal] = useState(false);
   const [postCreatedBranch, setPostCreatedBranch] = useState(null);
 
@@ -198,6 +199,7 @@ export default function BranchesSection({
     branchCode: "",
     branchType: "BRANCH_OFFICE",
     branchHeadId: "",
+    logo: "",
     email: "",
     phone: "",
 
@@ -232,6 +234,16 @@ export default function BranchesSection({
   const canCreate = isSystemAdmin || hasPermission("branch.create") || hasPermission("organization.branch.create");
   const canUpdate = isSystemAdmin || hasPermission("branch.update") || hasPermission("organization.branch.update");
   const canDelete = isSystemAdmin || hasPermission("branch.delete") || hasPermission("organization.branch.delete");
+  const canOnboardMember =
+    isSystemAdmin ||
+    hasPermission("people.members.create") ||
+    hasPermission("people.onboarding.create") ||
+    hasPermission("onboarding.create");
+
+  const isExcludedOwnerAccount = (emp) => {
+    const rc = String(emp?.roleCode || "").toUpperCase();
+    return Boolean(emp?.isOwner === true || rc === "OWNER" || rc === "SAAS_SUPER_ADMIN" || emp?.priority === 1);
+  };
 
   // Load Branches
   const loadBranches = useCallback(async () => {
@@ -283,7 +295,7 @@ export default function BranchesSection({
     try {
       const [dropdownList, fullStaff, shRes, wcRes, holRes, fyList, deptsRes] = await Promise.all([
         fetchEmployeesDropdown().catch(() => []),
-        fetchOnboardedEmployees().catch(() => []),
+        fetchOnboardedEmployees({ excludeOwners: true }).catch(() => []),
         dispatch(fetchOrgResource({ key: "shifts" })).catch(() => null),
         dispatch(fetchOrgResource({ key: "workCalendars" })).catch(() => null),
         dispatch(fetchOrgResource({ key: "holidayCalendars" })).catch(() => null),
@@ -505,50 +517,109 @@ export default function BranchesSection({
     return list;
   }, [branches, filterType, filterCity, filterStatus, search]);
 
-  // ── 5-Step Create / Edit Modal Openers ──
+  // ── Create / Edit Form Openers ──
   const handleOpenAddBranch = () => {
     setEditingBranchId(null);
     setFormData(initialForm);
-    setAddStep(1);
+    setBranchLogoError(false);
     setModalError("");
     setFormErrors({});
     setShowAddModal(true);
     if (onToggleFullView) onToggleFullView(true);
   };
 
-  const handleOpenEditBranch = (branch) => {
-    setEditingBranchId(branch._id || branch.id);
-    setFormData({
-      branchName: branch.branchName || "",
-      branchCode: branch.branchCode || "",
-      branchType: branch.branchType || "BRANCH_OFFICE",
-      branchHeadId: branch.branchHeadId?._id || branch.branchHeadId || "",
-      email: branch.email || "",
-      phone: branch.phone || "",
-      address: branch.address || "",
-      city: branch.city || "",
-      state: branch.state || "",
-      pincode: branch.pincode || "",
-      country: branch.country || "India",
-      latitude: branch.latitude !== undefined && branch.latitude !== null ? branch.latitude : "",
-      longitude: branch.longitude !== undefined && branch.longitude !== null ? branch.longitude : "",
-      officeRadiusMeters: branch.officeRadiusMeters || 200,
-      timeZone: branch.timeZone || "Asia/Kolkata",
-      defaultShiftId: branch.defaultShiftId?._id || branch.defaultShiftId || "",
-      defaultWorkCalendarId: branch.defaultWorkCalendarId?._id || branch.defaultWorkCalendarId || "",
-      defaultHolidayCalendarId: branch.defaultHolidayCalendarId?._id || branch.defaultHolidayCalendarId || "",
-      financialYearId: branch.financialYearId?._id || branch.financialYearId || "",
-      status: branch.status || "ACTIVE",
-    });
-    setAddStep(1);
+  const extractRefId = useCallback((value) => {
+    if (!value) return "";
+    if (typeof value === "object") {
+      return String(value._id || value.id || "").trim();
+    }
+    return String(value).trim();
+  }, []);
+
+  const mapBranchRecordToForm = useCallback(
+    (branch = {}) => {
+      const addrObj =
+        typeof branch.address === "object" && branch.address !== null ? branch.address : {};
+      const geoObj =
+        branch.geofence && typeof branch.geofence === "object" ? branch.geofence : {};
+      const settingsObj =
+        branch.settings && typeof branch.settings === "object" ? branch.settings : {};
+
+      const streetAddress =
+        typeof branch.address === "string"
+          ? branch.address
+          : addrObj.street || addrObj.addressLine1 || addrObj.line1 || "";
+
+      const rawLat = branch.latitude ?? geoObj.latitude;
+      const rawLng = branch.longitude ?? geoObj.longitude;
+      const rawRadius =
+        branch.officeRadiusMeters ??
+        branch.geofenceRadius ??
+        geoObj.radiusMeters ??
+        geoObj.radius ??
+        200;
+
+      return {
+        branchName: branch.branchName || "",
+        branchCode: branch.branchCode || "",
+        branchType: branch.branchType || "BRANCH_OFFICE",
+        branchHeadId: extractRefId(branch.branchHeadId || branch.managerId),
+        logo: branch.logo || "",
+        email: branch.email || "",
+        phone: branch.phone || "",
+        address: streetAddress,
+        city: branch.city || addrObj.city || "",
+        state: branch.state || addrObj.state || "",
+        pincode: branch.pincode || addrObj.pincode || addrObj.postalCode || "",
+        country: branch.country || addrObj.country || "India",
+        latitude: rawLat !== undefined && rawLat !== null && rawLat !== "" ? String(rawLat) : "",
+        longitude: rawLng !== undefined && rawLng !== null && rawLng !== "" ? String(rawLng) : "",
+        officeRadiusMeters: Number(rawRadius) || 200,
+        timeZone: branch.timeZone || settingsObj.timeZone || "Asia/Kolkata",
+        defaultShiftId: extractRefId(branch.defaultShiftId || settingsObj.defaultShiftId),
+        defaultWorkCalendarId: extractRefId(
+          branch.defaultWorkCalendarId || branch.workCalendarId || settingsObj.defaultWorkCalendarId
+        ),
+        defaultHolidayCalendarId: extractRefId(
+          branch.defaultHolidayCalendarId ||
+            branch.holidayCalendarId ||
+            settingsObj.defaultHolidayCalendarId
+        ),
+        financialYearId: extractRefId(branch.financialYearId || settingsObj.financialYearId),
+        status: branch.status || "ACTIVE",
+      };
+    },
+    [extractRefId]
+  );
+
+  const handleOpenEditBranch = async (branch) => {
+    const targetId = branch?._id || branch?.id;
+    setEditingBranchId(targetId);
+    setFormData(mapBranchRecordToForm(branch));
     setModalError("");
     setFormErrors({});
     setShowAddModal(true);
     if (onToggleFullView) onToggleFullView(true);
+
+    if (!targetId) return;
+    try {
+      setEditHydrating(true);
+      const liveBranch = await fetchBranchById(targetId);
+      if (liveBranch && typeof liveBranch === "object") {
+        setFormData(mapBranchRecordToForm(liveBranch));
+      }
+    } catch (err) {
+      // Keep card/detail fallback data if live fetch fails transiently
+      console.warn("Live branch fetch fallback used:", err?.message || err);
+    } finally {
+      setEditHydrating(false);
+    }
   };
 
   const handleCloseWizard = () => {
     setShowAddModal(false);
+    setEditingBranchId(null);
+    setEditHydrating(false);
     setModalError("");
     setFormErrors({});
     if (onToggleFullView) onToggleFullView(false);
@@ -586,29 +657,43 @@ export default function BranchesSection({
     );
   };
 
-  // Step Validation
-  const validateStep = (step) => {
+  // Unified Form Validation
+  const validateBranchForm = () => {
     const errs = {};
-    if (step === 1) {
-      if (!formData.branchName || !formData.branchName.trim()) {
-        errs.branchName = "Branch Name is required.";
-      }
-      if (!formData.branchCode || !formData.branchCode.trim()) {
-        errs.branchCode = "Branch Code is required.";
-      }
-      if (!formData.branchHeadId || !String(formData.branchHeadId).trim()) {
-        errs.branchHeadId = "Branch Manager / Head is required.";
+    if (!formData.branchName || !formData.branchName.trim()) {
+      errs.branchName = "Branch Name is required.";
+    }
+    if (!formData.branchCode || !formData.branchCode.trim()) {
+      errs.branchCode = "Branch Code is required.";
+    }
+    if (!formData.branchHeadId || !String(formData.branchHeadId).trim()) {
+      errs.branchHeadId = "Branch Manager / Head is required.";
+    }
+    if (formData.email && formData.email.trim()) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(formData.email.trim())) {
+        errs.email = "Please enter a valid email address.";
       }
     }
-    if (step === 2) {
-      if (!formData.city || !formData.city.trim()) {
-        errs.city = "City / Metropolis is required.";
+    if (!formData.city || !formData.city.trim()) {
+      errs.city = "City / Metropolis is required.";
+    }
+    if (String(formData.latitude ?? "").trim() !== "") {
+      const lat = Number(formData.latitude);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        errs.latitude = "Latitude must be between -90 and 90.";
+      }
+    }
+    if (String(formData.longitude ?? "").trim() !== "") {
+      const lng = Number(formData.longitude);
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+        errs.longitude = "Longitude must be between -180 and 180.";
       }
     }
 
     if (Object.keys(errs).length > 0) {
       setFormErrors(errs);
-      setModalError("Please fill in the required fields highlighted below.");
+      setModalError("Please fix the highlighted fields below.");
       return false;
     }
 
@@ -617,26 +702,55 @@ export default function BranchesSection({
     return true;
   };
 
-  const handleNextStep = () => {
-    if (validateStep(addStep)) {
-      setAddStep((p) => Math.min(p + 1, 5));
+  const handleClearGPS = () => {
+    setFormData((prev) => ({
+      ...prev,
+      latitude: "",
+      longitude: "",
+    }));
+    setFormErrors((prev) => ({ ...prev, latitude: "", longitude: "" }));
+  };
+
+  const handleBranchLogoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const allowedTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
+    if (!allowedTypes.includes((file.type || "").toLowerCase())) {
+      setModalError("Please select a PNG, JPG, or WEBP image file for the branch logo.");
+      if (branchLogoInputRef.current) branchLogoInputRef.current.value = "";
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setModalError("Branch logo file size must be 2MB or less.");
+      if (branchLogoInputRef.current) branchLogoInputRef.current.value = "";
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file, 512, 512, 0.85);
+      if (compressed) {
+        setFormData((prev) => ({ ...prev, logo: compressed }));
+        setBranchLogoError(false);
+        setModalError("");
+      } else {
+        setModalError("Could not process the selected branch logo image.");
+      }
+    } catch (err) {
+      setModalError("Failed to read branch logo file.");
     }
   };
 
-  const handlePrevStep = () => {
-    setModalError("");
-    setAddStep((p) => Math.max(p - 1, 1));
+  const handleRemoveBranchLogo = () => {
+    setFormData((prev) => ({ ...prev, logo: "" }));
+    setBranchLogoError(false);
+    if (branchLogoInputRef.current) {
+      branchLogoInputRef.current.value = "";
+    }
   };
 
   // Submit Final Branch Creation / Update
   const handleSubmitBranch = async (e) => {
     if (e) e.preventDefault();
-    if (!validateStep(1)) {
-      setAddStep(1);
-      return;
-    }
-    if (!validateStep(2)) {
-      setAddStep(2);
+    if (!validateBranchForm()) {
       return;
     }
 
@@ -649,6 +763,7 @@ export default function BranchesSection({
         branchCode: formData.branchCode.trim().toUpperCase(),
         branchType: formData.branchType,
         branchHeadId: formData.branchHeadId || null,
+        logo: formData.logo ? formData.logo : null,
         email: formData.email.trim(),
         phone: formData.phone.trim(),
         address: formData.address.trim(),
@@ -669,9 +784,14 @@ export default function BranchesSection({
 
       if (editingBranchId) {
         const res = await updateBranch(editingBranchId, payload);
+        const savedBranch = res?.data || payload;
         setSuccess(res?.message || "Branch updated successfully!");
         if (selectedBranchDetail && (selectedBranchDetail._id === editingBranchId || selectedBranchDetail.id === editingBranchId)) {
-          setSelectedBranchDetail((prev) => ({ ...prev, ...payload }));
+          setSelectedBranchDetail((prev) => ({ ...prev, ...savedBranch }));
+        }
+        const userBranchId = authUser?.branchId?._id || authUser?.branchId;
+        if (userBranchId && String(userBranchId) === String(editingBranchId)) {
+          dispatch(updateAuthUser({ branchLogo: savedBranch?.logo ?? null }));
         }
       } else {
         const res = await createBranch(payload);
@@ -708,6 +828,7 @@ export default function BranchesSection({
     const bIdStr = String(branch._id || branch.id);
     const initialSelected = new Set();
     onboardedStaff.forEach((emp) => {
+      if (isExcludedOwnerAccount(emp)) return;
       const isPrimary = emp.primaryBranchId && String(emp.primaryBranchId) === bIdStr;
       const isBranchInList = Array.isArray(emp.branchIds) && emp.branchIds.some((id) => String(id) === bIdStr);
       if (isPrimary || isBranchInList) {
@@ -824,841 +945,612 @@ export default function BranchesSection({
   };
 
   // =========================================================================
-  // VIEW: 5-STEP ADD / EDIT BRANCH FULL-VIEW SETUP WIZARD
-  // =========================================================================
-  // =========================================================================
-  // VIEW: 5-STEP ADD / EDIT BRANCH FULL-VIEW SETUP WIZARD (NEW ONBOARDING THEME)
+  // VIEW: MINIMALIST SINGLE-PAGE BRANCH CREATE / EDIT FORM
   // =========================================================================
   if (showAddModal) {
-    const stepCompletionPct = Math.round((addStep / 5) * 100);
+    const isEditMode = Boolean(editingBranchId);
+    const hasGpsCoords =
+      String(formData.latitude ?? "").trim() !== "" &&
+      String(formData.longitude ?? "").trim() !== "";
+    const geofenceRadius = Number(formData.officeRadiusMeters) || 200;
+    const optionalTag = <span className="branch-form-optional">(Optional)</span>;
 
     return (
-      <div className="onboarding-container pb-5">
-        {/* ── 1. Top Header (Matching New Onboarding) ── */}
-        <div className="d-flex align-items-center justify-content-between gap-3 mb-4 pb-3 border-bottom flex-wrap">
-          <div className="d-flex align-items-center gap-3">
+      <div className="branch-form-page">
+        {/* ── Minimal Top Header ── */}
+        <div className="branch-form-header">
+          <div className="branch-form-header-left">
             <button
               type="button"
-              className="onboarding-back-btn"
+              className="branch-form-back-btn"
               onClick={handleCloseWizard}
               title="Back to Branches"
+              aria-label="Back to Branches"
             >
-              <FaChevronLeft size={13} />
+              <FaArrowLeft size={13} />
             </button>
-            <div>
-              <div className="d-flex align-items-center gap-2">
-                <h4 className="mb-0 fw-bold onboarding-header-title">
-                  {editingBranchId ? `Edit Branch: ${formData.branchName || "Branch"}` : "Add Branch — Multi-Step Setup"}
-                </h4>
-                <span className="onboarding-enterprise-pill">
-                  Enterprise
-                </span>
+            <div className="branch-form-title-block">
+              <div className="branch-form-title-row">
+                <h2 className="branch-form-title">
+                  {isEditMode ? "Edit Branch" : "Create Branch"}
+                </h2>
+                {isEditMode && formData.branchName && (
+                  <span className="branch-form-subtitle-name">{formData.branchName}</span>
+                )}
+                {formData.branchCode && (
+                  <span className="branch-form-code-badge">{formData.branchCode}</span>
+                )}
+                {isEditMode && (
+                  <span
+                    className={`branch-form-status-badge ${
+                      formData.status === "ACTIVE" ? "is-active" : "is-inactive"
+                    }`}
+                  >
+                    {formData.status || "ACTIVE"}
+                  </span>
+                )}
+                {editHydrating && (
+                  <span className="branch-form-sync-badge">Syncing...</span>
+                )}
               </div>
-              <span className="text-muted extra-small d-block mt-0.5">
-                Establish branch profile, physical office address, GPS attendance geofencing, and operational shift defaults.
-              </span>
             </div>
           </div>
 
-          <div className="d-flex align-items-center gap-2">
-            <span className="onboarding-active-form-pill">
-              <FaCodeBranch className="me-2 text-warning" /> Step {addStep} of 5: {
-                addStep === 1 ? "Basic Information" :
-                addStep === 2 ? "Physical Address" :
-                addStep === 3 ? "Location & Geofencing" :
-                addStep === 4 ? "Operational Defaults" : "Review & Confirmation"
-              }
-            </span>
+          <div className="branch-form-header-actions">
+            <button
+              type="button"
+              className="branch-form-btn-ghost"
+              onClick={handleCloseWizard}
+              disabled={modalLoading}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="branch-form-btn-primary"
+              onClick={handleSubmitBranch}
+              disabled={modalLoading}
+            >
+              {modalLoading ? (
+                <>
+                  <LoadingSpinner variant="button" size="sm" className="me-2" />
+                  Saving...
+                </>
+              ) : isEditMode ? (
+                "Save Changes"
+              ) : (
+                "Save Changes"
+              )}
+            </button>
           </div>
         </div>
 
-        {/* ── 2. Two-Column Layout (Matching New Onboarding) ── */}
-        <div className="onboarding-layout">
-          {/* ── LEFT COLUMN: MAIN FORM CARD ── */}
-          <div className="onboarding-form">
-            <Card className="onboarding-dash-card p-4 p-md-5 bg-white mb-4">
-              {/* Form Section Header with TeamHub Gold Badge */}
-              <div className="d-flex align-items-start justify-content-between gap-3 mb-4 pb-3 border-bottom flex-wrap">
-                <div className="d-flex align-items-center gap-3">
-                  <div className="onboarding-section-icon-badge">
-                    {addStep === 1 ? <FaBuilding size={16} /> :
-                     addStep === 2 ? <FaMapMarkerAlt size={16} /> :
-                     addStep === 3 ? <FaCrosshairs size={16} /> :
-                     addStep === 4 ? <FaCog size={16} /> : <FaCheckCircle size={16} />}
-                  </div>
-                  <div>
-                    <h5 className="fw-bold mb-1 text-dark" style={{ fontSize: "16px" }}>
-                      {addStep === 1 ? "Step 1: Branch Identity & Designated Leadership" :
-                       addStep === 2 ? "Step 2: Physical Address & Regional Details" :
-                       addStep === 3 ? "Step 3: Location Coordinates & Mobile Geofence" :
-                       addStep === 4 ? "Step 4: Operational Defaults & Work Schedules" :
-                       "Step 5: Review & Confirm Branch Parameters"}
-                    </h5>
-                    <span className="extra-small text-muted d-block">
-                      Fields marked with <span className="text-danger fw-bold">*</span> are mandatory for branch configuration.
-                    </span>
-                  </div>
+        {/* ── Single Clean Sectioned Card ── */}
+        <form className="branch-form-card" onSubmit={handleSubmitBranch} noValidate>
+          {modalError && (
+            <FeedbackAlert
+              variant="danger"
+              dismissible
+              onClose={() => setModalError("")}
+              className="mb-4"
+              message={
+                <div className="d-flex align-items-center gap-2">
+                  <FaExclamationTriangle className="text-danger flex-shrink-0" />
+                  <span>{modalError}</span>
                 </div>
+              }
+            />
+          )}
 
-                <span className="onboarding-enterprise-pill">
-                  Step {addStep} of 5
-                </span>
+          {/* ── Section 1: Basic Identity ── */}
+          <section className="branch-form-section branch-form-section-first">
+            <h3 className="branch-form-section-title">Basic Identity</h3>
+
+            <div className="branch-form-logo-row">
+              <div className="branch-form-logo-preview">
+                {resolveMediaUrl(formData.logo) && !branchLogoError ? (
+                  <img
+                    src={resolveMediaUrl(formData.logo)}
+                    alt={`${formData.branchName || "Branch"} logo`}
+                    className="branch-form-logo-img"
+                    onError={() => setBranchLogoError(true)}
+                  />
+                ) : (
+                  <FaBuilding size={18} className="text-muted" />
+                )}
               </div>
-
-              {/* Error Alert */}
-              {modalError && (
-                <FeedbackAlert
-                  variant="danger"
-                  dismissible
-                  onClose={() => setModalError("")}
-                  className="mb-4 shadow-sm"
-                  message={
-                    <div className="d-flex align-items-center gap-2">
-                      <FaExclamationTriangle className="text-danger flex-shrink-0" />
-                      <span><strong>Action Required:</strong> {modalError}</span>
-                    </div>
-                  }
-                />
-              )}
-
-              {/* ── STEP 1: Basic Information ── */}
-              {addStep === 1 && (
-                <div>
-                  <Row className="g-4 mb-4">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark d-flex align-items-center justify-content-between mb-1">
-                          <span>BRANCH NAME <span className="text-danger">*</span></span>
-                          {formErrors.branchName && (
-                            <span className="text-danger extra-small fw-semibold">Required</span>
-                          )}
-                        </Form.Label>
-                        <InputGroup hasValidation>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaBuilding size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            required
-                            className="ps-2"
-                            placeholder="e.g. Coimbatore Branch"
-                            value={formData.branchName}
-                            isInvalid={!!formErrors.branchName}
-                            onChange={(e) => {
-                              setFormData({ ...formData, branchName: e.target.value });
-                              if (formErrors.branchName) setFormErrors((p) => ({ ...p, branchName: "" }));
-                            }}
-                          />
-                        </InputGroup>
-                        {formErrors.branchName ? (
-                          <div className="text-danger small mt-1.5 fw-semibold d-flex align-items-center gap-1">
-                            <FaExclamationTriangle size={11} /> {formErrors.branchName}
-                          </div>
-                        ) : (
-                          <Form.Text className="text-muted extra-small">Official commercial title for this branch office.</Form.Text>
-                        )}
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark d-flex align-items-center justify-content-between mb-1">
-                          <span>BRANCH CODE <span className="text-danger">*</span></span>
-                          {formErrors.branchCode && (
-                            <span className="text-danger extra-small fw-semibold">Required</span>
-                          )}
-                        </Form.Label>
-                        <InputGroup hasValidation>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaBarcode size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            required
-                            className="font-monospace text-uppercase ps-2"
-                            placeholder="e.g. CBE001"
-                            value={formData.branchCode}
-                            isInvalid={!!formErrors.branchCode}
-                            onChange={(e) => {
-                              setFormData({ ...formData, branchCode: e.target.value.toUpperCase().replace(/\s+/g, "") });
-                              if (formErrors.branchCode) setFormErrors((p) => ({ ...p, branchCode: "" }));
-                            }}
-                          />
-                        </InputGroup>
-                        {formErrors.branchCode ? (
-                          <div className="text-danger small mt-1.5 fw-semibold d-flex align-items-center gap-1">
-                            <FaExclamationTriangle size={11} /> {formErrors.branchCode}
-                          </div>
-                        ) : (
-                          <Form.Text className="text-muted extra-small">Unique alphanumeric identifier for employee codes & tags.</Form.Text>
-                        )}
-                      </Form.Group>
-                    </Col>
-                  </Row>
-
-                  <Row className="g-4 mb-4">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">BRANCH TYPE</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaSitemap size={14} />
-                          </InputGroup.Text>
-                          <Form.Select
-                            value={formData.branchType}
-                            onChange={(e) => setFormData({ ...formData, branchType: e.target.value })}
-                            className="onboarding-dash-select ps-2"
-                          >
-                            {BRANCH_TYPES.map((t) => (
-                              <option key={t.value} value={t.value}>{t.label}</option>
-                            ))}
-                          </Form.Select>
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">Categorize operational facility and organization role.</Form.Text>
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark d-flex align-items-center justify-content-between mb-1">
-                          <span>
-                            BRANCH MANAGER / HEAD <span className="text-danger">*</span>
-                          </span>
-                          {formErrors.branchHeadId && (
-                            <span className="text-danger extra-small fw-semibold">Required</span>
-                          )}
-                        </Form.Label>
-                        <InputGroup hasValidation>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaUserTie size={14} />
-                          </InputGroup.Text>
-                          <Form.Select
-                            required
-                            value={formData.branchHeadId}
-                            isInvalid={!!formErrors.branchHeadId}
-                            onChange={(e) => {
-                              setFormData({ ...formData, branchHeadId: e.target.value });
-                              if (formErrors.branchHeadId) setFormErrors((p) => ({ ...p, branchHeadId: "" }));
-                            }}
-                            className="onboarding-dash-select ps-2"
-                          >
-                            <option value="">-- Select Branch Manager / Head --</option>
-                            {employees.map((e) => (
-                              <option key={e._id || e.id} value={e._id || e.id}>
-                                {e.fullName || `${e.firstName} ${e.lastName || ""}`.trim()}
-                              </option>
-                            ))}
-                          </Form.Select>
-                        </InputGroup>
-                        {formErrors.branchHeadId ? (
-                          <div className="text-danger small mt-1.5 fw-semibold d-flex align-items-center gap-1">
-                            <FaExclamationTriangle size={11} /> {formErrors.branchHeadId}
-                          </div>
-                        ) : (
-                          <Form.Text className="text-muted extra-small">Principal leader responsible for this branch unit.</Form.Text>
-                        )}
-                      </Form.Group>
-                    </Col>
-                  </Row>
-
-                  <Row className="g-4 mb-2">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">BRANCH EMAIL</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaEnvelope size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            type="email"
-                            className="ps-2"
-                            placeholder="e.g. coimbatore@flareminds.com"
-                            value={formData.email}
-                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                          />
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">Official administrative correspondence mailbox.</Form.Text>
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">BRANCH PHONE</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaPhoneAlt size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            className="ps-2"
-                            placeholder="e.g. +91 422 2345678"
-                            value={formData.phone}
-                            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                          />
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">Direct telephone line or reception desk number.</Form.Text>
-                      </Form.Group>
-                    </Col>
-                  </Row>
+              <div className="branch-form-logo-meta">
+                <div className="branch-form-label mb-1">
+                  Branch Logo {optionalTag}
                 </div>
-              )}
-
-              {/* ── STEP 2: Address ── */}
-              {addStep === 2 && (
-                <div>
-                  <Row className="g-4 mb-4">
-                    <Col md={12}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">STREET ADDRESS / BUILDING / SUITE</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaHome size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            className="ps-2"
-                            placeholder="e.g. 100 Tech Park, Avinashi Road, Suite 402"
-                            value={formData.address}
-                            onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                          />
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">Premises street line, building suite or floor location.</Form.Text>
-                      </Form.Group>
-                    </Col>
-                  </Row>
-
-                  <Row className="g-4 mb-4">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark d-flex align-items-center justify-content-between mb-1">
-                          <span>CITY / METROPOLIS <span className="text-danger">*</span></span>
-                          {formErrors.city && (
-                            <span className="text-danger extra-small fw-semibold">Required</span>
-                          )}
-                        </Form.Label>
-                        <InputGroup hasValidation>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaCity size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            required
-                            className="ps-2"
-                            placeholder="e.g. Coimbatore"
-                            value={formData.city}
-                            isInvalid={!!formErrors.city}
-                            onChange={(e) => {
-                              setFormData({ ...formData, city: e.target.value });
-                              if (formErrors.city) setFormErrors((p) => ({ ...p, city: "" }));
-                            }}
-                          />
-                        </InputGroup>
-                        {formErrors.city ? (
-                          <div className="text-danger small mt-1.5 fw-semibold d-flex align-items-center gap-1">
-                            <FaExclamationTriangle size={11} /> {formErrors.city}
-                          </div>
-                        ) : (
-                          <Form.Text className="text-muted extra-small">City municipality where branch operates.</Form.Text>
-                        )}
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">STATE / PROVINCE</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaMapMarkerAlt size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            className="ps-2"
-                            placeholder="e.g. Tamil Nadu"
-                            value={formData.state}
-                            onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                          />
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">State jurisdiction for regional tax & compliance.</Form.Text>
-                      </Form.Group>
-                    </Col>
-                  </Row>
-
-                  <Row className="g-4 mb-2">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">COUNTRY</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaGlobe size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            className="ps-2"
-                            placeholder="e.g. India"
-                            value={formData.country}
-                            onChange={(e) => setFormData({ ...formData, country: e.target.value })}
-                          />
-                        </InputGroup>
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">PIN / POSTAL CODE</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaMailBulk size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            className="font-monospace ps-2"
-                            placeholder="e.g. 641014"
-                            value={formData.pincode}
-                            onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
-                          />
-                        </InputGroup>
-                      </Form.Group>
-                    </Col>
-                  </Row>
-                </div>
-              )}
-
-              {/* ── STEP 3: Location / Attendance Geofence ── */}
-              {addStep === 3 && (
-                <div>
-                  <div className="d-flex align-items-center justify-content-between mb-4 pb-3 border-bottom flex-wrap gap-2">
-                    <div>
-                      <h6 className="fw-bold text-dark mb-0">GPS Geofencing Perimeter</h6>
-                      <span className="extra-small text-muted">Configure office coordinates for mobile clock-in geofence boundaries.</span>
-                    </div>
-                    <Button
-                      variant="outline-primary"
-                      size="sm"
-                      className="d-flex align-items-center gap-2 shadow-sm rounded-pill fw-semibold px-3 py-1.5"
-                      onClick={handleCurrentGPS}
-                      disabled={locating}
-                    >
-                      <FaCrosshairs /> {locating ? "Acquiring GPS Signal..." : "Auto-Fetch Device GPS"}
-                    </Button>
-                  </div>
-
-                  <Row className="g-4 mb-4">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">OFFICE LATITUDE (DECIMAL)</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaCrosshairs size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            type="number"
-                            step="0.000001"
-                            className="ps-2"
-                            placeholder="e.g. 11.016844"
-                            value={formData.latitude}
-                            onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
-                          />
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">Example: 11.016844</Form.Text>
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">OFFICE LONGITUDE (DECIMAL)</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaCrosshairs size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            type="number"
-                            step="0.000001"
-                            className="ps-2"
-                            placeholder="e.g. 76.955832"
-                            value={formData.longitude}
-                            onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
-                          />
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">Example: 76.955832</Form.Text>
-                      </Form.Group>
-                    </Col>
-                  </Row>
-
-                  <div className="p-3.5 rounded-3 border bg-light mt-3">
-                    <Form.Group>
-                      <div className="d-flex justify-content-between align-items-center mb-2">
-                        <Form.Label className="small fw-bold text-dark mb-0">GEOFENCE RADIUS (METERS)</Form.Label>
-                        <span className="onboarding-enterprise-pill font-monospace" style={{ fontSize: "12px" }}>
-                          {formData.officeRadiusMeters || 200} Meters
-                        </span>
-                      </div>
-                      <Form.Range
-                        min={50}
-                        max={2000}
-                        step={10}
-                        value={formData.officeRadiusMeters || 200}
-                        onChange={(e) => setFormData({ ...formData, officeRadiusMeters: Number(e.target.value) })}
-                      />
-                      <div className="d-flex justify-content-between text-muted extra-small mt-1">
-                        <span>50m (Single Building)</span>
-                        <span>200m (Standard Campus)</span>
-                        <span>2000m (Industrial Zone)</span>
-                      </div>
-                      <Form.Text className="text-muted extra-small d-block mt-2">
-                        Employees within this perimeter radius will be permitted to clock in via mobile GPS.
-                      </Form.Text>
-                    </Form.Group>
-                  </div>
-                </div>
-              )}
-
-              {/* ── STEP 4: Branch Configuration ── */}
-              {addStep === 4 && (
-                <div>
-                  <Row className="g-4 mb-4">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">DEFAULT WORK SHIFT</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaClock size={14} />
-                          </InputGroup.Text>
-                          <Form.Select
-                            value={formData.defaultShiftId}
-                            onChange={(e) => setFormData({ ...formData, defaultShiftId: e.target.value })}
-                            className="onboarding-dash-select ps-2"
-                          >
-                            <option value="">-- Select Default Shift --</option>
-                            {shifts.map((s) => (
-                              <option key={s._id} value={s._id}>{s.shiftName} ({s.startTime} - {s.endTime})</option>
-                            ))}
-                          </Form.Select>
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">Standard working hours for branch personnel.</Form.Text>
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">WORK CALENDAR</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaCalendarWeek size={14} />
-                          </InputGroup.Text>
-                          <Form.Select
-                            value={formData.defaultWorkCalendarId}
-                            onChange={(e) => setFormData({ ...formData, defaultWorkCalendarId: e.target.value })}
-                            className="onboarding-dash-select ps-2"
-                          >
-                            <option value="">-- Select Work Calendar --</option>
-                            {workCalendars.map((c) => (
-                              <option key={c._id} value={c._id}>{c.calendarName}</option>
-                            ))}
-                          </Form.Select>
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">Weekly work cycle & designated off days.</Form.Text>
-                      </Form.Group>
-                    </Col>
-                  </Row>
-
-                  <Row className="g-4 mb-4">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">HOLIDAY CALENDAR CATALOG</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaUmbrellaBeach size={14} />
-                          </InputGroup.Text>
-                          <Form.Select
-                            value={formData.defaultHolidayCalendarId}
-                            onChange={(e) => setFormData({ ...formData, defaultHolidayCalendarId: e.target.value })}
-                            className="onboarding-dash-select ps-2"
-                          >
-                            <option value="">-- Select Holiday Catalog --</option>
-                            {holidayCalendars.map((h) => (
-                              <option key={h._id} value={h._id}>{h.calendarName} ({h.year})</option>
-                            ))}
-                          </Form.Select>
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">State or region-specific public holiday catalog.</Form.Text>
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">BRANCH FINANCIAL YEAR</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaCalendarAlt size={14} />
-                          </InputGroup.Text>
-                          <Form.Select
-                            value={formData.financialYearId}
-                            onChange={(e) => setFormData({ ...formData, financialYearId: e.target.value })}
-                            className="onboarding-dash-select ps-2"
-                          >
-                            <option value="">-- Select Financial Year --</option>
-                            {financialYears.map((fy) => (
-                              <option key={fy._id} value={fy._id}>{fy.financialYearName || fy.name} ({fy.status})</option>
-                            ))}
-                          </Form.Select>
-                        </InputGroup>
-                        <Form.Text className="text-muted extra-small">Statutory fiscal payroll & accounting cycle.</Form.Text>
-                      </Form.Group>
-                    </Col>
-                  </Row>
-
-                  <Row className="g-4 mb-2">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">TIME ZONE</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaGlobe size={14} />
-                          </InputGroup.Text>
-                          <Form.Control
-                            className="ps-2"
-                            value={formData.timeZone}
-                            onChange={(e) => setFormData({ ...formData, timeZone: e.target.value })}
-                          />
-                        </InputGroup>
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-bold text-dark mb-1">INITIAL STATUS</Form.Label>
-                        <InputGroup>
-                          <InputGroup.Text className="bg-light text-muted px-3 border-end-0">
-                            <FaCheckCircle size={14} />
-                          </InputGroup.Text>
-                          <Form.Select
-                            value={formData.status}
-                            onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                            className="onboarding-dash-select ps-2"
-                          >
-                            <option value="ACTIVE">ACTIVE</option>
-                            <option value="INACTIVE">INACTIVE</option>
-                          </Form.Select>
-                        </InputGroup>
-                      </Form.Group>
-                    </Col>
-                  </Row>
-                </div>
-              )}
-
-              {/* ── STEP 5: Review & Confirm ── */}
-              {addStep === 5 && (
-                <div>
-                  <div className="p-4 rounded-3 border bg-light mb-3">
-                    <Row className="g-4">
-                      <Col md={6}>
-                        <span className="text-muted extra-small d-block text-uppercase fw-semibold mb-1">Organization</span>
-                        <div className="fw-bold text-dark">{organization?.organizationName || "Current Organization"}</div>
-                      </Col>
-                      <Col md={6}>
-                        <span className="text-muted extra-small d-block text-uppercase fw-semibold mb-1">Branch Name & Code</span>
-                        <div className="fw-bold text-dark d-flex align-items-center gap-2">
-                          {formData.branchName || "—"}
-                          <span className="onboarding-enterprise-pill font-monospace">{formData.branchCode || "—"}</span>
-                        </div>
-                      </Col>
-                      <Col md={6}>
-                        <span className="text-muted extra-small d-block text-uppercase fw-semibold mb-1">Branch Type</span>
-                        <div className="text-dark fw-semibold">{formData.branchType?.replace("_", " ")}</div>
-                      </Col>
-                      <Col md={6}>
-                        <span className="text-muted extra-small d-block text-uppercase fw-semibold mb-1">Designated Manager</span>
-                        <div className="text-dark">
-                          {(() => {
-                            const emp = employees.find((e) => String(e._id || e.id) === String(formData.branchHeadId));
-                            return emp ? (emp.fullName || `${emp.firstName} ${emp.lastName || ""}`.trim()) : "Not Assigned";
-                          })()}
-                        </div>
-                      </Col>
-                      <Col md={6}>
-                        <span className="text-muted extra-small d-block text-uppercase fw-semibold mb-1">Physical Address</span>
-                        <div className="text-dark">{formData.address || "—"}, {formData.city}, {formData.state} {formData.pincode}, {formData.country}</div>
-                      </Col>
-                      <Col md={6}>
-                        <span className="text-muted extra-small d-block text-uppercase fw-semibold mb-1">Geofence Coordinates & Radius</span>
-                        <div className="text-dark">
-                          {formData.latitude && formData.longitude ? `${formData.latitude}, ${formData.longitude}` : "No GPS Specified"}
-                          <span className="badge bg-primary-subtle text-primary ms-2">{formData.officeRadiusMeters}m radius</span>
-                        </div>
-                      </Col>
-                      <Col md={6}>
-                        <span className="text-muted extra-small d-block text-uppercase fw-semibold mb-1">Contact Channels</span>
-                        <div className="text-dark">{formData.email || "—"} &bull; {formData.phone || "—"}</div>
-                      </Col>
-                      <Col md={6}>
-                        <span className="text-muted extra-small d-block text-uppercase fw-semibold mb-1">Policy Defaults</span>
-                        <div className="text-dark">
-                          Shift: {shifts.find((s) => s._id === formData.defaultShiftId)?.shiftName || "Default"} |
-                          Calendar: {workCalendars.find((c) => c._id === formData.defaultWorkCalendarId)?.calendarName || "Default"}
-                        </div>
-                      </Col>
-                    </Row>
-
-                    <div className="mt-3.5 p-3 rounded-3 border bg-success-subtle border-success-subtle d-flex align-items-center gap-3">
-                      <FaSitemap className="text-success fs-4 flex-shrink-0" />
-                      <div>
-                        <div className="fw-bold text-success-emphasis small">
-                          Next Step in Flow: Configure Branch Departments & Staff
-                        </div>
-                        <div className="text-muted extra-small">
-                          Once created, you will be prompted to set up departments (e.g. IT, Sales, HR) and assign personnel specifically to this regional facility.
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* ── Bottom Navigation Action Toolbar ── */}
-              <div className="d-flex align-items-center justify-content-between pt-4 mt-4 border-top flex-wrap gap-3">
-                <div className="d-flex align-items-center gap-3">
-                  <Button
-                    type="button"
-                    className="onboarding-nav-btn onboarding-prev-btn"
-                    onClick={handlePrevStep}
-                    disabled={addStep === 1 || modalLoading}
-                  >
-                    <FaChevronLeft size={10} className="me-1" /> Previous Step
-                  </Button>
-
+                <div className="branch-form-logo-actions">
+                  <input
+                    ref={branchLogoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleBranchLogoUpload}
+                    style={{ display: "none" }}
+                  />
                   <button
                     type="button"
-                    className="btn btn-link text-muted text-decoration-none small px-2"
-                    onClick={handleCloseWizard}
-                    disabled={modalLoading}
+                    className="branch-form-gps-btn"
+                    onClick={() => branchLogoInputRef.current?.click()}
                   >
-                    Cancel Setup
+                    Upload Logo
                   </button>
-                </div>
-
-                <div>
-                  {addStep < 5 ? (
-                    <Button
+                  {formData.logo && (
+                    <button
                       type="button"
-                      className="onboarding-nav-btn onboarding-next-btn"
-                      onClick={handleNextStep}
+                      className="branch-form-gps-clear-btn"
+                      onClick={handleRemoveBranchLogo}
                     >
-                      Next Step <FaChevronRight size={10} className="ms-1" />
-                    </Button>
-                  ) : (
-                    <Button
-                      type="submit"
-                      className="onboarding-nav-btn onboarding-submit-btn"
-                      disabled={modalLoading}
-                      onClick={handleSubmitBranch}
-                    >
-                      {modalLoading ? <LoadingSpinner variant="button" size="sm" className="me-2" /> : <FaCheckCircle className="me-2" />}
-                      {editingBranchId ? "Save Branch Changes" : "Initialize & Create Branch"}
-                    </Button>
+                      Remove
+                    </button>
                   )}
+                  <span className="branch-form-logo-hint">PNG, JPG, WEBP · Max 2MB</span>
                 </div>
               </div>
-            </Card>
-          </div>
-
-          {/* ── RIGHT COLUMN: STICKY PROGRESS & CHECKLIST SIDEBAR ── */}
-          <div className="onboarding-sidebar">
-            <div className="completion-card">
-              <Card className="onboarding-dash-card onboarding-sticky-progress-card p-4 bg-white">
-                <div className="d-flex align-items-center justify-content-between mb-2">
-                  <h6 className="fw-bold text-dark mb-0">Setup Progress</h6>
-                  <span className="onboarding-enterprise-pill">{stepCompletionPct}%</span>
-                </div>
-                <span className="extra-small text-muted mb-3 d-block">
-                  Step {addStep} of 5 Completed
-                </span>
-
-                {/* Progress Counter & Bar */}
-                <div className="d-flex align-items-baseline gap-2 mb-2">
-                  <span className="onboarding-progress-percent">
-                    {stepCompletionPct}%
-                  </span>
-                  <span className="small text-muted font-monospace">COMPLETED</span>
-                </div>
-
-                <div className="progress onboarding-progress-bar-6 mb-4">
-                  <div
-                    className="progress-bar"
-                    style={{ width: `${stepCompletionPct}%` }}
-                  />
-                </div>
-
-                {/* 5-Step Interactive Checklist */}
-                <div className="d-flex flex-column gap-2 mb-4">
-                  {[
-                    { num: 1, label: "Basic Identity", icon: FaBuilding, desc: "Code, Name & Head" },
-                    { num: 2, label: "Physical Address", icon: FaMapMarkerAlt, desc: "City, State & Postal" },
-                    { num: 3, label: "Location & Geofence", icon: FaCrosshairs, desc: "GPS Coordinates & Radius" },
-                    { num: 4, label: "Operational Defaults", icon: FaCog, desc: "Shifts & Calendars" },
-                    { num: 5, label: "Review & Confirmation", icon: FaCheckCircle, desc: "Parameters Overview" },
-                  ].map((s) => {
-                    const isActive = addStep === s.num;
-                    const isCompleted = addStep > s.num;
-                    const IconComp = s.icon;
-                    return (
-                      <div
-                        key={s.num}
-                        className={`p-2.5 rounded-3 d-flex align-items-center justify-content-between onboarding-checklist-row ${
-                          isActive ? "onboarding-checklist-active" : ""
-                        }`}
-                        style={{ cursor: isCompleted || isActive ? "pointer" : "default" }}
-                        onClick={() => (isCompleted || isActive) && setAddStep(s.num)}
-                      >
-                        <div className="d-flex align-items-center gap-3">
-                          <div
-                            style={{
-                              width: 32,
-                              height: 32,
-                              borderRadius: "8px",
-                              background: isActive ? "var(--theme-nav-bg, #1E293B)" : isCompleted ? "rgba(16, 185, 129, 0.12)" : "var(--ink-surface-subtle, #F1F5F9)",
-                              color: isActive ? "var(--color-primary-light, #E2C278)" : isCompleted ? "#059669" : "#8E8A82",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              fontSize: "13px",
-                              fontWeight: "bold",
-                            }}
-                          >
-                            {isCompleted ? "✓" : <IconComp size={13} />}
-                          </div>
-                          <div>
-                            <div className="extra-small fw-bold text-dark">{s.label}</div>
-                            <div className="text-muted" style={{ fontSize: "10px" }}>{s.desc}</div>
-                          </div>
-                        </div>
-
-                        <span
-                          className={`onboarding-checklist-badge ${
-                            isCompleted ? "filled" : isActive ? "filled" : "pending"
-                          }`}
-                        >
-                          {isCompleted ? "Filled" : isActive ? "Active" : "Pending"}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Live Branch Snapshot preview card */}
-                <div className="p-3 rounded-3 border bg-light">
-                  <div className="d-flex align-items-center justify-content-between mb-2">
-                    <span className="extra-small fw-bold text-uppercase text-secondary">Branch Snapshot</span>
-                    <Badge bg={formData.status === "ACTIVE" ? "success" : "secondary"}>
-                      {formData.status || "ACTIVE"}
-                    </Badge>
-                  </div>
-                  <div className="fw-bold text-dark fs-6 text-truncate">
-                    {formData.branchName || "Unnamed Branch"}
-                  </div>
-                  <div className="small text-muted font-monospace mt-0.5">
-                    Code: {formData.branchCode || "—"}
-                  </div>
-                  <div className="extra-small text-muted mt-2 pt-2 border-top d-flex align-items-center gap-1">
-                    <FaMapMarkerAlt className="text-danger flex-shrink-0" />
-                    <span className="branch-address text-truncate" title={[formData.address, formData.city, formData.state].filter(Boolean).join(", ") || "Location pending"}>{[formData.city, formData.state].filter(Boolean).join(", ") || "Location pending"}</span>
-                  </div>
-                </div>
-              </Card>
             </div>
+
+            <div className="branch-form-grid-2">
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-name-input">
+                  Branch Name <span className="branch-form-req">*</span>
+                </label>
+                <input
+                  id="branch-name-input"
+                  type="text"
+                  required
+                  className={`branch-form-control ${formErrors.branchName ? "is-invalid" : ""}`}
+                  placeholder="e.g. Coimbatore Branch"
+                  value={formData.branchName}
+                  onChange={(e) => {
+                    setFormData({ ...formData, branchName: e.target.value });
+                    if (formErrors.branchName) setFormErrors((p) => ({ ...p, branchName: "" }));
+                  }}
+                />
+                {formErrors.branchName && (
+                  <div className="branch-form-error">{formErrors.branchName}</div>
+                )}
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-code-input">
+                  Branch Code <span className="branch-form-req">*</span>
+                </label>
+                <input
+                  id="branch-code-input"
+                  type="text"
+                  required
+                  className={`branch-form-control branch-form-mono text-uppercase ${
+                    formErrors.branchCode ? "is-invalid" : ""
+                  }`}
+                  placeholder="e.g. CBE001"
+                  value={formData.branchCode}
+                  onChange={(e) => {
+                    setFormData({
+                      ...formData,
+                      branchCode: e.target.value.toUpperCase().replace(/\s+/g, ""),
+                    });
+                    if (formErrors.branchCode) setFormErrors((p) => ({ ...p, branchCode: "" }));
+                  }}
+                />
+                {formErrors.branchCode && (
+                  <div className="branch-form-error">{formErrors.branchCode}</div>
+                )}
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-type-select">
+                  Branch Type {optionalTag}
+                </label>
+                <select
+                  id="branch-type-select"
+                  className="branch-form-control"
+                  value={formData.branchType}
+                  onChange={(e) => setFormData({ ...formData, branchType: e.target.value })}
+                >
+                  {BRANCH_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-head-select">
+                  Branch Manager / Head <span className="branch-form-req">*</span>
+                </label>
+                <select
+                  id="branch-head-select"
+                  required
+                  className={`branch-form-control ${formErrors.branchHeadId ? "is-invalid" : ""}`}
+                  value={formData.branchHeadId}
+                  onChange={(e) => {
+                    setFormData({ ...formData, branchHeadId: e.target.value });
+                    if (formErrors.branchHeadId) setFormErrors((p) => ({ ...p, branchHeadId: "" }));
+                  }}
+                >
+                  <option value="">Select Branch Manager / Head</option>
+                  {employees.map((e) => (
+                    <option key={String(e._id || e.id)} value={String(e._id || e.id)}>
+                      {e.fullName || `${e.firstName} ${e.lastName || ""}`.trim()}
+                    </option>
+                  ))}
+                </select>
+                {formErrors.branchHeadId && (
+                  <div className="branch-form-error">{formErrors.branchHeadId}</div>
+                )}
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-email-input">
+                  Branch Email {optionalTag}
+                </label>
+                <input
+                  id="branch-email-input"
+                  type="email"
+                  className={`branch-form-control ${formErrors.email ? "is-invalid" : ""}`}
+                  placeholder="e.g. chennai@company.com"
+                  value={formData.email}
+                  onChange={(e) => {
+                    setFormData({ ...formData, email: e.target.value });
+                    if (formErrors.email) setFormErrors((p) => ({ ...p, email: "" }));
+                  }}
+                />
+                {formErrors.email && (
+                  <div className="branch-form-error">{formErrors.email}</div>
+                )}
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-phone-input">
+                  Branch Phone {optionalTag}
+                </label>
+                <input
+                  id="branch-phone-input"
+                  type="text"
+                  className="branch-form-control"
+                  placeholder="e.g. +91 44 23456789"
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* ── Section 2: Physical Address ── */}
+          <section className="branch-form-section">
+            <h3 className="branch-form-section-title">Physical Address</h3>
+            <div className="branch-form-field branch-form-field-full">
+              <label className="branch-form-label" htmlFor="branch-address-input">
+                Street Address {optionalTag}
+              </label>
+              <input
+                id="branch-address-input"
+                type="text"
+                className="branch-form-control"
+                placeholder="e.g. 100 Tech Park, Suite 402"
+                value={formData.address}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+              />
+            </div>
+
+            <div className="branch-form-grid-2">
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-city-input">
+                  City / Metropolis <span className="branch-form-req">*</span>
+                </label>
+                <input
+                  id="branch-city-input"
+                  type="text"
+                  required
+                  className={`branch-form-control ${formErrors.city ? "is-invalid" : ""}`}
+                  placeholder="e.g. Chennai"
+                  value={formData.city}
+                  onChange={(e) => {
+                    setFormData({ ...formData, city: e.target.value });
+                    if (formErrors.city) setFormErrors((p) => ({ ...p, city: "" }));
+                  }}
+                />
+                {formErrors.city && (
+                  <div className="branch-form-error">{formErrors.city}</div>
+                )}
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-state-input">
+                  State / Province {optionalTag}
+                </label>
+                <input
+                  id="branch-state-input"
+                  type="text"
+                  className="branch-form-control"
+                  placeholder="e.g. Tamil Nadu"
+                  value={formData.state}
+                  onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                />
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-country-input">
+                  Country {optionalTag}
+                </label>
+                <input
+                  id="branch-country-input"
+                  type="text"
+                  className="branch-form-control"
+                  placeholder="e.g. India"
+                  value={formData.country}
+                  onChange={(e) => setFormData({ ...formData, country: e.target.value })}
+                />
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-pincode-input">
+                  PIN / Postal Code {optionalTag}
+                </label>
+                <input
+                  id="branch-pincode-input"
+                  type="text"
+                  className="branch-form-control branch-form-mono"
+                  placeholder="e.g. 600009"
+                  value={formData.pincode}
+                  onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* ── Section 3: GPS Attendance Geofence ── */}
+          <section className="branch-form-section">
+            <div className="branch-form-section-header">
+              <h3 className="branch-form-section-title mb-0">GPS Attendance Geofence</h3>
+              <div className="branch-form-gps-actions">
+                <button
+                  type="button"
+                  className="branch-form-gps-btn"
+                  onClick={handleCurrentGPS}
+                  disabled={locating}
+                >
+                  <FaCrosshairs size={12} />
+                  <span>{locating ? "Locating..." : "Auto-Fetch GPS"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="branch-form-gps-clear-btn"
+                  onClick={handleClearGPS}
+                  disabled={
+                    !String(formData.latitude ?? "").trim() &&
+                    !String(formData.longitude ?? "").trim()
+                  }
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <div className="branch-form-grid-gps">
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-lat-input">
+                  Latitude {optionalTag}
+                </label>
+                <input
+                  id="branch-lat-input"
+                  type="number"
+                  step="0.000001"
+                  className={`branch-form-control branch-form-mono ${
+                    formErrors.latitude ? "is-invalid" : ""
+                  }`}
+                  placeholder="e.g. 12.857352"
+                  value={formData.latitude}
+                  onChange={(e) => {
+                    setFormData({ ...formData, latitude: e.target.value });
+                    if (formErrors.latitude) setFormErrors((p) => ({ ...p, latitude: "" }));
+                  }}
+                />
+                {formErrors.latitude && (
+                  <div className="branch-form-error">{formErrors.latitude}</div>
+                )}
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-lng-input">
+                  Longitude {optionalTag}
+                </label>
+                <input
+                  id="branch-lng-input"
+                  type="number"
+                  step="0.000001"
+                  className={`branch-form-control branch-form-mono ${
+                    formErrors.longitude ? "is-invalid" : ""
+                  }`}
+                  placeholder="e.g. 80.13125"
+                  value={formData.longitude}
+                  onChange={(e) => {
+                    setFormData({ ...formData, longitude: e.target.value });
+                    if (formErrors.longitude) setFormErrors((p) => ({ ...p, longitude: "" }));
+                  }}
+                />
+                {formErrors.longitude && (
+                  <div className="branch-form-error">{formErrors.longitude}</div>
+                )}
+              </div>
+
+              <div className="branch-form-field">
+                <div className="branch-form-radius-head">
+                  <label className="branch-form-label mb-0" htmlFor="branch-radius-range">
+                    Geofence Radius
+                  </label>
+                  <span className="branch-form-radius-pill">{geofenceRadius}m</span>
+                </div>
+                <div className="branch-form-range-wrap">
+                  <Form.Range
+                    id="branch-radius-range"
+                    min={50}
+                    max={2000}
+                    step={10}
+                    value={geofenceRadius}
+                    onChange={(e) =>
+                      setFormData({ ...formData, officeRadiusMeters: Number(e.target.value) })
+                    }
+                  />
+                  <div className="branch-form-range-scale">
+                    <span>50m</span>
+                    <span>2000m</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <p className="branch-form-gps-caption">
+              {hasGpsCoords
+                ? `Employees within ${geofenceRadius}m of these coordinates can clock in via mobile GPS`
+                : "No GPS coordinates set — employees can clock in without geofence restriction"}
+            </p>
+          </section>
+
+          {/* ── Section 4: Operational Defaults ── */}
+          <section className="branch-form-section branch-form-section-last">
+            <h3 className="branch-form-section-title">Operational Defaults</h3>
+            <div className="branch-form-grid-2">
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-shift-select">
+                  Default Work Shift {optionalTag}
+                </label>
+                <select
+                  id="branch-shift-select"
+                  className="branch-form-control"
+                  value={formData.defaultShiftId}
+                  onChange={(e) => setFormData({ ...formData, defaultShiftId: e.target.value })}
+                >
+                  <option value="">Select Default Shift</option>
+                  {shifts.map((s) => (
+                    <option key={String(s._id || s.id)} value={String(s._id || s.id)}>
+                      {s.shiftName} ({s.startTime} - {s.endTime})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-workcal-select">
+                  Work Calendar {optionalTag}
+                </label>
+                <select
+                  id="branch-workcal-select"
+                  className="branch-form-control"
+                  value={formData.defaultWorkCalendarId}
+                  onChange={(e) =>
+                    setFormData({ ...formData, defaultWorkCalendarId: e.target.value })
+                  }
+                >
+                  <option value="">Select Work Calendar</option>
+                  {workCalendars.map((c) => (
+                    <option key={String(c._id || c.id)} value={String(c._id || c.id)}>
+                      {c.calendarName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-holidaycal-select">
+                  Holiday Calendar {optionalTag}
+                </label>
+                <select
+                  id="branch-holidaycal-select"
+                  className="branch-form-control"
+                  value={formData.defaultHolidayCalendarId}
+                  onChange={(e) =>
+                    setFormData({ ...formData, defaultHolidayCalendarId: e.target.value })
+                  }
+                >
+                  <option value="">Select Holiday Calendar</option>
+                  {holidayCalendars.map((h) => (
+                    <option key={String(h._id || h.id)} value={String(h._id || h.id)}>
+                      {h.calendarName} ({h.year})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-fy-select">
+                  Financial Year {optionalTag}
+                </label>
+                <select
+                  id="branch-fy-select"
+                  className="branch-form-control"
+                  value={formData.financialYearId}
+                  onChange={(e) => setFormData({ ...formData, financialYearId: e.target.value })}
+                >
+                  <option value="">Select Financial Year</option>
+                  {financialYears.map((fy) => (
+                    <option key={String(fy._id || fy.id)} value={String(fy._id || fy.id)}>
+                      {fy.financialYearName || fy.name} ({fy.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-tz-input">
+                  Time Zone {optionalTag}
+                </label>
+                <input
+                  id="branch-tz-input"
+                  type="text"
+                  className="branch-form-control"
+                  value={formData.timeZone}
+                  onChange={(e) => setFormData({ ...formData, timeZone: e.target.value })}
+                />
+              </div>
+
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-status-select">
+                  Branch Status
+                </label>
+                <select
+                  id="branch-status-select"
+                  className="branch-form-control"
+                  value={formData.status}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                >
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="INACTIVE">INACTIVE</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          {/* ── Clean Bottom Footer Bar ── */}
+          <div className="branch-form-footer">
+            <button
+              type="button"
+              className="branch-form-btn-ghost"
+              onClick={handleCloseWizard}
+              disabled={modalLoading}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="branch-form-btn-primary"
+              disabled={modalLoading}
+            >
+              {modalLoading ? (
+                <>
+                  <LoadingSpinner variant="button" size="sm" className="me-2" />
+                  Saving...
+                </>
+              ) : (
+                "Save Changes"
+              )}
+            </button>
           </div>
-        </div>
+        </form>
       </div>
     );
   }
@@ -1749,7 +1641,7 @@ export default function BranchesSection({
                 className="branches-btn-add"
                 onClick={() => handleOpenAssignModal(b)}
               >
-                <FaUserPlus /> Manage Staff ({branchMembers.length})
+                <MdGroupAdd size={16} /> Manage Staff ({branchMembers.length})
               </Button>
             )}
             {canUpdate && (
@@ -2763,7 +2655,7 @@ export default function BranchesSection({
                 className="branch-card-icon-badge branch-card-icon-gold"
                 style={{ width: 40, height: 40, fontSize: 16 }}
               >
-                <FaUserPlus />
+                <MdGroupAdd size={20} />
               </div>
               <div>
                 <div className="d-flex align-items-center gap-2">
@@ -2787,22 +2679,40 @@ export default function BranchesSection({
             {assignModalSuccess && <FeedbackAlert variant="success" message={assignModalSuccess} />}
 
             <div className="staff-modal-notice mb-3">
-              <div className="d-flex align-items-start gap-2.5">
-                <div style={{ color: "var(--color-brand)", fontSize: 16, marginTop: 1 }}>
-                  <FaBuilding />
-                </div>
-                <div>
-                  <div className="fw-bold text-dark small">Branch Staff Allocation &amp; Workforce Mapping</div>
-                  <div className="extra-small text-muted mt-0.5" style={{ lineHeight: 1.45 }}>
-                    Select personnel to assign as active primary members of <strong>{selectedBranchForMembers?.branchName}</strong>. Checked employees will populate this branch&apos;s directory, shifts, and attendance workspaces.
+              <div className="d-flex align-items-start justify-content-between gap-2.5 flex-wrap">
+                <div className="d-flex align-items-start gap-2.5" style={{ flex: "1 1 320px" }}>
+                  <div style={{ color: "var(--color-brand)", fontSize: 16, marginTop: 1 }}>
+                    <FaBuilding />
+                  </div>
+                  <div>
+                    <div className="fw-bold text-dark small">Branch Staff Allocation &amp; Workforce Mapping</div>
+                    <div className="extra-small text-muted mt-0.5" style={{ lineHeight: 1.45 }}>
+                      Select personnel to assign as active primary members of <strong>{selectedBranchForMembers?.branchName}</strong>. Checked employees will populate this branch&apos;s directory, shifts, and attendance workspaces.
+                    </div>
                   </div>
                 </div>
+                {canOnboardMember && (selectedBranchForMembers?._id || selectedBranchForMembers?.id) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="branches-btn-view text-nowrap"
+                    style={{ fontSize: "12px", padding: "6px 12px" }}
+                    onClick={() => {
+                      const targetId = selectedBranchForMembers._id || selectedBranchForMembers.id;
+                      setShowAssignModal(false);
+                      navigate(`/hr-onboarding?branchId=${targetId}`);
+                    }}
+                  >
+                    + Onboard New Member
+                  </Button>
+                )}
               </div>
             </div>
 
             {(() => {
               const targetBId = String(selectedBranchForMembers?._id || selectedBranchForMembers?.id || "");
               const filteredStaffList = onboardedStaff.filter((emp) => {
+                if (isExcludedOwnerAccount(emp)) return false;
                 const empBId = String(emp.primaryBranchId || "");
                 const isCurrent = empBId && empBId === targetBId;
                 const isUnassigned = !empBId;
@@ -2976,7 +2886,7 @@ export default function BranchesSection({
                                       {initials}
                                     </div>
                                     <div className="min-w-0" style={{ lineHeight: 1.3 }}>
-                                      <div className="d-flex align-items-center gap-1.5">
+                                      <div className="d-flex align-items-center gap-1.5 flex-wrap">
                                         <span className="fw-bold text-dark text-truncate" style={{ fontSize: "13px" }}>
                                           {emp.fullName}
                                         </span>
@@ -2985,6 +2895,18 @@ export default function BranchesSection({
                                             {emp.employeeCode}
                                           </span>
                                         )}
+                                        <span
+                                          className="badge rounded-pill"
+                                          style={{
+                                            fontSize: "10px",
+                                            padding: "2px 7px",
+                                            backgroundColor: "rgba(99, 102, 241, 0.1)",
+                                            color: "#4338ca",
+                                            border: "1px solid rgba(99, 102, 241, 0.25)",
+                                          }}
+                                        >
+                                          {emp.roleName || emp.roleCode || "Employee"}
+                                        </span>
                                       </div>
                                       <div className="extra-small text-muted text-truncate" style={{ marginTop: "1px" }}>
                                         {emp.email}
@@ -3497,7 +3419,15 @@ export default function BranchesSection({
                 <div className="branch-card-header">
                   <div className="branch-card-header-left d-flex align-items-center gap-3">
                     <div className="branch-card-avatar">
-                      <FaBuilding />
+                      {resolveMediaUrl(b.logo) ? (
+                        <img
+                          src={resolveMediaUrl(b.logo)}
+                          alt={`${b.branchName} logo`}
+                          className="branch-card-avatar-img"
+                        />
+                      ) : (
+                        <FaBuilding />
+                      )}
                     </div>
                     <div className="branch-card-title-box">
                       <h4
@@ -3618,10 +3548,10 @@ export default function BranchesSection({
                         type="button"
                         className="branch-card-action-btn"
                         onClick={() => handleOpenAssignModal(b)}
-                        title={`Manage Staff Assignments for ${b.branchName}`}
-                        aria-label={`Manage Staff Assignments for ${b.branchName}`}
+                        title={`Assign Staff to ${b.branchName}`}
+                        aria-label={`Assign Staff to ${b.branchName}`}
                       >
-                        <FaUserPlus />
+                        <MdGroupAdd size={17} />
                       </Button>
                     )}
 
@@ -3708,9 +3638,18 @@ export default function BranchesSection({
                             justifyContent: "center",
                             fontSize: 14,
                             flexShrink: 0,
+                            overflow: "hidden",
                           }}
                         >
-                          <FaBuilding />
+                          {resolveMediaUrl(b.logo) ? (
+                            <img
+                              src={resolveMediaUrl(b.logo)}
+                              alt={`${b.branchName} logo`}
+                              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                            />
+                          ) : (
+                            <FaBuilding />
+                          )}
                         </div>
                         <span className="text-dark hover-primary">{b.branchName}</span>
                       </div>
@@ -3797,9 +3736,10 @@ export default function BranchesSection({
                             type="button"
                             className="branch-card-action-btn"
                             onClick={() => handleOpenAssignModal(b)}
-                            title="Manage Staff"
+                            title="Assign Staff"
+                            aria-label={`Assign Staff to ${b.branchName}`}
                           >
-                            <FaUserPlus />
+                            <MdGroupAdd size={17} />
                           </Button>
                         )}
                         {canUpdate && (
@@ -3870,7 +3810,7 @@ export default function BranchesSection({
               className="branch-card-icon-badge branch-card-icon-gold"
               style={{ width: 40, height: 40, fontSize: 16 }}
             >
-              <FaUserPlus />
+              <MdGroupAdd size={20} />
             </div>
             <div>
               <div className="d-flex align-items-center gap-2">
@@ -3894,22 +3834,40 @@ export default function BranchesSection({
           {assignModalSuccess && <FeedbackAlert variant="success" message={assignModalSuccess} />}
 
           <div className="staff-modal-notice mb-3">
-            <div className="d-flex align-items-start gap-2.5">
-              <div style={{ color: "var(--color-brand)", fontSize: 16, marginTop: 1 }}>
-                <FaBuilding />
-              </div>
-              <div>
-                <div className="fw-bold text-dark small">Branch Staff Allocation &amp; Workforce Mapping</div>
-                <div className="extra-small text-muted mt-0.5" style={{ lineHeight: 1.45 }}>
-                  Select personnel to assign as active primary members of <strong>{selectedBranchForMembers?.branchName}</strong>. Checked employees will populate this branch&apos;s directory, shifts, and attendance workspaces.
+            <div className="d-flex align-items-start justify-content-between gap-2.5 flex-wrap">
+              <div className="d-flex align-items-start gap-2.5" style={{ flex: "1 1 320px" }}>
+                <div style={{ color: "var(--color-brand)", fontSize: 16, marginTop: 1 }}>
+                  <FaBuilding />
+                </div>
+                <div>
+                  <div className="fw-bold text-dark small">Branch Staff Allocation &amp; Workforce Mapping</div>
+                  <div className="extra-small text-muted mt-0.5" style={{ lineHeight: 1.45 }}>
+                    Select personnel to assign as active primary members of <strong>{selectedBranchForMembers?.branchName}</strong>. Checked employees will populate this branch&apos;s directory, shifts, and attendance workspaces.
+                  </div>
                 </div>
               </div>
+              {canOnboardMember && (selectedBranchForMembers?._id || selectedBranchForMembers?.id) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="branches-btn-view text-nowrap"
+                  style={{ fontSize: "12px", padding: "6px 12px" }}
+                  onClick={() => {
+                    const targetId = selectedBranchForMembers._id || selectedBranchForMembers.id;
+                    setShowAssignModal(false);
+                    navigate(`/hr-onboarding?branchId=${targetId}`);
+                  }}
+                >
+                  + Onboard New Member
+                </Button>
+              )}
             </div>
           </div>
 
           {(() => {
             const targetBId = String(selectedBranchForMembers?._id || selectedBranchForMembers?.id || "");
             const filteredStaffList = onboardedStaff.filter((emp) => {
+              if (isExcludedOwnerAccount(emp)) return false;
               const empBId = String(emp.primaryBranchId || "");
               const isCurrent = empBId && empBId === targetBId;
               const isUnassigned = !empBId;
@@ -4083,7 +4041,7 @@ export default function BranchesSection({
                                     {initials}
                                   </div>
                                   <div className="min-w-0" style={{ lineHeight: 1.3 }}>
-                                    <div className="d-flex align-items-center gap-1.5">
+                                    <div className="d-flex align-items-center gap-1.5 flex-wrap">
                                       <span className="fw-bold text-dark text-truncate" style={{ fontSize: "13px" }}>
                                         {emp.fullName}
                                       </span>
@@ -4092,6 +4050,18 @@ export default function BranchesSection({
                                           {emp.employeeCode}
                                         </span>
                                       )}
+                                      <span
+                                        className="badge rounded-pill"
+                                        style={{
+                                          fontSize: "10px",
+                                          padding: "2px 7px",
+                                          backgroundColor: "rgba(99, 102, 241, 0.1)",
+                                          color: "#4338ca",
+                                          border: "1px solid rgba(99, 102, 241, 0.25)",
+                                        }}
+                                      >
+                                        {emp.roleName || emp.roleCode || "Employee"}
+                                      </span>
                                     </div>
                                     <div className="extra-small text-muted text-truncate" style={{ marginTop: "1px" }}>
                                       {emp.email}

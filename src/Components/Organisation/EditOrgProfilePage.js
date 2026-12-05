@@ -33,9 +33,10 @@ import {
   normalizeOrganization,
   resolveMediaUrl,
   compressImageFile,
+  uploadOrganizationLogo,
 } from "../../services/organizationService";
 import { useSelector, useDispatch } from 'react-redux';
-import { useHasPermission, selectAuthUser } from '../../redux/slices/authSlice';
+import { useHasPermission, selectAuthUser, updateAuthUser } from '../../redux/slices/authSlice';
 import {
   fetchOrgResource,
   invalidateOrgResource,
@@ -213,7 +214,11 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
       email: getStr(norm.email),
       phone: getStr(norm.phone),
       altPhone: getStr(norm.altPhone),
-      logo: resolveMediaUrl(typeof norm.logo === "object" && norm.logo !== null ? norm.logo.url || norm.logo.path || norm.logo.secure_url : norm.logo),
+      logo: resolveMediaUrl(
+        typeof norm.logo === "object" && norm.logo !== null
+          ? norm.logo.url || norm.logo.path || norm.logo.secure_url
+          : norm.logo || norm.logoUrl || norm.branding?.logo || ""
+      ),
       registrationNumber: getStr(norm.registrationNumber),
       pan: getStr(norm.pan),
       tan: getStr(norm.tan),
@@ -270,20 +275,41 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
     loadFreshOrg();
   }, [loadFreshOrg]);
 
-  // Handle Logo file selection with automatic in-browser canvas compression
+  useEffect(() => {
+    setLogoPreviewError(false);
+  }, [formData.logo]);
+
+  // Handle Logo file selection, compression, and immediate server upload + Redux sync
   const handleLogoUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      try {
-        const compressed = await compressImageFile(file);
-        if (compressed) {
-          setFormData((prev) => ({ ...prev, logo: compressed }));
-          setLogoPreviewError(false);
-          setError("");
+    if (!file) return;
+    setError("");
+
+    let compressed = "";
+    try {
+      compressed = await compressImageFile(file);
+    } catch (err) {
+      console.warn("Logo compression error:", err);
+    }
+
+    if (compressed) {
+      setFormData((prev) => ({ ...prev, logo: compressed }));
+      setLogoPreviewError(false);
+    }
+
+    try {
+      const uploadedUrl = await uploadOrganizationLogo(compressed || file);
+      if (uploadedUrl) {
+        setFormData((prev) => ({ ...prev, logo: uploadedUrl }));
+        setLogoPreviewError(false);
+        dispatch(updateAuthUser({ organizationLogo: uploadedUrl }));
+        dispatch(invalidateOrgResource(["profile", "structure"]));
+        if (refreshOrganization) {
+          await refreshOrganization().catch(() => null);
         }
-      } catch (err) {
-        console.warn("Logo compression error:", err);
       }
+    } catch (err) {
+      console.warn("Immediate logo upload fallback to save-on-submit:", err?.message || err);
     }
   };
 
@@ -366,6 +392,16 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
 
       // Update Redux state immediately so all header banners and profile views reflect updates with zero lag
       dispatch(setOrgResource({ key: "profile", data: normalizedSaved }));
+      dispatch(
+        updateAuthUser({
+          organizationLogo: normalizedSaved?.logo ?? (payload.logo || ""),
+          organizationName:
+            normalizedSaved?.displayName ||
+            normalizedSaved?.organizationName ||
+            payload.displayName ||
+            payload.organizationName,
+        })
+      );
       dispatch(invalidateOrgResource("structure"));
 
       if (refreshOrganization) await refreshOrganization();
@@ -504,6 +540,7 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                       src={resolveMediaUrl(formData.logo)}
                       alt="Logo"
                       className="edit-org-preview-logo"
+                      style={{ objectFit: "contain" }}
                       onError={() => setLogoPreviewError(true)}
                     />
                   ) : (

@@ -1,0 +1,476 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  MdNotificationsNone,
+  MdMenu,
+  MdClose,
+} from 'react-icons/md';
+import { useSelector, useDispatch } from 'react-redux';
+import { LuPanelLeft } from 'react-icons/lu';
+import { selectAuthUser, selectAuthMenus, selectAuthPermissions, selectAuthNavigation, selectIsSystemAdmin, logout, clearLocalSession } from '../../redux/slices/authSlice';
+import { MODULE_META, buildAccessContext, hasPermission, isRuleAllowed } from '../../config/accessRules';
+import { useBranch } from '../../context/BranchContext';
+import { resolveMediaUrl } from '../../services/organizationService';
+import './TopNavbar.css';
+
+/* ── Navigation Schema ── */
+/* 
+   Top Menubar: 7 clean domains driven from auth.user.navigation 
+   (returned by /api/auth/me via navigationRegistry.js). 
+   Fall back to MODULE_META if navigation is still loading. 
+*/
+
+export default function TopNavbar() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const dispatch = useDispatch();
+  const user = useSelector(selectAuthUser);
+  const menus = useSelector(selectAuthMenus);
+  const permissions = useSelector(selectAuthPermissions);
+  // Normalized navigation from selectAuthNavigation: { items: [...], modules: {...} }.
+  // Use .items for the top-menu render; fall back to [] when nothing is available.
+  const navigationResult = useSelector(selectAuthNavigation);
+  // Only use dynamicNav when it's a non-empty array; otherwise fall back to
+  // the canonical 7-module list filtered by buildAccessContext(user).
+  const dynamicNav = Array.isArray(navigationResult) && navigationResult.length > 0
+    ? navigationResult
+    : null;
+
+  const isSuperAdmin = useSelector(selectIsSystemAdmin);
+  const { organization: activeOrganization } = useBranch();
+
+  /* ----------------------------------------------------------------------
+   * 1. Build the canonical 7-module navigation, guaranteeing dashboard is ALWAYS
+   *    key: "dashboard", label: "Dashboard", title: "Dashboard", path: "/dashboard"
+   *    for ALL roles.  Use MODULE_META as the immutable baseline, then safely
+   *    overlay any dynamic items — but never let a dynamic item replace dashboard
+   *    with "Staff & Roles" or control with /roles.
+   * ---------------------------------------------------------------------- */
+  const normalizedNavItems = [
+    { ...MODULE_META.dashboard, guaranteeDashboard: true },
+    { ...MODULE_META.organization },
+    { ...MODULE_META.people },
+    { ...MODULE_META.attendance },
+    { ...MODULE_META.projects },
+    { ...MODULE_META.finance },
+    { ...MODULE_META.control },
+  ];
+
+  const access = buildAccessContext(user, menus, permissions);
+
+  /* ----------------------------------------------------------------------
+   * 2. If we have valid dynamic navigation, merge it while preserving the
+   *    MODULE_META guarantees.  Otherwise fall back to the canonical list.
+   *    Crucially: deduplicate by canonical key so no module tab can render twice.
+   * ---------------------------------------------------------------------- */
+  let topNavItems = normalizedNavItems;
+  if (dynamicNav && Array.isArray(dynamicNav) && dynamicNav.length > 0) {
+    topNavItems = dynamicNav.reduce((acc, dynItem, i) => {
+      const meta = normalizedNavItems[i]; // corresponding MODULE_META entry
+      if (!meta) return acc;
+      const canonicalKey = dynItem.key || meta.key;
+
+      // --- DASHBOARD GUARANTEE ---
+      // Never allow a dynamic item to replace the dashboard entry.
+      if (canonicalKey === 'dashboard') {
+        // Keep the MODULE_META dashboard as-is; just ensure it's not a duplicate.
+        if (!acc.some((x) => x.key === 'dashboard')) {
+          acc.push({
+            key: 'dashboard',
+            label: 'Dashboard',
+            title: 'Dashboard',
+            path: '/dashboard',
+            resolvedPath: '/dashboard',
+          });
+        }
+        return acc;
+      }
+
+      // --- DEDUPLICATION ---
+      // If this key already appeared earlier (in canonical order or a previous
+      // dynamic item), skip the duplicate so no tab renders twice.
+      if (acc.some((x) => x.key === canonicalKey)) return acc;
+
+      // --- MERGE DYNAMIC ITEM WITH MODULE_META BASE ---
+      // Start from the canonical MODULE_META entry, then overlay valid dynamic
+      // overrides — but shield certain keys.
+      const base = { ...MODULE_META[canonicalKey] };
+
+      // Preserve dynamic label ONLY for non-people, non-dashboard modules.
+      if (canonicalKey !== 'people' && canonicalKey !== 'dashboard' && dynItem.label) {
+        base.label = dynItem.label;
+      }
+      // Preserve dynamic title ONLY for non-people, non-dashboard modules.
+      if (canonicalKey !== 'people' && canonicalKey !== 'dashboard' && dynItem.title) {
+        base.label = dynItem.title;
+      }
+      // Preserve dynamic path, with the known safe-guard for control;/roles.
+      if (dynItem.path && !(canonicalKey === 'control' && dynItem.path === '/roles')) {
+        base.path = dynItem.path;
+      }
+
+      // --- RESOLVE LANDING PATH ---
+      // For non-owner users, if the module's default path is not permitted,
+      // resolve to the first permitted child route.
+      // Specifically for the organization module: if user is not owner and can't
+      // view /organisation, land on /organisation/departments instead.
+      let resolvedPath = base.path;
+      if (!access.isOwner && canonicalKey === 'organization' && base.path === '/organisation') {
+        // Check if user has permission for organization company view.
+        // isRuleAllowed takes (access, rule) where rule can be an object with anyPermissions.
+        const hasOrgView = isRuleAllowed(access, {
+          anyPermissions: ['organization.company.view', 'organization.view'],
+        });
+        if (!hasOrgView) {
+          // User cannot view company profile; land on first permitted org item.
+          resolvedPath = '/organisation/departments';
+        } else {
+          resolvedPath = base.path;
+        }
+      }
+      // For people module: if user is not owner, ensure people path is valid.
+      // (People module landing is generally /people which should be permitted
+      // for most logged-in users, but we guard anyway.)
+      if (!access.isOwner && canonicalKey === 'people' && base.path === '/people') {
+        // Check if user has people.members.view or similar.
+        const hasPeopleView = isRuleAllowed(access, {
+          anyPermissions: ['people.members.view', 'people.onboarding.view'],
+        });
+        if (!hasPeopleView) {
+          resolvedPath = '/people';
+          // Keep /people as fallback; the route guard will handle finer permissions.
+        }
+      }
+      base.resolvedPath = resolvedPath;
+
+      acc.push(base);
+      return acc;
+    }, []);
+    // Fallback: if dynamicNav produced no valid items, keep the canonical list
+    if (topNavItems.length === 0) topNavItems = normalizedNavItems;
+    // Final deduplication: keep first occurrence of each key
+    const seenKeys = new Set();
+    topNavItems = topNavItems.filter((item) => {
+      if (seenKeys.has(item.key)) return false;
+      seenKeys.add(item.key);
+      return true;
+    });
+  }
+
+  /* ----------------------------------------------------------------------
+   * 3. Normalize every item: ensure key, label, title, path, resolvedPath exist.
+   *    Fall back to MODULE_META for any missing values.
+   * ---------------------------------------------------------------------- */
+  topNavItems = topNavItems.map((item) => {
+    const key = item.key || (item.guaranteeDashboard ? 'dashboard' : null);
+    if (!key) return null;
+    const meta = MODULE_META[key];
+    return {
+      key,
+      label: item.label || meta?.label || key,
+      title: item.title || meta?.title || key,
+      path: item.path || meta?.path || '/dashboard',
+      // resolvedPath is the landing route that respects the user's permissions
+      resolvedPath: item.resolvedPath || item.path || meta?.path || '/dashboard',
+      exact: false,
+    };
+  }).filter((item) => item !== null);
+
+  /* ----------------------------------------------------------------------
+   * 4. Final deduplication pass: keep only the first occurrence of each key.
+   * ---------------------------------------------------------------------- */
+  const seenKeys = new Set();
+  const dedupedTopNavItems = topNavItems.filter((item) => {
+    if (seenKeys.has(item.key)) return false;
+    seenKeys.add(item.key);
+    return true;
+  });
+
+  /* ----------------------------------------------------------------------
+   * 5. Path resolver used by NavLinks.
+   * ---------------------------------------------------------------------- */
+  const navItemPath = (item) => item.resolvedPath || item.path;
+
+  /* ----------------------------------------------------------------------
+   * 6. Brand path: first reachable workspace for this user.
+   * ---------------------------------------------------------------------- */
+  const brandPath = getFirstAccessiblePath(access) || '/dashboard';
+
+  /* ----------------------------------------------------------------------
+   * 7. Mobile drawer state / sign-out modal state.
+   * ---------------------------------------------------------------------- */
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [showSignoutModal, setShowSignoutModal] = useState(false);
+  const confirmBtnRef = useRef(null);
+
+  /* ----------------------------------------------------------------------
+   * 8. Close on route change / close mobile top drawer if sidebar toggled.
+   * ---------------------------------------------------------------------- */
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const handleClose = () => setIsMobileMenuOpen(false);
+    window.addEventListener('teamhub:toggle-sidebar', handleClose);
+    return () => window.removeEventListener('teamhub:toggle-sidebar', handleClose);
+  }, []);
+
+  /* ----------------------------------------------------------------------
+   * 9. Active module key determination.
+   *    ACTIVE_MODULE_ORDER starts with 'people', ends with 'dashboard'.
+   *    Each key's matchPrefixes (defined in MODULE_META) decides active state.
+   * ---------------------------------------------------------------------- */
+  const ACTIVE_MODULE_ORDER = ['people', 'organization', 'attendance', 'projects', 'finance', 'control', 'dashboard'];
+  const currentPathname = location.pathname.split('?')[0];
+  const activeModuleKey = ACTIVE_MODULE_ORDER.find((key) => {
+    const meta = MODULE_META[key];
+    if (!meta) return false;
+    if (
+      key === 'people' &&
+      (currentPathname === '/organisation/teams' ||
+        currentPathname.startsWith('/organisation/teams/') ||
+        currentPathname === '/organisation/hierarchy' ||
+        currentPathname.startsWith('/organisation/hierarchy/'))
+    ) {
+      return true;
+    }
+    return meta.matchPrefixes.some(
+      (prefix) => currentPathname === prefix || currentPathname.startsWith(prefix + '/')
+    );
+  });
+
+  const isNavItemActive = (item) => {
+    // Guard: never match undefined routes
+    if (!item?.path && !item?.key) return false;
+    return item.key === activeModuleKey;
+  };
+
+  /* ----------------------------------------------------------------------
+   * 9. Logout handler.
+   * ---------------------------------------------------------------------- */
+  const handleConfirmLogout = () => {
+    setShowSignoutModal(false);
+    clearLocalSession();
+    dispatch(logout());
+    navigate('/login', { replace: true });
+  };
+
+  /* ----------------------------------------------------------------------
+   * 10. User display data.
+   * ---------------------------------------------------------------------- */
+  const displayName =
+    user?.name ||
+    user?.fullName ||
+    [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
+    user?.email?.split('@')[0] ||
+    'FM Sagadhevan';
+  const displayRole = user?.roleName || user?.roleCode || user?.role || 'Owner';
+  const initials = (displayName.charAt(0) || 'U').toUpperCase();
+  const orgLogo = resolveMediaUrl(
+    activeOrganization?.logo || activeOrganization?.logoUrl || ''
+  );
+  const orgTitle =
+    activeOrganization?.displayName ||
+    activeOrganization?.organizationName ||
+    'TeamHub';
+  const isDashboard = location.pathname === '/dashboard' || location.pathname === '/';
+
+  /* ----------------------------------------------------------------------
+   * 11. Render the UI.
+   * ---------------------------------------------------------------------- */
+  return (
+    <>
+      <header className="th-top-navbar" role="banner">
+        {/* ── Brand & Sidebar Toggle ── */}
+        <div className="th-topnav-brand-section">
+          {!isDashboard && (
+            <button
+              type="button"
+              className="th-topnav-sidebar-toggle-btn"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('teamhub:toggle-sidebar'));
+              }}
+              title="Toggle Sidebar Navigation"
+              aria-label="Toggle Sidebar Navigation"
+            >
+              <LuPanelLeft size={19} />
+            </button>
+          )} 
+          <Link to={brandPath} className="th-topnav-brand-link" title={orgTitle}>
+            <div className="th-topnav-brand-badge">
+              {orgLogo ? (
+                <img src={orgLogo} alt={`${orgTitle} logo`} className="th-topnav-brand-logo" />
+              ) : (
+                initials.charAt(0)
+              )} 
+            </div>
+            <span className="th-topnav-brand-title">{orgTitle}</span>
+          </Link>
+        </div>
+
+        {/* ── Center Nav ── */}
+        <nav className="th-topnav-links" aria-label="Main Navigation">
+          {dedupedTopNavItems.map((item) => {
+            const isActive = isNavItemActive(item);
+            return (
+              <NavLink
+                key={item.key}
+                to={navItemPath(item)}
+                end={item.exact}
+                className={`th-topnav-item ${isActive ? 'is-active' : ''}`}
+                onClick={() => navigate(item.path)}
+              >
+                <span>{item.label || item.title}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
+
+        {/* ── Right Actions ── */}
+        <div className="th-topnav-actions">
+          {/* Notifications */}
+          <button
+            type="button"
+            className="th-topnav-btn th-icon-only-btn"
+            title="Notifications"
+            aria-label="Notifications"
+          >
+            <MdNotificationsNone size={18} />
+            <span className="th-topnav-notif-dot" />
+          </button>
+
+          {/* User Profile displaying Name */}
+          <div
+            className="th-topnav-user-profile"
+            title={`${displayName} (${displayRole}) — Click to sign out`}
+            role="button"
+            tabIndex={0}
+            onClick={() => setShowSignoutModal(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setShowSignoutModal(true);
+              }
+            }}
+          >
+            <div className="th-topnav-avatar">
+              {initials}
+              <span className="th-topnav-avatar-status" />
+            </div>
+            <div className="th-topnav-user-details d-none d-lg-flex">
+              <span className="th-topnav-user-name">{displayName}</span>
+              <span className="th-topnav-user-role">{displayRole}</span>
+            </div>
+          </div>
+
+          {/* Mobile Hamburger */}
+          <button
+            type="button"
+            className="th-topnav-btn th-mobile-menu-trigger d-lg-none"
+            onClick={() => {
+              setIsMobileMenuOpen((prev) => {
+                const next = !prev;
+                if (next) {
+                  window.dispatchEvent(new CustomEvent('teamhub:close-sidebar'));
+                }
+                return next;
+              });
+            }}
+            aria-label="Toggle Navigation Menu"
+          >
+            {isMobileMenuOpen ? <MdClose size={18} /> : <MdMenu size={18} />}
+          </button>
+        </div>
+      </header>
+
+      {/* ── Mobile Responsive Drawer ── */}
+      {isMobileMenuOpen && (
+        <div className="th-mobile-nav-drawer" role="dialog" aria-modal="true">
+          <div className="th-mobile-drawer-header">
+            <span className="fw-bold">Navigation</span>
+            <button
+              type="button"
+              className="th-topnav-exit-btn"
+              onClick={() => setIsMobileMenuOpen(false)}
+            >
+              <MdClose size={18} />
+            </button>
+          </div>
+          <div className="th-mobile-drawer-body">
+            {dedupedTopNavItems.map((item) => (
+              <div key={item.key}>
+                <NavLink
+                  to={navItemPath(item)}
+                  className="th-mobile-nav-link"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                >
+                  {item.label || item.title}
+                </NavLink>
+                {item.dropdown?.map((group) =>
+                  group.links
+                    .filter((link) => !link.platformOnly || isSuperAdmin)
+                    .map((link) => (
+                      <NavLink
+                        key={link.path}
+                        to={link.path}
+                        className="th-mobile-nav-sublink"
+                        onClick={() => setIsMobileMenuOpen(false)}
+                      >
+                        {link.label}
+                        {link.badge && (
+                          <span className={`th-nav-pill-badge ms-auto ${link.badgeBrand ? 'is-brand' : ''}`}>
+                            {link.badge}
+                          </span>
+                        )}
+                      </NavLink>
+                    ))
+                ))
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Sign-Out Confirmation Dialog ── */}
+      {showSignoutModal && (
+        <div
+          className="th-modal-backdrop"
+          onClick={() => setShowSignoutModal(false)}
+          role="presentation"
+        >
+          <div
+            className="th-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="th-signout-title"
+            aria-describedby="th-signout-desc"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="th-modal-header">
+              <h2 id="th-signout-title" className="th-modal-title">Sign Out</h2>
+            </div>
+            <div id="th-signout-desc" className="th-modal-body">
+              Are you sure you want to end your current session? Any unsaved form drafts will be discarded.
+            </div>
+            <div className="th-modal-footer">
+              <button
+                type="button"
+                className="th-btn-secondary"
+                onClick={() => setShowSignoutModal(false)}
+              >Cancel</button>
+              <button
+                type="button"
+                className="th-btn-danger"
+                ref={confirmBtnRef}
+                onClick={handleConfirmLogout}
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

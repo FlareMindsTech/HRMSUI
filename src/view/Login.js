@@ -8,11 +8,12 @@ import {
   FiEye,
   FiEyeOff,
   FiCheck,
-  FiCheckCircle,
 } from 'react-icons/fi';
 import { login, register, fetchAuth, selectAuthError } from '../redux/slices/authSlice';
 import { buildAccessContext, getFirstAccessiblePath } from '../config/accessRules';
 import { fetchTheme } from '../redux/slices/themeSlice';
+import { toast } from '../Components/Common/StateToast';
+import { SAAS_NAME, SAAS_LOGO } from '../config/brand';
 import './Login.css';
 
 /** First permitted workspace from the login payload (no /dashboard bounce). */
@@ -97,6 +98,21 @@ const Login = ({ onLogin, initialMode }) => {
   useEffect(() => {
     dispatch(fetchTheme());
   }, [dispatch]);
+
+  // All page-level messages use the global unified StateToast system.
+  useEffect(() => {
+    if (generalError) toast.error('Action required', generalError);
+  }, [generalError]);
+
+  useEffect(() => {
+    if (infoMessage) toast.info('Information', infoMessage);
+  }, [infoMessage]);
+
+  useEffect(() => {
+    if (registered) {
+      toast.success('Setup complete', 'System Owner registered. Please sign in below.');
+    }
+  }, [registered]);
 
   // Autofocus input on mode switch & initial mount
   useEffect(() => {
@@ -321,30 +337,6 @@ const Login = ({ onLogin, initialMode }) => {
       {/* Ambient background noise */}
       <div className="auth-bg-noise" aria-hidden="true" />
 
-      {/* Registered Alert if applicable */}
-      {registered && (
-        <div
-          style={{
-            zIndex: 30,
-            marginBottom: '1rem',
-            padding: '8px 16px',
-            background: 'rgba(16, 185, 129, 0.15)',
-            border: '1px solid rgba(16, 185, 129, 0.4)',
-            borderRadius: '8px',
-            color: '#A7F3D0',
-            fontSize: '12px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <FiCheckCircle />
-          <span>
-            <strong>Setup Complete!</strong> System Owner registered. Please sign in below.
-          </span>
-        </div>
-      )}
-
       {/* ---------------------------------------------------------------------
           THE AUTH CARD (880x570px, 20px radius, 1px dark green border)
           --------------------------------------------------------------------- */}
@@ -367,9 +359,10 @@ const Login = ({ onLogin, initialMode }) => {
               {mode === 'signup' ? (
                 /* State A Brand Text (Signup mode - Left side) */
                 <>
-                  <span className="auth-brand-tag auth-stagger-item stagger-brand-0">
-                    HRMS
-                  </span>
+                  <div className="auth-brand-badge-row auth-stagger-item stagger-brand-0">
+                    <img src={SAAS_LOGO} alt={SAAS_NAME} className="auth-brand-logo-img" />
+                    <span className="auth-brand-tag">{SAAS_NAME}</span>
+                  </div>
                   <div className="auth-brand-headline auth-stagger-item stagger-brand-1">
                     <span>Start the</span>
                     <br />
@@ -382,9 +375,10 @@ const Login = ({ onLogin, initialMode }) => {
               ) : (
                 /* State B Brand Text (Signin mode - Right side) */
                 <>
-                  <span className="auth-brand-tag auth-stagger-item stagger-brand-0">
-                    HRMS
-                  </span>
+                  <div className="auth-brand-badge-row auth-stagger-item stagger-brand-0">
+                    <img src={SAAS_LOGO} alt={SAAS_NAME} className="auth-brand-logo-img" />
+                    <span className="auth-brand-tag">{SAAS_NAME}</span>
+                  </div>
                   <div className="auth-brand-headline auth-stagger-item stagger-brand-1">
                     <span>Welcome</span>
                     <br />
@@ -419,13 +413,6 @@ const Login = ({ onLogin, initialMode }) => {
                     <h2 className="auth-form-title">Create account</h2>
                     <div className="auth-form-bar auth-stagger-item stagger-form-1" />
                   </div>
-
-                  {/* General / API Error */}
-                  {generalError && (
-                    <div className="auth-error-msg" style={{ fontSize: '11px', padding: '2px 0' }}>
-                      {generalError}
-                    </div>
-                  )}
 
                   {/* Field 1: Full name */}
                   <div
@@ -671,18 +658,6 @@ const Login = ({ onLogin, initialMode }) => {
                     <div className="auth-form-bar auth-stagger-item stagger-form-1" />
                   </div>
 
-                  {/* General / API Error or Info */}
-                  {generalError && (
-                    <div className="auth-error-msg" style={{ fontSize: '11px', padding: '2px 0' }}>
-                      {generalError}
-                    </div>
-                  )}
-                  {infoMessage && (
-                    <div style={{ color: '#059669', fontSize: '11px', fontWeight: 600, padding: '2px 0' }}>
-                      {infoMessage}
-                    </div>
-                  )}
-
                   {/* Field 1: Username or email */}
                   <div
                     className={`auth-field auth-stagger-item stagger-form-2 ${signinFocused === 'usernameOrEmail' ? 'is-active is-autofocused' : ''
@@ -818,7 +793,7 @@ const Login = ({ onLogin, initialMode }) => {
 
                   {/* Footer Text */}
                   <div className="auth-footer-text auth-stagger-item stagger-form-6">
-                    <span>New to HRMS? </span>
+                    <span>New to {SAAS_NAME}? </span>
                     <button
                       type="button"
                       className="auth-mode-link"
@@ -838,7 +813,7 @@ const Login = ({ onLogin, initialMode }) => {
             MIDPOINT HRMS FLASH (Active during Phase 2 Holding)
             =================================================================== */}
         <div className={`auth-HRMS-flash ${phase === 'holding' ? 'is-active' : ''}`}>
-          <span className="auth-HRMS-flash-text">HRMS</span>
+          <span className="auth-HRMS-flash-text">{SAAS_NAME}</span>
           <div className="auth-HRMS-flash-line" />
         </div>
       </div>

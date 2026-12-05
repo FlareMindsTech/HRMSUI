@@ -40,9 +40,27 @@ export const fetchOnboardingById = async (id) => {
  * @param {string} employeeId - User/Employee ID
  */
 export const fetchOnboardingByEmployeeId = async (employeeId) => {
-  const res = await apiFetch(`/onboarding/employee/${employeeId}`, { method: "GET" });
+  const res = await apiFetch(`/onboarding/by-user/${employeeId}`, { method: "GET" });
+  if (res.ok) return res.data;
+  const fallback = await apiFetch(`/onboarding/employee/${employeeId}`, { method: "GET" });
+  if (!fallback.ok) {
+    throw apiError(fallback, "Failed to load employee onboarding details.");
+  }
+  return fallback.data;
+};
+
+/**
+ * Unified update for existing onboarding record (all 9 steps)
+ * @param {string} id - Onboarding ID or User ID
+ * @param {Object} payload - Unified onboarding payload
+ */
+export const updateOnboarding = async (id, payload) => {
+  const res = await apiFetch(`/onboarding/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
   if (!res.ok) {
-    throw apiError(res, "Failed to load employee onboarding details.");
+    throw apiError(res, "Failed to update onboarding record.");
   }
   return res.data;
 };
@@ -1050,6 +1068,80 @@ export const acknowledgeOnboardingAgreement = async (id, agreementId, status = "
 // 9. VALIDATION SCAN & ENFORCED LIFECYCLE PROGRESSION
 // =========================================================================
 
+export const DEFAULT_ONBOARDING_POLICY = Object.freeze({
+  isConfigured: false,
+  updatedAt: null,
+  sectionRules: {
+    personal: "MANDATORY",
+    companyRole: "MANDATORY",
+    address: "MANDATORY",
+    family: "OPTIONAL",
+    education: "OPTIONAL",
+    experience: "OPTIONAL",
+    salary: "OPTIONAL",
+    bankStatutory: "OPTIONAL",
+    documents: "OPTIONAL",
+  },
+  requireHrChecklistBeforeComplete: true,
+  requireDocumentVerification: false,
+});
+
+/**
+ * Fetch per-organization onboarding validation & document proof policy
+ */
+export const fetchOnboardingPolicy = async () => {
+  const res = await apiFetch(`/onboarding/policy`, { method: "GET" }).catch(() => null);
+  if (!res || !res.ok) {
+    const errText = String(res?.data?.message || "").toLowerCase();
+    const isRouteMismatch =
+      !res ||
+      res.status === 404 ||
+      res.status === 400 ||
+      errText.includes("not found") ||
+      errText.includes("cast to objectid");
+    if (isRouteMismatch) {
+      return {
+        policy: { ...DEFAULT_ONBOARDING_POLICY, sectionRules: { ...DEFAULT_ONBOARDING_POLICY.sectionRules } },
+        documentRequirements: [],
+        fallbackUsed: true,
+      };
+    }
+    throw apiError(res, "Failed to fetch onboarding validation rules.");
+  }
+  const payload = res.data?.data || res.data || {};
+  const rawPolicy = payload.policy || res.data?.policy || {};
+  return {
+    policy: {
+      ...DEFAULT_ONBOARDING_POLICY,
+      ...rawPolicy,
+      sectionRules: {
+        ...DEFAULT_ONBOARDING_POLICY.sectionRules,
+        ...(rawPolicy.sectionRules || {}),
+      },
+    },
+    documentRequirements: payload.documentRequirements || res.data?.documentRequirements || [],
+    fallbackUsed: false,
+  };
+};
+
+/**
+ * Update per-organization onboarding validation & document proof policy
+ */
+export const updateOnboardingPolicy = async (payload = {}) => {
+  const res = await apiFetch(`/onboarding/policy`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw apiError(res, "Failed to save onboarding validation rules.");
+  }
+  const data = res.data?.data || res.data || {};
+  return {
+    policy: data.policy || res.data?.policy || {},
+    documentRequirements: data.documentRequirements || res.data?.documentRequirements || [],
+  };
+};
+
 /**
  * Run backend validation engine scan on candidate
  * @param {string} id - Onboarding record ID
@@ -1057,23 +1149,64 @@ export const acknowledgeOnboardingAgreement = async (id, agreementId, status = "
 export const validateOnboarding = async (id) => {
   const res = await apiFetch(`/onboarding/${id}/validate`, { method: "POST" });
   if (!res.ok) {
+    const errPayload = res.data?.data || res.data || {};
     return {
+      canComplete: false,
+      passed: false,
       valid: false,
+      mandatoryValidCount: errPayload.mandatoryValidCount ?? 0,
+      mandatoryTotalCount: errPayload.mandatoryTotalCount ?? 0,
+      validCount: errPayload.validCount ?? 0,
+      totalSections: errPayload.totalSections ?? 9,
       missingRequirements:
         res.data?.missingRequirements ||
-        res.data?.data?.missingRequirements ||
+        errPayload.missingRequirements ||
         (res.data?.message ? [res.data.message] : ["Validation requirements pending"]),
-      sections: res.data?.sections || res.data?.data?.sections || {},
+      sections: errPayload.sections || res.data?.sections || [],
+      sectionStatuses: errPayload.sectionStatuses || {},
+      checklistStatus: errPayload.checklistStatus || null,
+      policy: errPayload.policy || null,
       ...res.data,
     };
   }
   const payload = res.data?.data || res.data || {};
+  const resolvedCanComplete =
+    payload.canComplete !== undefined
+      ? Boolean(payload.canComplete)
+      : payload.passed !== undefined
+        ? Boolean(payload.passed)
+        : payload.valid !== false;
   return {
-    valid: payload.valid !== false,
-    missingRequirements: payload.missingRequirements || [],
-    sections: payload.sections || {},
     ...payload,
+    canComplete: resolvedCanComplete,
+    passed: resolvedCanComplete,
+    valid: resolvedCanComplete,
+    mandatoryValidCount: payload.mandatoryValidCount ?? 0,
+    mandatoryTotalCount: payload.mandatoryTotalCount ?? 0,
+    validCount: payload.validCount ?? 0,
+    totalSections: payload.totalSections ?? 9,
+    missingRequirements: payload.missingRequirements || [],
+    sections: payload.sections || [],
+    sectionStatuses: payload.sectionStatuses || {},
+    checklistStatus: payload.checklistStatus || null,
+    policy: payload.policy || null,
   };
+};
+
+/**
+ * Update customizable HR verification checklist item (toggle, add, or remove)
+ * @param {string} id - Onboarding record ID or employee code
+ * @param {Object} payload - { key, completed } | { action: "add", label } | { action: "remove", key }
+ */
+export const updateOnboardingChecklist = async (id, payload = {}) => {
+  const res = await apiFetch(`/onboarding/${id}/checklist`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw apiError(res, "Failed to update verification checklist.");
+  }
+  return res.data?.data || res.data?.hrChecklist || res.data || [];
 };
 
 /**
@@ -1094,6 +1227,7 @@ export const completeOnboarding = async (id, payload = {}) => {
       dataObj.missingRequirements ||
       res.data?.missingRequirements ||
       (res.data?.message ? [res.data.message] : ["Mandatory onboarding requirements must be fulfilled."]);
+    err.pendingChecklist = dataObj.pendingChecklist || res.data?.pendingChecklist || [];
     err.sections = dataObj.sections || res.data?.sections || {};
     throw err;
   }

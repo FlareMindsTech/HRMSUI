@@ -6,14 +6,13 @@
 
 :root {
   /* ========================================================================
-     THEME 1 (DEFAULT ENTERPRISE PRESET): DEEP NAVY BLUE & MINT GREEN
-     Navbar / Menubar / Sidebar: #1E293B
-     Primary Button: #A7F3D0
-     Primary Button Text: #0F172A
+     ENTERPRISE LIGHT-MODE PALETTE (FIXED CONTENT BASELINE)
+     Navigation & Sidebar colors are independently controlled by
+     --th-nav-bg, --th-nav-accent, and --th-nav-accent-text via themeEngine.js
      ======================================================================== */
-  --color-ink: #1E293B;       /* Deep Navy Blue */
-  --color-brand: #A7F3D0;     /* Mint Green */
-  --brand-contrast-text: #0F172A; /* High contrast dark text for mint green */
+  --color-ink: #1E293B;           /* Dark Slate */
+  --color-brand: #1E293B;         /* Fixed Inside-Page Primary Slate */
+  --brand-contrast-text: #FFFFFF; /* High contrast white text on dark slate */
 
   /* ── Dedicated Navigation & Sidebar Tokens ── */
   --theme-nav-bg: #1E293B;
@@ -47,12 +46,13 @@
   --sidebar-badge-bg: color-mix(in srgb, white 12%, transparent);
   --sidebar-badge-text: #FFFFFF;
 
-  /* ── Programmatic Shades Derived from BRAND ── */
-  --brand-fill: var(--color-brand);
-  --brand-hover: color-mix(in srgb, var(--color-brand) 90%, black);
-  --brand-active: color-mix(in srgb, var(--color-brand) 82%, black);
-  --brand-tint: color-mix(in srgb, var(--color-brand) 12%, white);
-  --brand-tint-strong: color-mix(in srgb, var(--color-brand) 22%, white);
+  /* ── Fixed Enterprise Shades (Never overwritten by Navbar/Sidebar theme) ── */
+  --brand-fill: #1E293B;
+  --brand-hover: #0F172A;
+  --brand-active: #020617;
+  --brand-tint: #F1F5F9;
+  --brand-tint-strong: #E2E8F0;
+  --brand-border: #CBD5E1;
 
   /* ── Fixed Status Colors (Non-customisable semantic baseline) ── */
   --status-success: #1E7E4E;
@@ -89,10 +89,10 @@
   --sh-1: var(--shadow-card);
   --sh-2: var(--shadow-dropdown);
 
-  /* ── Centralized Brand & Palette Semantic Aliases (Phase 3 Standard) ── */
-  --color-primary: var(--color-brand);
-  --color-primary-light: color-mix(in srgb, var(--color-brand) 20%, white);
-  --color-primary-dark: color-mix(in srgb, var(--color-brand) 80%, black);
+  /* ── Centralized Fixed Semantic Aliases (Phase 3 Standard) ── */
+  --color-primary: #1E293B;
+  --color-primary-light: #F1F5F9;
+  --color-primary-dark: #0F172A;
   --color-background: var(--ink-bg-canvas);
   --color-surface: var(--card-surface-bg);
   --color-text: var(--ink-primary);
@@ -167,21 +167,21 @@
   --shadow-modal: 0 24px 56px rgba(15, 31, 24, 0.22), 0 0 0 1px var(--ink-border);
 
   /* ── Focus Rings & Transitions ── */
-  --focus-ring: 0 0 0 2px #FFFFFF, 0 0 0 4px var(--color-brand);
+  --focus-ring: 0 0 0 2px #FFFFFF, 0 0 0 4px #1E293B;
   --transition-speed-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
   --transition-speed-base: 220ms cubic-bezier(0.4, 0, 0.2, 1);
   /* ========================================================================
      INDEPENDENT SEMANTIC BUTTON & COMPONENT SEPARATION TOKENS
      ======================================================================== */
-  /* Primary Button (Dynamically tracks Theme Customization --color-brand) */
-  --btn-primary-bg: var(--color-brand);
-  --btn-primary-border: var(--color-brand);
-  --btn-primary-text: var(--brand-contrast-text, #0F172A);
-  --btn-primary-hover-bg: var(--brand-hover);
-  --btn-primary-hover-border: var(--brand-hover);
-  --btn-primary-hover-text: var(--brand-contrast-text, #0F172A);
-  --btn-primary-active-bg: var(--brand-active);
-  --btn-primary-active-border: var(--brand-active);
+  /* Primary Button (Fixed Dark Slate Enterprise Palette) */
+  --btn-primary-bg: #1E293B;
+  --btn-primary-border: #1E293B;
+  --btn-primary-text: #FFFFFF;
+  --btn-primary-hover-bg: #0F172A;
+  --btn-primary-hover-border: #0F172A;
+  --btn-primary-hover-text: #FFFFFF;
+  --btn-primary-active-bg: #020617;
+  --btn-primary-active-border: #020617;
 
   /* Secondary Button (Neutral surface, crisp 1px border) */
   --btn-secondary-bg: #FFFFFF;
@@ -197,16 +197,16 @@
   --btn-ghost-border: transparent;
   --btn-ghost-text: var(--ink-primary, #0F1F18);
   --btn-ghost-hover-bg: var(--ink-surface-hover, rgba(0, 0, 0, 0.05));
-  --btn-ghost-hover-text: var(--color-brand);
+  --btn-ghost-hover-text: #1E293B;
   --btn-ghost-active-bg: var(--ink-surface-active, rgba(0, 0, 0, 0.08));
 
-  /* Outline Button (Branded outline) */
+  /* Outline Button (Fixed Dark Slate outline) */
   --btn-outline-bg: transparent;
-  --btn-outline-border: var(--color-brand);
-  --btn-outline-text: var(--color-brand);
-  --btn-outline-hover-bg: var(--brand-tint, rgba(199, 136, 44, 0.1));
-  --btn-outline-hover-border: var(--brand-hover, var(--color-brand));
-  --btn-outline-hover-text: var(--brand-hover, var(--color-brand));
+  --btn-outline-border: #1E293B;
+  --btn-outline-text: #1E293B;
+  --btn-outline-hover-bg: #F1F5F9;
+  --btn-outline-hover-border: #0F172A;
+  --btn-outline-hover-text: #0F172A;
 
   /* Danger Button (Outline red) */
   --btn-danger-bg: transparent;
@@ -231,8 +231,8 @@
   --btn-icon-border: var(--ink-border, #E2E8F0);
   --btn-icon-text: var(--ink-secondary, #64748B);
   --btn-icon-hover-bg: var(--ink-surface-hover, #F8FAFC);
-  --btn-icon-hover-border: var(--color-brand);
-  --btn-icon-hover-text: var(--color-brand);
+  --btn-icon-hover-border: #1E293B;
+  --btn-icon-hover-text: #1E293B;
 
   /* Success Button */
   --btn-success-bg: var(--status-success, #1E7E4E);
@@ -259,8 +259,8 @@
   --tab-control-text: var(--ink-secondary, #64748B);
   --tab-control-border: var(--ink-border, #E2E8F0);
   --tab-control-active-bg: var(--ink-surface, #FFFFFF);
-  --tab-control-active-text: var(--color-brand);
-  --tab-control-active-border: var(--color-brand);
+  --tab-control-active-text: #1E293B;
+  --tab-control-active-border: #1E293B;
 
 }
 

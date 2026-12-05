@@ -200,7 +200,7 @@
 
 .th-cd-hero-badge {
   background-color: rgba(255, 255, 255, 0.12);
-  color: var(--brand-fill, var(--color-brand, #A7F3D0));
+  color: #A7F3D0;
   font-size: 11px;
   font-weight: 600;
   padding: 3px 12px;
@@ -225,7 +225,7 @@
 }
 
 .th-cd-status-dot.is-active {
-  background-color: var(--brand-fill, var(--color-brand, #34D399));
+  background-color: #34D399;
   box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
   animation: thRadarPulse 2s infinite;
 }
@@ -357,10 +357,10 @@
   box-shadow: 0 6px 18px rgba(217, 119, 6, 0.45);
 }
 
-/* Punched Out (Ready to Punch In): Dynamic Active Brand Fill & High-Contrast Text */
+/* Punched Out (Ready to Punch In): Fixed Emerald Fill & Crisp Text */
 .th-cd-punch-btn.is-punched-out {
-  background-color: var(--brand-fill, var(--color-brand, #A7F3D0));
-  color: var(--brand-contrast-text, #0F172A);
+  background-color: #A7F3D0;
+  color: #0F172A;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
 }
 
@@ -439,7 +439,7 @@
   top: -5px;
   height: 24px;
   width: 3px;
-  background-color: var(--brand-fill, var(--color-brand, #34D399));
+  background-color: #34D399;
   border-radius: 2px;
   z-index: 5;
   transition: left 0.7s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease, transform 0.4s ease;
@@ -459,7 +459,7 @@
 .th-cd-label-now {
   position: absolute;
   transform: translateX(-50%);
-  color: var(--brand-fill, var(--color-brand, #34D399));
+  color: #34D399;
   font-family: var(--font-mono, monospace);
   font-weight: 700;
   font-size: 11px;

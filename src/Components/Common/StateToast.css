@@ -1,0 +1,197 @@
+/* ==========================================================================
+   StateToast — unified white accent-bar notification card.
+   Shared tokens are exposed on :root so legacy alert components can reuse the
+   exact same colours during the transition to the global toast system.
+   ========================================================================== */
+
+:root {
+  --state-toast-surface: #FFFFFF;
+  --state-toast-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+  --state-toast-default-stripe: #334155;
+  --state-toast-default-title: #0F172A;
+  --state-toast-default-body: #64748B;
+  --state-toast-default-icon: #334155;
+
+  --state-toast-success-stripe: #00C853;
+  --state-toast-success-title: #00C853;
+  --state-toast-success-body: #16A34A;
+  --state-toast-success-icon: #00C853;
+
+  --state-toast-warning-stripe: #FF9800;
+  --state-toast-warning-title: #F59E0B;
+  --state-toast-warning-body: #D97706;
+  --state-toast-warning-icon: #FF9800;
+
+  --state-toast-error-stripe: #E50914;
+  --state-toast-error-title: #E50914;
+  --state-toast-error-body: #DC2626;
+  --state-toast-error-icon: #E50914;
+}
+
+.state-toast-stack {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(400px, calc(100vw - 32px));
+  max-width: 400px;
+  pointer-events: none;
+}
+
+.state-toast {
+  --toast-stripe: var(--state-toast-default-stripe);
+  --toast-icon: var(--state-toast-default-icon);
+  --toast-title: var(--state-toast-default-title);
+  --toast-body: var(--state-toast-default-body);
+
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  background: var(--state-toast-surface);
+  border-radius: 0 10px 10px 0;
+  box-shadow: var(--state-toast-shadow);
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  pointer-events: auto;
+  overflow: hidden;
+  animation: stateToastSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.state-toast::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--toast-stripe);
+}
+
+@keyframes stateToastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.state-toast-success {
+  --toast-stripe: var(--state-toast-success-stripe);
+  --toast-icon: var(--state-toast-success-icon);
+  --toast-title: var(--state-toast-success-title);
+  --toast-body: var(--state-toast-success-body);
+}
+
+.state-toast-warning {
+  --toast-stripe: var(--state-toast-warning-stripe);
+  --toast-icon: var(--state-toast-warning-icon);
+  --toast-title: var(--state-toast-warning-title);
+  --toast-body: var(--state-toast-warning-body);
+}
+
+.state-toast-error {
+  --toast-stripe: var(--state-toast-error-stripe);
+  --toast-icon: var(--state-toast-error-icon);
+  --toast-title: var(--state-toast-error-title);
+  --toast-body: var(--state-toast-error-body);
+}
+
+.state-toast-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--toast-icon);
+  line-height: 1;
+}
+
+.state-toast-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 14px;
+}
+
+.state-toast-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--toast-title);
+  overflow-wrap: anywhere;
+}
+
+.state-toast-description {
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--toast-body);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.state-toast-action {
+  margin-top: 6px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--toast-stripe);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.state-toast-action:hover {
+  filter: brightness(0.9);
+}
+
+.state-toast-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+  color: #64748B;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.state-toast-close:hover {
+  color: #0F172A;
+}
+
+@media (max-width: 576px) {
+  .state-toast-stack {
+    top: 12px;
+    right: 12px;
+    width: calc(100vw - 24px);
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state-toast {
+    animation: none;
+  }
+}

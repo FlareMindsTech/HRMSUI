@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Button from "../../Components/Common/Button";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
@@ -23,7 +24,10 @@ import SearchInput from '../../Components/Common/SearchInput';
 import {
   submitReimbursement,
   getReimbursements,
-  markReimbursementPaid
+  markReimbursementPaid,
+  getAdvances,
+  submitAdvanceRequest,
+  updateAdvanceStatus,
 } from '../../services/reimbursementService';
 import './ReimbursementManagement.css';
 
@@ -46,10 +50,59 @@ function ReimbursementManagement() {
   // claims, and must not get the org-wide tab.
   const canViewOrgClaims = canReadAll && userRole !== 'EMPLOYEE';
   const isHrOrAdmin = canViewOrgClaims;
+  const canViewAdvances =
+    hasPermission('finance.advances.view') ||
+    hasPermission('finance.advances.create') ||
+    hasPermission('finance.advances.update') ||
+    canViewOrgClaims ||
+    userRole === 'EMPLOYEE';
+  const canSubmitAdvance =
+    hasPermission('finance.advances.create') ||
+    userRole === 'EMPLOYEE' ||
+    isHrOrAdmin;
+  const canManageAdvances =
+    (isSystemAdmin || userRole === 'OWNER' || userRole === 'ADMIN' || hasPermission('finance.advances.update')) &&
+    userRole !== 'EMPLOYEE';
   void hasMenu;
   void canSubmit;
 
-  const [activeTab, setActiveTab] = useState(isHrOrAdmin ? 'all-claims' : 'my-claims');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlTabParam = (searchParams.get('tab') || '').toLowerCase();
+  const defaultClaimsTab = isHrOrAdmin ? 'all-claims' : 'my-claims';
+  const resolveTabFromUrl = useCallback(
+    (param) => {
+      if (param === 'advances' && canViewAdvances) return 'advances';
+      if (param === 'my-claims') return 'my-claims';
+      if (param === 'all-claims' && isHrOrAdmin) return 'all-claims';
+      return defaultClaimsTab;
+    },
+    [canViewAdvances, isHrOrAdmin, defaultClaimsTab]
+  );
+
+  const [activeTab, setActiveTab] = useState(() => resolveTabFromUrl(urlTabParam));
+
+  useEffect(() => {
+    const resolved = resolveTabFromUrl(urlTabParam);
+    setActiveTab(resolved);
+  }, [urlTabParam, resolveTabFromUrl]);
+
+  const handleTabSelect = (nextTab) => {
+    setActiveTab(nextTab);
+    setPage(1);
+    setSearchParams(
+      (prev) => {
+        const sp = new URLSearchParams(prev);
+        if (nextTab === 'advances') {
+          sp.set('tab', 'advances');
+        } else {
+          sp.delete('tab');
+        }
+        return sp;
+      },
+      { replace: true }
+    );
+  };
+
   const [claims, setClaims] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
@@ -57,6 +110,20 @@ function ReimbursementManagement() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+
+  // Advances state
+  const [advances, setAdvances] = useState([]);
+  const [advancesLoading, setAdvancesLoading] = useState(false);
+  const [advanceStatusFilter, setAdvanceStatusFilter] = useState('ALL');
+  const [showAdvanceModal, setShowAdvanceModal] = useState(false);
+  const [advanceSubmitting, setAdvanceSubmitting] = useState(false);
+  const [advanceForm, setAdvanceForm] = useState({
+    purpose: '',
+    amount: '',
+    neededByDate: new Date().toISOString().slice(0, 10),
+    repaymentMonths: '1',
+    reason: '',
+  });
 
   const [alert, setAlert] = useState(null);
 
@@ -107,6 +174,69 @@ function ReimbursementManagement() {
   useEffect(() => {
     loadClaims();
   }, [loadClaims]);
+
+  const loadAdvances = useCallback(async () => {
+    if (!canViewAdvances) return;
+    setAdvancesLoading(true);
+    try {
+      const params = {};
+      if (!canViewOrgClaims) params.selfOnly = 'true';
+      if (advanceStatusFilter !== 'ALL') params.status = advanceStatusFilter;
+      const res = await getAdvances(params);
+      const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+      setAdvances(list);
+    } catch (err) {
+      setAlert({ type: 'danger', message: err.message || 'Failed to load advance requests.' });
+    } finally {
+      setAdvancesLoading(false);
+    }
+  }, [canViewAdvances, canViewOrgClaims, advanceStatusFilter]);
+
+  useEffect(() => {
+    if (activeTab === 'advances') {
+      loadAdvances();
+    }
+  }, [activeTab, loadAdvances]);
+
+  const handleSubmitAdvance = async (e) => {
+    e.preventDefault();
+    if (!advanceForm.purpose || !advanceForm.amount || !advanceForm.neededByDate) {
+      setAlert({ type: 'warning', message: 'Purpose, amount, and needed-by date are required.' });
+      return;
+    }
+    setAdvanceSubmitting(true);
+    try {
+      await submitAdvanceRequest({
+        ...advanceForm,
+        amount: Number(advanceForm.amount),
+        repaymentMonths: Number(advanceForm.repaymentMonths) || 1,
+      });
+      setAlert({ type: 'success', message: 'Advance request submitted successfully.' });
+      setShowAdvanceModal(false);
+      setAdvanceForm({
+        purpose: '',
+        amount: '',
+        neededByDate: new Date().toISOString().slice(0, 10),
+        repaymentMonths: '1',
+        reason: '',
+      });
+      loadAdvances();
+    } catch (err) {
+      setAlert({ type: 'danger', message: err.message || 'Failed to submit advance request.' });
+    } finally {
+      setAdvanceSubmitting(false);
+    }
+  };
+
+  const handleUpdateAdvance = async (id, status) => {
+    try {
+      await updateAdvanceStatus(id, { status });
+      setAlert({ type: 'success', message: `Advance request ${status.toLowerCase()} successfully.` });
+      loadAdvances();
+    } catch (err) {
+      setAlert({ type: 'danger', message: err.message || 'Failed to update advance request.' });
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -167,6 +297,85 @@ function ReimbursementManagement() {
     const user = `${c.userId?.firstName || ''} ${c.userId?.lastName || ''}`.toLowerCase();
     return title.includes(term) || desc.includes(term) || user.includes(term);
   });
+
+  const filteredAdvances = advances.filter((adv) => {
+    if (!search) return true;
+    const term = search.toLowerCase();
+    const purpose = (adv.purpose || '').toLowerCase();
+    const reason = (adv.reason || '').toLowerCase();
+    const empName = `${adv.employeeId?.firstName || ''} ${adv.employeeId?.lastName || ''}`.toLowerCase();
+    return purpose.includes(term) || reason.includes(term) || empName.includes(term);
+  });
+
+  const advanceColumns = [
+    {
+      key: 'purpose',
+      header: 'Purpose & Notes',
+      render: (row) => (
+        <div>
+          <div className="fw-semibold">{row.purpose || 'Salary Advance'}</div>
+          <small className="text-muted">{row.reason || 'No notes provided'}</small>
+        </div>
+      ),
+    },
+    {
+      key: 'amount',
+      header: 'Amount',
+      render: (row) => <span className="reimbursement-amount">₹{Number(row.amount || 0).toLocaleString()}</span>,
+    },
+    {
+      key: 'repaymentMonths',
+      header: 'Repayment',
+      render: (row) => `${row.repaymentMonths || 1} mo`,
+    },
+    {
+      key: 'neededByDate',
+      header: 'Needed By',
+      render: (row) => (row.neededByDate ? new Date(row.neededByDate).toLocaleDateString() : 'N/A'),
+    },
+    {
+      key: 'employee',
+      header: 'Requester',
+      render: (row) => (
+        <div>
+          <div>{row.employeeId?.firstName ? `${row.employeeId.firstName} ${row.employeeId.lastName || ''}` : 'Me'}</div>
+          <small className="text-muted">{row.employeeId?.employeeCode || ''}</small>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (row) => <StatusBadge status={row.status} />,
+    },
+    ...(canManageAdvances
+      ? [
+          {
+            key: 'actions',
+            header: 'Actions',
+            render: (row) => (
+              <div className="d-flex gap-2">
+                {row.status === 'PENDING' && (
+                  <>
+                    <Button size="sm" variant="primary" onClick={() => handleUpdateAdvance(row._id, 'APPROVED')}>
+                      Approve
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => handleUpdateAdvance(row._id, 'REJECTED')}>
+                      Reject
+                    </Button>
+                  </>
+                )}
+                {row.status === 'APPROVED' && (
+                  <Button size="sm" variant="outline" onClick={() => handleUpdateAdvance(row._id, 'DISBURSED')}>
+                    <MdPayments className="me-1" /> Mark Disbursed
+                  </Button>
+                )}
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ];
 
   const columns = [
     {
@@ -249,16 +458,32 @@ function ReimbursementManagement() {
   return (
     <PageShell className="reimbursement-page-shell">
         <PageHeader
-        title="Expense Reimbursements"
-        subtitle="Submit employee expense claims, review submissions, and manage payout disbursements."
+        title={activeTab === 'advances' ? 'Advance Requests' : 'Expense Reimbursements'}
+        subtitle={
+          activeTab === 'advances'
+            ? 'Request salary or travel advances and track approval and disbursement status.'
+            : 'Submit employee expense claims, review submissions, and manage payout disbursements.'
+        }
         actions={
           <div className="d-flex gap-2">
-            <Button variant="outline" onClick={loadClaims} className="d-flex align-items-center gap-1">
+            <Button
+              variant="outline"
+              onClick={activeTab === 'advances' ? loadAdvances : loadClaims}
+              className="d-flex align-items-center gap-1"
+            >
               <MdRefresh /> Refresh
             </Button>
-            <Button variant="primary" onClick={() => setShowSubmitModal(true)} className="d-flex align-items-center gap-1">
-              <MdAddCircle /> Submit Claim
-            </Button>
+            {activeTab === 'advances' ? (
+              canSubmitAdvance && (
+                <Button variant="primary" onClick={() => setShowAdvanceModal(true)} className="d-flex align-items-center gap-1">
+                  <MdAddCircle /> Request Advance
+                </Button>
+              )
+            ) : (
+              <Button variant="primary" onClick={() => setShowSubmitModal(true)} className="d-flex align-items-center gap-1">
+                <MdAddCircle /> Submit Claim
+              </Button>
+            )}
           </div>
         }
       />
@@ -268,7 +493,7 @@ function ReimbursementManagement() {
         )}
 
         <Card className="reimbursement-card">
-          <Tab.Container activeKey={activeTab} onSelect={(k) => setActiveTab(k)}>
+          <Tab.Container activeKey={activeTab} onSelect={handleTabSelect}>
             <Nav variant="tabs" className="lifecycle-nav-tabs mb-3">
               {isHrOrAdmin && (
                 <Nav.Item>
@@ -282,57 +507,101 @@ function ReimbursementManagement() {
                   <MdAttachMoney className="me-1" /> My Claims
                 </Nav.Link>
               </Nav.Item>
+              {canViewAdvances && (
+                <Nav.Item>
+                  <Nav.Link eventKey="advances">
+                    <MdPayments className="me-1" /> Advance Requests
+                  </Nav.Link>
+                </Nav.Item>
+              )}
             </Nav>
 
-            <Row className="mb-3 g-2 align-items-center">
-              <Col md={5}>
-                <SearchInput
-                  value={search}
-                  onChange={(val) => setSearch(val)}
-                  placeholder="Search by claim title, description, or employee..."
+            {activeTab === 'advances' ? (
+              <>
+                <Row className="mb-3 g-2 align-items-center">
+                  <Col md={6}>
+                    <SearchInput
+                      value={search}
+                      onChange={(val) => setSearch(val)}
+                      placeholder="Search by advance purpose, reason, or employee..."
+                    />
+                  </Col>
+                  <Col md={3}>
+                    <Form.Select
+                      value={advanceStatusFilter}
+                      onChange={(e) => setAdvanceStatusFilter(e.target.value)}
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="PENDING">PENDING</option>
+                      <option value="APPROVED">APPROVED</option>
+                      <option value="DISBURSED">DISBURSED</option>
+                      <option value="REJECTED">REJECTED</option>
+                    </Form.Select>
+                  </Col>
+                </Row>
+
+                <DataTable
+                  columns={advanceColumns}
+                  rows={filteredAdvances}
+                  loading={advancesLoading}
+                  loadingComponent={<LoadingSpinner variant="table" />}
+                  emptyComponent={<EmptyState message="No advance requests found." variant="table" />}
+                  className="align-middle"
                 />
-              </Col>
-              <Col md={3}>
-                <Form.Select
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                >
-                  <option value="ALL">All Categories</option>
-                  {CATEGORIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </Form.Select>
-              </Col>
-              <Col md={3}>
-                <Form.Select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                >
-                  <option value="ALL">All Statuses</option>
-                  <option value="SUBMITTED">SUBMITTED</option>
-                  <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
-                  <option value="APPROVED">APPROVED</option>
-                  <option value="REJECTED">REJECTED</option>
-                  <option value="PAID">PAID</option>
-                </Form.Select>
-              </Col>
-            </Row>
+              </>
+            ) : (
+              <>
+                <Row className="mb-3 g-2 align-items-center">
+                  <Col md={5}>
+                    <SearchInput
+                      value={search}
+                      onChange={(val) => setSearch(val)}
+                      placeholder="Search by claim title, description, or employee..."
+                    />
+                  </Col>
+                  <Col md={3}>
+                    <Form.Select
+                      value={categoryFilter}
+                      onChange={(e) => setCategoryFilter(e.target.value)}
+                    >
+                      <option value="ALL">All Categories</option>
+                      {CATEGORIES.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </Form.Select>
+                  </Col>
+                  <Col md={3}>
+                    <Form.Select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="SUBMITTED">SUBMITTED</option>
+                      <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
+                      <option value="APPROVED">APPROVED</option>
+                      <option value="REJECTED">REJECTED</option>
+                      <option value="PAID">PAID</option>
+                    </Form.Select>
+                  </Col>
+                </Row>
 
-            <DataTable
-              columns={columns}
-              rows={filteredClaims}
-              loading={loading}
-              loadingComponent={<LoadingSpinner variant="table" />}
-              emptyComponent={<EmptyState message="No reimbursement claims found." variant="table" />}
-              className="align-middle"
-            />
+                <DataTable
+                  columns={columns}
+                  rows={filteredClaims}
+                  loading={loading}
+                  loadingComponent={<LoadingSpinner variant="table" />}
+                  emptyComponent={<EmptyState message="No reimbursement claims found." variant="table" />}
+                  className="align-middle"
+                />
 
-            {total > 10 && (
-              <PaginationBar
-                page={page}
-                totalPages={Math.ceil(total / 10)}
-                onPageChange={(p) => setPage(p)}
-              />
+                {total > 10 && (
+                  <PaginationBar
+                    page={page}
+                    totalPages={Math.ceil(total / 10)}
+                    onPageChange={(p) => setPage(p)}
+                  />
+                )}
+              </>
             )}
           </Tab.Container>
         </Card>
@@ -418,6 +687,85 @@ function ReimbursementManagement() {
               </Button>
               <Button variant="primary" type="submit" disabled={submitting}>
                 {submitting ? 'Submitting...' : 'Submit Claim'}
+              </Button>
+            </Modal.Footer>
+          </Form>
+        </Modal>
+
+        {/* Request Advance Modal */}
+        <Modal show={showAdvanceModal} onHide={() => setShowAdvanceModal(false)} centered>
+          <Modal.Header closeButton>
+            <Modal.Title>Request Salary / Expense Advance</Modal.Title>
+          </Modal.Header>
+          <Form onSubmit={handleSubmitAdvance}>
+            <Modal.Body>
+              <Form.Group className="mb-3">
+                <Form.Label>Purpose <span className="text-danger">*</span></Form.Label>
+                <Form.Control
+                  type="text"
+                  required
+                  placeholder="e.g. Client Site Travel Advance, Relocation"
+                  value={advanceForm.purpose}
+                  onChange={(e) => setAdvanceForm({ ...advanceForm, purpose: e.target.value })}
+                />
+              </Form.Group>
+              <Row>
+                <Col md={6}>
+                  <Form.Group className="mb-3">
+                    <Form.Label>Amount (₹) <span className="text-danger">*</span></Form.Label>
+                    <Form.Control
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      required
+                      placeholder="0.00"
+                      value={advanceForm.amount}
+                      onChange={(e) => setAdvanceForm({ ...advanceForm, amount: e.target.value })}
+                    />
+                  </Form.Group>
+                </Col>
+                <Col md={6}>
+                  <Form.Group className="mb-3">
+                    <Form.Label>Needed By <span className="text-danger">*</span></Form.Label>
+                    <Form.Control
+                      type="date"
+                      required
+                      value={advanceForm.neededByDate}
+                      onChange={(e) => setAdvanceForm({ ...advanceForm, neededByDate: e.target.value })}
+                    />
+                  </Form.Group>
+                </Col>
+              </Row>
+              <Form.Group className="mb-3">
+                <Form.Label>Repayment Tenure (Months)</Form.Label>
+                <Form.Select
+                  value={advanceForm.repaymentMonths}
+                  onChange={(e) => setAdvanceForm({ ...advanceForm, repaymentMonths: e.target.value })}
+                >
+                  {[1, 2, 3, 4, 6, 9, 12].map((m) => (
+                    <option key={m} value={String(m)}>
+                      {m} Month{m > 1 ? 's' : ''}
+                    </option>
+                  ))}
+                </Form.Select>
+              </Form.Group>
+              <Form.Group className="mb-3">
+                <Form.Label>Notes / Justification</Form.Label>
+                <Form.Control
+                  as="textarea"
+                  rows={3}
+                  placeholder="Provide additional context for your advance request..."
+                  value={advanceForm.reason}
+                  onChange={(e) => setAdvanceForm({ ...advanceForm, reason: e.target.value })}
+                />
+              </Form.Group>
+            </Modal.Body>
+            <Modal.Footer>
+              <Button variant="outline" onClick={() => setShowAdvanceModal(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" type="submit" disabled={advanceSubmitting}>
+                {advanceSubmitting ? 'Submitting...' : 'Submit Request'}
               </Button>
             </Modal.Footer>
           </Form>

@@ -63,7 +63,7 @@ function EducationViewProfile({
               <FaGraduationCap size={28} style={{ color: "var(--color-brand)" }} />
             </div>
             <div>
-              <div className="extra-small text-uppercase tracking-wider" style={{ color: "var(--color-brand)" }}>
+              <div className="extra-small text-uppercase tracking-wider" style={{ color: "#CBD5E1" }}>
                 Employee Educational Portfolio
               </div>
               <h5 className="fw-bold mb-0">Highest Qualification: {data.highestQualification || "UG"}</h5>

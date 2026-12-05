@@ -1,8 +1,9 @@
 import React from "react";
 import Button from "../Common/Button";
-import { Card, Row, Col, Form, Badge } from "react-bootstrap";
+import { Card, Form, Badge } from "react-bootstrap";
 import { FaTools, FaPlus, FaTrash, FaCheckCircle } from "react-icons/fa";
 import DocumentUploadBox from "./DocumentUploadBox";
+import PassingYearSelect from "./PassingYearSelect";
 import "./Education.css";
 
 function ITISection({
@@ -92,120 +93,101 @@ function ITISection({
             )}
           </div>
 
-          <Row className="g-3">
+          <div className="edu-form-grid">
             {/* Institute Name */}
-            <Col md={6} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  ITI Institute Name
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  placeholder="Enter ITI Institute Name"
-                  value={data.itiinstituteName || ""}
-                  onChange={(e) => onChange("itiinstituteName", e.target.value)}
-                  isInvalid={Boolean(errors.itiinstituteName)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.itiinstituteName}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                ITI Institute Name
+              </Form.Label>
+              <Form.Control
+                placeholder="Enter ITI Institute Name"
+                value={data.itiinstituteName || ""}
+                onChange={(e) => onChange("itiinstituteName", e.target.value)}
+                isInvalid={Boolean(errors.itiinstituteName)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.itiinstituteName}
+              </Form.Control.Feedback>
+            </Form.Group>
 
-            {/* Course / Trade */}
-            <Col md={6} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Trade / Course
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  placeholder="Enter ITI Trade / Course (e.g., Electrician, Fitter, Mechanic)"
-                  value={data.iticourse || ""}
-                  onChange={(e) => onChange("iticourse", e.target.value)}
-                  isInvalid={Boolean(errors.iticourse)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.iticourse}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            {/* Trade / Course */}
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Trade / Course
+              </Form.Label>
+              <Form.Control
+                placeholder="e.g., Electrician, Fitter, Mechanic"
+                value={data.iticourse || ""}
+                onChange={(e) => onChange("iticourse", e.target.value)}
+                isInvalid={Boolean(errors.iticourse)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.iticourse}
+              </Form.Control.Feedback>
+            </Form.Group>
 
             {/* Duration */}
-            <Col md={4} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Duration
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  placeholder="Enter Duration (e.g., 2 Years)"
-                  value={data.itiduration || ""}
-                  onChange={(e) => onChange("itiduration", e.target.value)}
-                  isInvalid={Boolean(errors.itiduration)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.itiduration}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Duration
+              </Form.Label>
+              <Form.Control
+                placeholder="e.g., 2 Years"
+                value={data.itiduration || ""}
+                onChange={(e) => onChange("itiduration", e.target.value)}
+                isInvalid={Boolean(errors.itiduration)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.itiduration}
+              </Form.Control.Feedback>
+            </Form.Group>
 
             {/* Year of Passing */}
-            <Col md={4} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Year of Passing
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  type="number"
-                  placeholder="Enter Passing Year (YYYY)"
-                  min="1960"
-                  max={new Date().getFullYear()}
-                  value={data.itiyearOfPassing || ""}
-                  onChange={(e) => onChange("itiyearOfPassing", e.target.value)}
-                  isInvalid={Boolean(errors.itiyearOfPassing)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.itiyearOfPassing}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Year of Passing
+              </Form.Label>
+              <PassingYearSelect
+                value={data.itiyearOfPassing}
+                onChange={(val) => onChange("itiyearOfPassing", val)}
+                isInvalid={Boolean(errors.itiyearOfPassing)}
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.itiyearOfPassing}
+              </Form.Control.Feedback>
+            </Form.Group>
 
-            {/* Percentage */}
-            <Col md={4} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Percentage (%)
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="100"
-                  placeholder="Enter Percentage (%)"
-                  value={data.itipercentage || ""}
-                  onChange={(e) => onChange("itipercentage", e.target.value)}
-                  isInvalid={Boolean(errors.itipercentage)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.itipercentage}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
-          </Row>
+            {/* Percentage / Grade */}
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Percentage / Grade
+              </Form.Label>
+              <Form.Control
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                placeholder="Enter Percentage (%)"
+                value={data.itipercentage || ""}
+                onChange={(e) => onChange("itipercentage", e.target.value)}
+                isInvalid={Boolean(errors.itipercentage)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.itipercentage}
+              </Form.Control.Feedback>
+            </Form.Group>
+          </div>
 
-          {/* Optional Document Upload */}
+          {/* Compact Document Upload */}
           {(onFileChange || docUrl || file || data.itiDocumentUrl || data.itiDocument) && (
             <div className="mt-3 pt-3 border-top">
               <DocumentUploadBox
-                label="Upload ITI Certificate / Marksheet (Optional)"
+                compact
+                label="Marksheet / Certificate (Optional)"
                 docUrl={docUrl || data.itiDocumentUrl || data.itiDocument}
                 file={file}
                 onFileChange={onFileChange}

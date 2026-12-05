@@ -1,24 +1,43 @@
 /* ==========================================================================
-   FeedbackAlert & Enterprise Notification System (FeedbackAlert.css)
-   Unified, accessible, modern alert callouts and floating toasts.
+   FeedbackAlert — unified white accent-bar notification style.
+
+   Every variant now uses the same surface as the global StateToast:
+   white card, 4px left stripe, circular status icon, bold 14px title and
+   13px description. Only the accent colours change per state.
    ========================================================================== */
 
 .app-notify {
+  --notify-stripe: #334155;
+  --notify-icon: #334155;
+  --notify-title: #0F172A;
+  --notify-body: #64748B;
+
+  position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   width: 100%;
-  padding: 12px 18px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
-  font-size: 13.5px;
-  line-height: 1.45;
-  box-shadow: 0 1px 3px rgba(15, 31, 24, 0.04), 0 0 0 1px rgba(0, 0, 0, 0.04);
-  margin-bottom: 16px;
-  animation: appNotifySlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   box-sizing: border-box;
-  transition: all 0.2s ease;
+  padding: 14px 16px;
+  background: #FFFFFF;
+  border: none;
+  border-radius: 0 10px 10px 0;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  line-height: 1.45;
+  overflow: hidden;
+  animation: appNotifySlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transition: box-shadow 0.15s ease;
+}
+
+.app-notify::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--notify-stripe);
 }
 
 @keyframes appNotifySlideIn {
@@ -32,189 +51,133 @@
   }
 }
 
-/* ── Floating Toast Mode (for action confirmations like "Task created") ── */
+/* Floating mode — same card, pinned to the top-right stack area. */
 .app-notify.app-notify-floating {
   position: fixed;
   top: 76px;
   right: 24px;
   width: auto;
   min-width: 320px;
-  max-width: min(460px, calc(100vw - 32px));
-  z-index: 10050;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+  max-width: min(400px, calc(100vw - 32px));
+  z-index: 9998;
   margin-bottom: 0;
-  animation: appToastSlideIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  backdrop-filter: blur(10px);
+  animation: appToastSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes appToastSlideIn {
   from {
     opacity: 0;
-    transform: translateX(24px) scale(0.97);
+    transform: translateX(24px);
   }
   to {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translateX(0);
   }
 }
 
-/* ── Icon Badge ── */
+/* ── Icon ── */
 .app-notify-icon {
-  flex-shrink: 0;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  font-size: 14px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.04);
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  color: var(--notify-icon);
+  box-shadow: none;
 }
 
-/* ── Content Body ── */
+/* ── Text stack ── */
 .app-notify-body {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding-right: 14px;
 }
 
-/* If message contains duplicate inline icons, suppress them */
 .app-notify-message > svg:first-child {
   display: none;
 }
 
 .app-notify-title {
-  font-weight: 600;
-  font-size: 13.5px;
+  font-size: 14px;
+  font-weight: 700;
   letter-spacing: -0.01em;
+  color: var(--notify-title);
 }
 
 .app-notify-message {
-  font-weight: 500;
-  font-size: 13.5px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--notify-body);
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
-/* ── Close Button ── */
+/* ── Dismiss ── */
 .app-notify-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
   flex-shrink: 0;
   border: none;
   background: transparent;
-  color: inherit;
-  opacity: 0.6;
-  font-size: 13px;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  display: flex;
+  color: #64748B;
+  font-size: 18px;
+  line-height: 1;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
   padding: 0;
-  margin-left: 6px;
+  transition: color 0.15s ease;
 }
 
 .app-notify-close:hover {
-  opacity: 1;
-  background: rgba(0, 0, 0, 0.08);
+  color: #0F172A;
 }
 
 /* ── Variants ── */
-
-/* 1. Success (Emerald / Forest) */
 .app-notify-success {
-  background-color: var(--status-success-tint, #ECFDF5);
-  border-color: var(--status-success-border, #A7F3D0);
-  color: #064E3B;
+  --notify-stripe: #00C853;
+  --notify-icon: #00C853;
+  --notify-title: #00C853;
+  --notify-body: #16A34A;
 }
 
-.app-notify-success .app-notify-icon {
-  background-color: rgba(16, 185, 129, 0.2);
-  color: var(--status-success, #059669);
+.app-notify-warning {
+  --notify-stripe: #FF9800;
+  --notify-icon: #FF9800;
+  --notify-title: #F59E0B;
+  --notify-body: #D97706;
 }
 
-.app-notify-success .app-notify-title {
-  color: #064E3B;
-}
-
-.app-notify-success .app-notify-message {
-  color: #065F46;
-}
-
-/* 2. Danger / Error (Rose / Crimson) */
 .app-notify-danger,
 .app-notify-error {
-  background-color: var(--status-danger-tint, #FEF2F2);
-  border-color: var(--status-danger-border, #FECACA);
-  color: #7F1D1D;
+  --notify-stripe: #E50914;
+  --notify-icon: #E50914;
+  --notify-title: #E50914;
+  --notify-body: #DC2626;
 }
 
-.app-notify-danger .app-notify-icon,
-.app-notify-error .app-notify-icon {
-  background-color: rgba(239, 68, 68, 0.18);
-  color: var(--status-danger, #DC2626);
+.app-notify-info,
+.app-notify-primary {
+  --notify-stripe: #334155;
+  --notify-icon: #334155;
+  --notify-title: #0F172A;
+  --notify-body: #64748B;
 }
 
-.app-notify-danger .app-notify-title,
-.app-notify-error .app-notify-title {
-  color: #7F1D1D;
-}
-
-.app-notify-danger .app-notify-message,
-.app-notify-error .app-notify-message {
-  color: #991B1B;
-}
-
-/* 3. Warning (Amber / Gold) */
-.app-notify-warning {
-  background-color: var(--status-warning-tint, #FFFBEB);
-  border-color: var(--status-warning-border, #FDE68A);
-  color: #78350F;
-}
-
-.app-notify-warning .app-notify-icon {
-  background-color: rgba(245, 158, 11, 0.2);
-  color: var(--status-warning, #D97706);
-}
-
-.app-notify-warning .app-notify-title {
-  color: #78350F;
-}
-
-.app-notify-warning .app-notify-message {
-  color: #92400E;
-}
-
-/* 4. Info (Sky / Navy) */
-.app-notify-info {
-  background-color: var(--status-info-tint, #F0F9FF);
-  border-color: var(--status-info-border, #BAE6FD);
-  color: #0C4A6E;
-}
-
-.app-notify-info .app-notify-icon {
-  background-color: rgba(14, 165, 233, 0.18);
-  color: var(--status-info, #0284C7);
-}
-
-.app-notify-info .app-notify-title {
-  color: #0C4A6E;
-}
-
-.app-notify-info .app-notify-message {
-  color: #0369A1;
-}
-
-/* Mobile responsive */
 @media (max-width: 576px) {
   .app-notify.app-notify-floating {
-    top: 68px;
+    top: 12px;
     right: 12px;
     left: 12px;
-    width: auto;
     min-width: 0;
     max-width: none;
   }

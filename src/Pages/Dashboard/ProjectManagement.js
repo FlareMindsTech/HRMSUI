@@ -60,10 +60,12 @@ import {
 } from '../../Api/Project/project';
 import { useSelector } from 'react-redux';
 import { selectAuthUser, selectAuthPermissions, useHasPermission } from '../../redux/slices/authSlice';
+import { buildAccessContext, isRuleAllowed } from '../../config/accessRules';
 import StatusBadge from '../../Components/Common/StatusBadge';
 import LoadingSpinner from '../../Components/Common/LoadingSpinner';
 import DataTable from '../../Components/Common/DataTable';
 import FeedbackAlert from '../../Components/Common/FeedbackAlert';
+import { toast } from '../../Components/Common/StateToast';
 import ConfirmModal from '../../Components/Common/ConfirmModal';
 import './ProjectManagement.css';
 
@@ -120,7 +122,10 @@ function ProjectManagement() {
 
   // Role & Capability determination
   const userPriority = user?.priority ?? user?.role?.priority;
-  const userPermissions = permissions || user?.permissions || [];
+  const userPermissions = useMemo(
+    () => permissions || user?.permissions || [],
+    [permissions, user?.permissions]
+  );
   const userRoleCode = user?.roleCode || user?.role?.roleCode;
 
   const isOwnerOrAdmin = userPriority === 1 || userPriority === 2 || userRoleCode === 'OWNER' || userRoleCode === 'ADMIN' || userPermissions.includes('*');
@@ -280,7 +285,13 @@ function ProjectManagement() {
       (projectDetails.projectManager && projectDetails.projectManager.toString() === currentUserId?.toString())
     )
   );
-  const canCreateProject = isOwnerOrAdmin || isProjectManager || hasPermission('project.create');
+  const access = useMemo(
+    () => buildAccessContext(user, [], userPermissions),
+    [user, userPermissions]
+  );
+  const canCreateProject =
+    !isReadOnlyProjectViewer &&
+    isRuleAllowed(access, { anyPermissions: ['projects.create', 'project.create'] });
   const canEditProject = (isOwnerOrAdmin || isCurrentProjectPM) && hasPermission('project.update');
   const canDeleteProject = (isOwnerOrAdmin || isCurrentProjectPM) && hasPermission('project.delete');
   const canAddMember = (isOwnerOrAdmin || isCurrentProjectPM) && hasPermission('project.add_member');
@@ -417,6 +428,33 @@ function ProjectManagement() {
       setProjectsLoading(false);
     }
   }, [isOwnerOrAdmin, isReadOnlyProjectViewer, fetchAllDashboardSprints]);
+
+  // All page-level project feedback uses the global unified StateToast system.
+  useEffect(() => {
+    if (!feedback?.message) return;
+    const type = feedback.type;
+    const kind =
+      type === 'danger' || type === 'error'
+        ? 'error'
+        : type === 'warning'
+          ? 'warning'
+          : type === 'success'
+            ? 'success'
+            : 'info';
+    toast[kind]('Projects', feedback.message);
+  }, [feedback]);
+
+  useEffect(() => {
+    if (!projectsError) return;
+    toast.error('Could not load projects', projectsError, {
+      id: 'projects-load-error',
+      action: { label: 'Retry', onClick: () => fetchProjects() },
+    });
+  }, [projectsError, fetchProjects]);
+
+  useEffect(() => {
+    if (myTasksError) toast.error('My tasks', myTasksError);
+  }, [myTasksError]);
 
   const handleImportData = async () => {
     if (!importDataText.trim()) {
@@ -623,6 +661,7 @@ function ProjectManagement() {
   // Project Handlers
   // ============================================================
   const openCreateProject = () => {
+    if (!canCreateProject) return;
     setEditingProjectId(null);
     setProjectForm(emptyProjectForm);
     if (isOwnerOrAdmin || isProjectManager) fetchEligiblePMs();
@@ -1316,16 +1355,6 @@ function ProjectManagement() {
   return (
     <PageShell className="pm-page-shell">
 
-      {feedback && (
-        <FeedbackAlert
-          variant={feedback.type}
-          onClose={() => setFeedback(null)}
-          dismissible
-          className="d-flex align-items-center gap-2 py-2 shadow-sm mb-3"
-          message={<>{feedback.type === 'success' ? <FaCheckCircle /> : <FaExclamationTriangle />}<span className="small">{feedback.message}</span></>}
-        />
-      )}
-
       {/* SVG Definitions for Bar Chart and Donut Gauge Patterns */}
       <svg width="0" height="0" className="d-none">
         <defs>
@@ -1363,23 +1392,6 @@ function ProjectManagement() {
           </div>
         }
       />
-
-      {currentView === 'projects' && projectsError && (
-        <FeedbackAlert
-          variant="danger"
-          className="d-flex align-items-center justify-content-between py-2 shadow-sm mb-3"
-          message={
-            <>
-              <span className="small d-flex align-items-center gap-2">
-                <FaExclamationTriangle /> {projectsError}
-              </span>
-              <Button size="sm" variant="danger" onClick={() => fetchProjects()}>
-                Retry
-              </Button>
-            </>
-          }
-        />
-      )}
 
       {currentView === 'projects' ? (
         !selectedProjectId ? (
@@ -1549,21 +1561,23 @@ function ProjectManagement() {
                           </Badge>
                         )}
                       </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon={FaPlus}
-                        onClick={() => {
-                          if (projects.length > 0) {
-                            selectProject(projects[0]);
-                            setActiveTab('sprints');
-                          } else {
-                            openCreateProject();
-                          }
-                        }}
-                      >
-                        New Sprint
-                      </Button>
+                      {((projects.length > 0 && canManageSprints) || (projects.length === 0 && canCreateProject)) && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon={FaPlus}
+                          onClick={() => {
+                            if (projects.length > 0) {
+                              selectProject(projects[0]);
+                              setActiveTab('sprints');
+                            } else {
+                              openCreateProject();
+                            }
+                          }}
+                        >
+                          New Sprint
+                        </Button>
+                      )}
                     </div>
 
                     {allDashboardSprints.length > 0 ? (
@@ -2622,11 +2636,6 @@ function ProjectManagement() {
                   </div>
                 )}
 
-                {/* Error */}
-                {myTasksError && (
-                  <FeedbackAlert variant="danger" className="py-2 small" message={myTasksError} />
-                )}
-
                 {/* Empty State */}
                 {!myTasksLoading && filteredMyTasks.length === 0 && (
                   <div className="text-center py-5 text-muted">
@@ -3322,16 +3331,18 @@ function ProjectManagement() {
                 className="border-start-0"
               />
             </InputGroup>
-            <Button
-              size="sm"
-              className="pm-btn-dark-pill flex-shrink-0"
-              onClick={() => {
-                setShowCategoryModal({ show: false, title: '', filter: 'all' });
-                openCreateProject();
-              }}
-            >
-              <FaPlus size={10} /> Create New Project
-            </Button>
+            {canCreateProject && (
+              <Button
+                size="sm"
+                className="pm-btn-dark-pill flex-shrink-0"
+                onClick={() => {
+                  setShowCategoryModal({ show: false, title: '', filter: 'all' });
+                  openCreateProject();
+                }}
+              >
+                <FaPlus size={10} /> Create New Project
+              </Button>
+            )}
           </div>
 
           {categoryModalProjects.length > 0 ? (

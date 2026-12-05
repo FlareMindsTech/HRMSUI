@@ -11,6 +11,7 @@ import {
   getContrastRatio,
   getLuminance,
 } from '../../utils/themeEngine';
+import { SAAS_NAME, SAAS_TAGLINE } from '../../config/brand';
 import './ThemeCustomizerModal.css';
 
 export default function ThemeCustomizerModal({
@@ -81,7 +82,7 @@ export default function ThemeCustomizerModal({
               Appearance &amp; Global Enterprise Theme
             </h2>
             <p className="th-theme-modal-subtitle">
-              Select one of the four curated enterprise color combinations to style the entire HRMS.
+              Select one of the four curated enterprise color combinations to style TopNavbar and Sidebar.
             </p>
           </div>
           <button
@@ -122,14 +123,14 @@ export default function ThemeCustomizerModal({
                       <div
                         className="th-preset-brand-swatch"
                         style={{ backgroundColor: preset.brand }}
-                        title={`Primary Button: ${preset.brand}`}
+                        title={`Active Pill / Accent: ${preset.brand}`}
                       />
                     </div>
                     <div className="d-flex align-items-center justify-content-between mt-2">
                       <div className="text-start">
                         <div className="th-preset-name">{preset.name}</div>
                         <div className="th-preset-hexes small text-muted" style={{ fontSize: '11px' }}>
-                          <span>Nav: {preset.ink}</span> · <span>Btn: {preset.brand}</span>
+                          <span>Nav: {preset.ink}</span> · <span>Pill: {preset.brand}</span>
                         </div>
                       </div>
                       {isSelected && (
@@ -186,8 +187,8 @@ export default function ThemeCustomizerModal({
               {/* Brand Picker */}
               <div className="th-picker-card">
                 <div className="th-picker-label">
-                  <span>PRIMARY BUTTON COLOR</span>
-                  <span className="micro-label">Action Controls</span>
+                  <span>ACTIVE PILL / ACCENT</span>
+                  <span className="micro-label">Navbar &amp; Sidebar Active Pill</span>
                 </div>
                 <div className="th-picker-input-group">
                   <input
@@ -200,7 +201,7 @@ export default function ThemeCustomizerModal({
                       setSelectedBtnText(lum > 0.4 ? '#0F172A' : '#FFFFFF');
                       setSelectedPresetId(null);
                     }}
-                    aria-label="Select primary button color"
+                    aria-label="Select active pill accent color"
                   />
                   <input
                     type="text"
@@ -216,7 +217,7 @@ export default function ThemeCustomizerModal({
                   />
                 </div>
                 <div className="th-picker-hint">
-                  Powers primary action buttons, active navigation states, and focus rings.
+                  Applies only to TopNavbar and Sidebar active item pills.
                 </div>
               </div>
             </div>
@@ -231,22 +232,22 @@ export default function ThemeCustomizerModal({
                   className="th-preview-sidebar-mini"
                   style={{ backgroundColor: selectedInk }}
                 >
-                  <span style={{ color: selectedBrand }}>T</span>
+                  <span style={{ color: selectedBrand }}>F</span>
                 </div>
                 <div className="th-preview-text-group">
                   <span
                     className="th-preview-primary-title"
                     style={{ color: selectedInk }}
                   >
-                    TeamHub Enterprise HRMS
+                    {SAAS_NAME} · {SAAS_TAGLINE}
                   </span>
                   <div className="d-flex align-items-center gap-2 mt-1">
                     <button
                       type="button"
                       className="btn btn-sm py-1 px-3 fw-bold"
                       style={{
-                        backgroundColor: selectedBrand,
-                        color: selectedBtnText,
+                        backgroundColor: '#1E293B',
+                        color: '#FFFFFF',
                         border: 'none',
                         borderRadius: '6px',
                         fontSize: '12px',
@@ -255,7 +256,7 @@ export default function ThemeCustomizerModal({
                       Primary Button
                     </button>
                     <span className="small text-muted">
-                      Card surfaces remain neutral white.
+                      Inside-page buttons and cards stay neutral.
                     </span>
                   </div>
                 </div>
@@ -263,7 +264,7 @@ export default function ThemeCustomizerModal({
 
               <div className="th-contrast-pill th-contrast-pass">
                 <MdCheckCircle size={14} />
-                <span>Button Contrast: {contrastRatio}:1 (WCAG AA Pass)</span>
+                <span>Active Pill Contrast: {contrastRatio}:1</span>
               </div>
             </div>
           </div>
@@ -278,8 +279,8 @@ export default function ThemeCustomizerModal({
             type="button"
             className="th-snap-apply-btn"
             style={{
-              backgroundColor: selectedBrand,
-              color: selectedBtnText,
+              backgroundColor: '#1E293B',
+              color: '#FFFFFF',
             }}
             onClick={handleApply}
           >

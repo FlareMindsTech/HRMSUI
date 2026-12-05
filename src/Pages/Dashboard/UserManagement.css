@@ -824,15 +824,47 @@
   transform: translateY(-1px);
 }
 
-/* ── KPI Stat Cards ── */
+/* ── Header Onboard Member CTA & Compact KPI Stat Cards ── */
+.user-mgmt-header-onboard-btn,
+.user-mgmt-header-onboard-btn.btn-ui {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 14px !important;
+  border-radius: 8px !important;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+  line-height: 1 !important;
+}
+
+.user-mgmt-header-onboard-btn .btn-ui-label {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 6px !important;
+  white-space: nowrap !important;
+  line-height: 1 !important;
+}
+
 .user-mgmt-kpi-card {
   background: var(--color-surface, #FFFFFF);
   border: 1px solid var(--ink-border, #E2E8F0);
-  border-radius: 14px;
-  padding: 1rem 1.2rem;
+  border-radius: 10px;
+  padding: 14px 18px;
   height: 100%;
   box-shadow: 0 2px 8px rgba(28, 29, 29, 0.03);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.user-mgmt-kpi-card.is-active {
+  border-color: var(--color-primary, #1E293B);
+  background: #FAFBFD;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary, #1E293B) 12%, transparent), 0 4px 12px rgba(15, 23, 42, 0.06);
 }
 
 .user-mgmt-kpi-card:hover {
@@ -958,13 +990,26 @@
   border-color: var(--ink-border, #E2E8F0) !important;
 }
 
-/* ── Compact Table Styling (Eliminating Horizontal Scrolling) ── */
+/* ── Compact 5-Column Table Styling (Zero Horizontal Scroll on Desktop) ── */
+.user-mgmt-table-wrap {
+  width: 100%;
+  overflow-x: visible;
+}
+
+@media (max-width: 1023px) {
+  .user-mgmt-table-wrap {
+    overflow-x: auto;
+  }
+}
+
 .user-mgmt-table {
   width: 100%;
+  min-width: 0 !important;
+  table-layout: auto;
 }
 
 .user-mgmt-table th {
-  padding: 0.75rem 0.95rem !important;
+  padding: 12px 10px !important;
   white-space: nowrap;
   vertical-align: middle;
   letter-spacing: 0.4px;
@@ -976,8 +1021,18 @@
   font-size: 0.72rem;
 }
 
+.user-mgmt-table th:first-child,
+.user-mgmt-table td:first-child {
+  padding-left: 18px !important;
+}
+
+.user-mgmt-table th:last-child,
+.user-mgmt-table td:last-child {
+  padding-right: 18px !important;
+}
+
 .user-mgmt-table td {
-  padding: 0.8rem 0.95rem !important;
+  padding: 12px 10px !important;
   vertical-align: middle;
   border-bottom: 1px solid var(--color-background, var(--ink-bg-canvas, #F8FAFC));
   overflow: hidden;
@@ -987,17 +1042,15 @@
   border-bottom: none;
 }
 
-/* Fluid column widths: profile + dept flex, pills size to content */
-.user-mgmt-th-emp { width: 26%; }
-.user-mgmt-th-code { width: 12%; }
-.user-mgmt-th-dept { width: 20%; }
-.user-mgmt-th-branch { width: 16%; }
-.user-mgmt-th-status { width: 10%; }
-.user-mgmt-th-role { width: 12%; }
-.user-mgmt-th-action { width: 4%; }
-.user-mgmt-users-table:has(.user-mgmt-th-action) .user-mgmt-th-action { width: 10%; }
-.user-mgmt-users-table:not(:has(.user-mgmt-th-action)) .user-mgmt-th-emp { width: 30%; }
-.user-mgmt-users-table:not(:has(.user-mgmt-th-action)) .user-mgmt-th-dept { width: 24%; }
+/* Balanced 5-column fluid widths */
+.user-mgmt-th-emp { width: 28%; }
+.user-mgmt-th-dept { width: 17%; }
+.user-mgmt-th-branch { width: 23%; }
+.user-mgmt-th-status { width: 13%; white-space: nowrap; }
+.user-mgmt-th-action { width: 1%; white-space: nowrap; }
+.user-mgmt-users-table:has(.user-mgmt-th-action) .user-mgmt-th-action { width: 1%; white-space: nowrap; }
+.user-mgmt-users-table:not(:has(.user-mgmt-th-action)) .user-mgmt-th-emp { width: 34%; }
+.user-mgmt-users-table:not(:has(.user-mgmt-th-action)) .user-mgmt-th-dept { width: 22%; }
 
 /* Zebra + hover: matches screenshot alternating rows */
 .user-mgmt-users-table tbody tr:nth-child(even) {
@@ -1007,9 +1060,10 @@
   background-color: #EDE9DE;
 }
 
-/* Employee profile cell: avatar + name block, vertically centered */
+/* Employee profile cell: avatar + name + inline EMP code + email */
 .user-mgmt-cell-emp {
   text-align: left;
+  max-width: 280px;
 }
 .user-mgmt-emp {
   display: flex;
@@ -1018,8 +1072,8 @@
   min-width: 0;
 }
 .user-mgmt-emp .user-mgmt-avatar-chip {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   font-size: 12px;
   border-radius: 10px;
 }
@@ -1027,9 +1081,15 @@
   min-width: 0;
   flex: 1;
 }
+.user-mgmt-emp-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .user-mgmt-emp-name {
   font-weight: 600;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   line-height: 1.25;
   color: var(--color-text, var(--ink-primary, #0F172A));
   white-space: nowrap;
@@ -1043,17 +1103,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
-/* Column alignment: code centered, status centered, rest left */
-.user-mgmt-cell-code {
-  text-align: left;
-}
-.user-mgmt-cell-status {
-  text-align: center;
-}
-.user-mgmt-cell-role,
+/* Column alignment */
+.user-mgmt-cell-status,
 .user-mgmt-cell-branch,
 .user-mgmt-cell-dept {
   text-align: left;
@@ -1062,18 +1116,19 @@
   text-align: right;
 }
 
-/* Employee code pill (pink on mint, like screenshot) */
+/* Employee code pill (inline beside name) */
 .user-mgmt-emp-code {
   display: inline-block;
+  flex-shrink: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.2px;
   color: var(--user-mgmt-neutral-dark);
   background: #FFFFFF;
   border: 1px solid var(--user-mgmt-border);
-  border-radius: 6px;
-  padding: 2px 8px;
+  border-radius: 5px;
+  padding: 1px 6px;
   white-space: nowrap;
 }
 
@@ -1108,8 +1163,11 @@
 .user-mgmt-status.status-active {
   background: var(--color-success, #16A34A);
 }
+.user-mgmt-status.status-no-account,
 .user-mgmt-status.status-no-login-account {
-  background: var(--color-warning, #E8930C);
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FDE68A;
 }
 .user-mgmt-status.status-blocked {
   background: var(--color-danger, #DC3545);
@@ -1214,19 +1272,55 @@
   color: var(--color-text, var(--ink-primary, #0F172A));
 }
 
-/* Action buttons: identical geometry, right-aligned */
-.user-mgmt-action-btn {
-  min-width: 132px;
-  height: 32px;
-  display: inline-flex !important;
+/* Action buttons: single-line inline-flex controls, compact 30px height */
+.user-mgmt-action-group {
+  display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 6px;
-  font-size: 0.78rem !important;
-  font-weight: 700 !important;
-  border-radius: 9999px !important;
-  white-space: nowrap;
+  flex-wrap: nowrap;
+}
+
+.user-mgmt-action-btn,
+.user-mgmt-action-btn.btn-ui,
+.user-mgmt-action-btn.btn-sm {
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 10px !important;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border-radius: 8px !important;
+  white-space: nowrap !important;
+  line-height: 1 !important;
+  width: auto !important;
+  flex-shrink: 0 !important;
   border: 1px solid transparent !important;
+}
+
+.user-mgmt-action-btn .btn-ui-label {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  white-space: nowrap !important;
+  line-height: 1 !important;
+}
+.user-mgmt-action-edit {
+  background: #FFFFFF !important;
+  border-color: #CBD5E1 !important;
+  color: var(--ink-primary, #0F172A) !important;
+}
+.user-mgmt-action-edit:hover {
+  background: #F8FAFC !important;
+  border-color: #94A3B8 !important;
+  color: var(--ink-primary, #0F172A) !important;
 }
 .user-mgmt-action-create {
   background: var(--color-primary) !important;

@@ -384,6 +384,7 @@ function ReportingHierarchySection({ lockedBranchId }) {
 
   const canManage =
     isSystemAdmin ||
+    hasPermission("people.hierarchy.update") ||
     hasPermission("reportingHierarchy.manage") ||
     hasPermission("reportingHierarchy.create") ||
     hasPermission("reportingHierarchy.update");

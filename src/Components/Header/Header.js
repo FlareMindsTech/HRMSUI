@@ -13,6 +13,7 @@ import { FaBuilding, FaCodeBranch, FaCheck } from 'react-icons/fa';
 import { useBranch } from '../../context/BranchContext';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthUser, selectIsSystemAdmin, logout, clearLocalSession } from '../../redux/slices/authSlice';
+import { SAAS_NAME, SAAS_LOGO } from '../../config/brand';
 import './Header.css';
 
 function Header({ isMobile }) {
@@ -77,8 +78,12 @@ function Header({ isMobile }) {
       {/* ── Left: Mobile Brand (or empty spacer) ── */}
       {isMobile ? (
         <div className="header-mobile-brand">
-          <span className="header-mobile-brand-icon">T</span>
-          <span className="header-mobile-brand-text">TeamHub</span>
+          <img
+            src={SAAS_LOGO}
+            alt={SAAS_NAME}
+            style={{ width: 24, height: 24, objectFit: 'contain', borderRadius: 6 }}
+          />
+          <span className="header-mobile-brand-text">{SAAS_NAME}</span>
         </div>
       ) : (
         <div className="header-left-spacer" />

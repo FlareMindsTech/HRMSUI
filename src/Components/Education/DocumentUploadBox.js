@@ -22,6 +22,7 @@ function DocumentUploadBox({
   accept = ".pdf,.jpg,.jpeg,.png",
   required = false,
   error = "",
+  compact = false,
 }) {
   const fileInputRef = useRef(null);
 
@@ -88,6 +89,123 @@ function DocumentUploadBox({
       onFileChange(e.dataTransfer.files[0]);
     }
   };
+
+  if (compact) {
+    const activeName = file ? file.name : docUrl ? getFileName(docUrl) : "";
+    return (
+      <div>
+        <div
+          className={`edu-compact-upload-bar ${error ? "has-error" : ""}`}
+          onDragOver={handleDragOver}
+          onDrop={handleDrop}
+        >
+          <div className="edu-compact-upload-meta">
+            <span
+              className="d-inline-flex align-items-center justify-content-center flex-shrink-0"
+              style={{ color: "#475569" }}
+            >
+              {file || docUrl ? (
+                getDocVisual(activeName).icon
+              ) : (
+                <FaFileUpload size={15} />
+              )}
+            </span>
+            <span className="small fw-semibold text-dark text-nowrap">
+              {label}
+              {required && <span className="text-danger ms-1">*</span>}
+            </span>
+            {activeName ? (
+              <span className="edu-compact-file-pill text-truncate" title={activeName}>
+                <FaCheckCircle size={11} className="flex-shrink-0" />
+                <span className="text-truncate">{activeName}</span>
+              </span>
+            ) : (
+              <span className="extra-small text-muted text-truncate d-none d-sm-inline">
+                PDF, JPG, PNG · Max 10MB
+              </span>
+            )}
+          </div>
+
+          <div className="edu-compact-upload-actions">
+            {!file && docUrl && (
+              <a
+                href={fullDocUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-sm d-inline-flex align-items-center"
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  color: "var(--ink-primary, #0F172A)",
+                  background: "#FFFFFF",
+                  border: "1px solid #CBD5E1",
+                  borderRadius: "6px",
+                  padding: "4px 10px",
+                  gap: "4px",
+                  textDecoration: "none",
+                }}
+              >
+                <FaEye size={11} /> View
+              </a>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm d-inline-flex align-items-center"
+              style={{
+                fontSize: "12px",
+                fontWeight: 600,
+                color: "var(--ink-primary, #0F172A)",
+                background: "#FFFFFF",
+                border: "1px solid #CBD5E1",
+                borderRadius: "6px",
+                padding: "4px 12px",
+                gap: "5px",
+              }}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {file || docUrl ? <FaSyncAlt size={10} /> : <FaFileUpload size={11} />}
+              {file || docUrl ? "Replace" : "Choose File"}
+            </button>
+            {(file || (docUrl && onFileRemove)) && onFileRemove && (
+              <button
+                type="button"
+                className="btn btn-sm d-inline-flex align-items-center justify-content-center"
+                style={{
+                  fontSize: "12px",
+                  color: "#DC2626",
+                  background: "#FFF5F5",
+                  border: "1px solid rgba(239, 68, 68, 0.3)",
+                  borderRadius: "6px",
+                  padding: "5px 8px",
+                }}
+                title="Remove File"
+                aria-label="Remove File"
+                onClick={onFileRemove}
+              >
+                <FaTrashAlt size={11} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          name={fieldName}
+          accept={accept}
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const picked = e.target.files?.[0];
+            if (picked && onFileChange) {
+              onFileChange(picked);
+            }
+            e.target.value = "";
+          }}
+        />
+        {error && <div className="text-danger extra-small mt-1">{error}</div>}
+      </div>
+    );
+  }
 
   return (
     <div className="mt-3">

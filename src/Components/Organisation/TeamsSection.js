@@ -88,9 +88,9 @@ function TeamsSection({ lockedBranchId }) {
     }
   }, [lockedBranchId]);
 
-  const canCreate = isSystemAdmin || hasPermission("team.create");
-  const canUpdate = isSystemAdmin || hasPermission("team.update");
-  const canDelete = isSystemAdmin || hasPermission("team.delete");
+  const canCreate = isSystemAdmin || hasPermission("people.teams.create") || hasPermission("team.create");
+  const canUpdate = isSystemAdmin || hasPermission("people.teams.update") || hasPermission("team.update");
+  const canDelete = isSystemAdmin || hasPermission("people.teams.delete") || hasPermission("team.delete");
 
   const loadTeams = useCallback(async () => {
     try {

@@ -487,6 +487,8 @@
   border: 1px solid var(--ink-border, #E2E8F0) !important;
   background-color: var(--ink-surface-subtle, #F8FAFC) !important;
   font-weight: 500 !important;
+  min-width: 132px !important;
+  padding-right: 28px !important;
   transition: all 0.2s ease;
 }
 
@@ -716,6 +718,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
   padding: 6px 10px;
   border-radius: 10px;
   background: var(--ink-surface-subtle, #F8FAFC);
@@ -726,6 +730,100 @@
 .onboarding-legend-item:hover {
   background: var(--ink-surface-subtle, #F8FAFC);
   border-color: var(--ink-border, #E2E8F0);
+}
+
+/* ── Guided 2-Step Onboarding Policy Setup & Flow Strip ── */
+.onboarding-policy-callout {
+  background: linear-gradient(135deg, #FFFBEB 0%, #FEF9E7 100%);
+  border: 1px solid #FDE68A;
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.onboarding-policy-callout.is-info {
+  background: linear-gradient(135deg, #EFF6FF 0%, #F8FAFC 100%);
+  border-color: #BFDBFE;
+}
+
+.onboarding-policy-callout-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FCD34D;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.onboarding-policy-callout.is-info .onboarding-policy-callout-icon {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border-color: #93C5FD;
+}
+
+.onboarding-flow-strip {
+  background: #FFFFFF;
+  border: 1px solid var(--ink-border, #E2E8F0);
+  border-radius: 12px;
+  padding: 9px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.onboarding-flow-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #0F172A;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.onboarding-flow-step-btn:hover {
+  background: #F1F5F9;
+  border-color: #94A3B8;
+}
+
+.onboarding-flow-chain {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: #475569;
+}
+
+.onboarding-flow-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .onboarding-dept-row {
@@ -935,15 +1033,21 @@
 }
 
 .onboarding-form .form-control,
-.onboarding-form .form-select {
-  min-height: 40px !important;
+.onboarding-form .form-select,
+.onboarding-scoped-modal .form-control,
+.onboarding-scoped-modal .form-select {
+  min-height: 38px !important;
+  font-size: 13px !important;
+  padding: 6px 12px !important;
 }
 
 .onboarding-form .form-control-sm,
-.onboarding-form .form-select-sm {
-  min-height: 38px !important;
+.onboarding-form .form-select-sm,
+.onboarding-scoped-modal .form-control-sm,
+.onboarding-scoped-modal .form-select-sm {
+  min-height: 36px !important;
   font-size: 13px !important;
-  padding: 6px 11px !important;
+  padding: 5px 10px !important;
 }
 
 .onboarding-form input.form-control-sm,
@@ -1447,16 +1551,48 @@
 /* ── Sticky Left Guided Stepper Rail & Responsive Form Grid ── */
 .onboarding-layout {
   display: grid !important;
-  grid-template-columns: 296px minmax(0, 1fr) !important;
+  grid-template-columns: 275px minmax(0, 1fr) !important;
   gap: 24px !important;
   align-items: start !important;
   position: relative !important;
   width: 100% !important;
+  max-width: 1360px !important;
+  margin: 0 auto !important;
+}
+
+.onboarding-personal-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+
+@media (max-width: 575px) {
+  .onboarding-personal-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
 }
 
 .onboarding-form {
   min-width: 0 !important;
   width: 100% !important;
+}
+
+.onboarding-wizard-card-body {
+  padding: 20px 24px !important;
+}
+
+.onboarding-form .row.g-3 {
+  --bs-gutter-x: 16px;
+  --bs-gutter-y: 16px;
+}
+
+.onboarding-scoped-modal .modal-dialog {
+  max-width: 1040px;
+}
+
+.onboarding-scoped-modal .modal-body {
+  padding: 20px 24px !important;
 }
 
 .onboarding-sidebar {
@@ -1514,13 +1650,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 11px;
+  gap: 8px;
+  padding: 9px 10px;
   border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary, #475569);
-  font-size: 12.5px;
+  font-size: 12.25px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
@@ -1540,8 +1676,8 @@
 }
 
 .onboarding-stepper-num {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -1879,14 +2015,14 @@
   background-color: #F1F5F9 !important;
 }
 
-@media (max-width: 1199px) {
+@media (max-width: 1199px) and (min-width: 1025px) {
   .onboarding-layout {
-    grid-template-columns: 256px minmax(0, 1fr) !important;
-    gap: 18px !important;
+    grid-template-columns: 268px minmax(0, 1fr) !important;
+    gap: 20px !important;
   }
 }
 
-@media (max-width: 991px) {
+@media (max-width: 1024px) {
   .onboarding-container {
     padding: 18px 20px 36px 20px !important;
   }
@@ -2647,6 +2783,22 @@ input[type="date"].is-invalid,
   padding-right: 10px !important;
 }
 
+/* ── Prevent validation '!' icon from colliding with <select> dropdown chevron ── */
+.onboarding-container .form-select,
+.onboarding-form .form-select,
+.onboarding-form select.form-select-sm {
+  padding-right: 32px !important;
+  background-position: right 0.65rem center !important;
+}
+
+.onboarding-container .form-select.is-invalid,
+.onboarding-form .form-select.is-invalid,
+.onboarding-form select.form-select-sm.is-invalid,
+.was-validated .onboarding-container .form-select:invalid {
+  padding-right: 38px !important;
+  background-position: right 0.65rem center, right 26px center !important;
+}
+
 
 /* ── Global Spacing & Gap Utilities ── */
 .gap-1\.5,
@@ -2688,7 +2840,7 @@ input[type="date"].is-invalid,
    Light Mode Only Standard — High Legibility & Zero Collateral Impact
    ========================================================================== */
 
-/* ── 1. Refined Executive KPI Metric Cards (No Decorative Gradients) ── */
+/* ── 1. Refined Executive KPI Metric Cards (Compact 14px 18px) ── */
 .onboarding-metric-card,
 .metric-purple,
 .metric-amber,
@@ -2696,8 +2848,8 @@ input[type="date"].is-invalid,
 .metric-emerald {
   background: var(--card-surface-bg, #FFFFFF) !important;
   border: 1px solid var(--ink-border, #E2E8F0) !important;
-  border-radius: 14px !important;
-  padding: 18px 20px !important;
+  border-radius: 10px !important;
+  padding: 14px 18px !important;
   position: relative !important;
   overflow: hidden !important;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
@@ -2741,11 +2893,12 @@ input[type="date"].is-invalid,
   color: #059669 !important;
 }
 
-.metric-label {
+.onboarding-metric-card .metric-label {
   font-size: 13px !important;
   font-weight: 600 !important;
   color: var(--ink-secondary, #64748B) !important;
-  margin-top: 10px !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
 }
 
 .metric-val {
@@ -2824,9 +2977,55 @@ input[type="date"].is-invalid,
   box-shadow: 0 4px 10px rgba(15, 23, 42, 0.14) !important;
 }
 
-/* ── 3. Recent Candidates Table & Layout Spacing ── */
+/* ── 3. Main Content Grid & Zero-Overflow Recent Candidates Table ── */
+.onboarding-dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 20px;
+  align-items: start;
+}
+
+.onboarding-dashboard-main,
+.onboarding-dashboard-aside {
+  min-width: 0;
+}
+
+.recent-candidates-card {
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+@media (max-width: 1100px) {
+  .onboarding-dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.onboarding-table-toolbar {
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 576px) {
+  .onboarding-table-toolbar {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+}
+
+.onboarding-table-container {
+  width: 100%;
+  overflow-x: visible;
+}
+
+@media (max-width: 767px) {
+  .onboarding-table-container {
+    overflow-x: auto;
+  }
+}
+
 .modern-onboarding-table {
   width: 100% !important;
+  table-layout: auto !important;
   border-collapse: separate !important;
   border-spacing: 0 !important;
 }
@@ -2837,14 +3036,14 @@ input[type="date"].is-invalid,
   color: var(--ink-secondary, #64748B) !important;
   letter-spacing: 0.04em !important;
   text-transform: uppercase !important;
-  padding: 10px 10px !important;
+  padding: 12px 12px !important;
   background: var(--ink-bg-canvas, #F8FAFC) !important;
   border-bottom: 1px solid var(--ink-border, #E2E8F0) !important;
   white-space: nowrap !important;
 }
 
 .modern-onboarding-table tbody td {
-  padding: 11px 10px !important;
+  padding: 12px 12px !important;
   vertical-align: middle !important;
   border-bottom: 1px solid var(--ink-border, #E2E8F0) !important;
   background: var(--card-surface-bg, #FFFFFF) !important;
@@ -2856,33 +3055,66 @@ input[type="date"].is-invalid,
 
 .modern-onboarding-table th:first-child,
 .modern-onboarding-table td:first-child {
-  width: 31% !important;
-  min-width: 165px !important;
+  max-width: 240px;
 }
 
 .modern-onboarding-table th:nth-child(2),
 .modern-onboarding-table td:nth-child(2) {
-  width: 22% !important;
-  min-width: 120px !important;
-}
-
-.modern-onboarding-table th:nth-child(3),
-.modern-onboarding-table td:nth-child(3) {
-  width: 17% !important;
-  min-width: 105px !important;
+  max-width: 175px;
 }
 
 .modern-onboarding-table th:nth-child(4),
-.modern-onboarding-table td:nth-child(4) {
-  width: 15% !important;
-  min-width: 92px !important;
-}
-
+.modern-onboarding-table td:nth-child(4),
 .modern-onboarding-table th:nth-child(5),
 .modern-onboarding-table td:nth-child(5) {
-  width: 15% !important;
-  min-width: 88px !important;
   white-space: nowrap !important;
+  width: 1%;
+}
+
+.onboarding-table-actions-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.onboarding-table-action-btn,
+.onboarding-table-action-btn.btn-ui,
+.onboarding-table-action-btn.btn-sm {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 12px !important;
+  border-radius: 8px !important;
+  background: #FFFFFF !important;
+  border: 1px solid #CBD5E1 !important;
+  color: #0F172A !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+  line-height: 1 !important;
+  flex-shrink: 0 !important;
+}
+
+.onboarding-table-action-btn:hover {
+  background: #F8FAFC !important;
+  border-color: #94A3B8 !important;
+  color: #0F172A !important;
+}
+
+.onboarding-table-action-btn .btn-ui-label {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  white-space: nowrap !important;
+  line-height: 1 !important;
 }
 
 .candidate-avatar-circle {
@@ -3009,6 +3241,8 @@ input[type="date"].is-invalid,
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
+  gap: 8px !important;
+  white-space: nowrap !important;
   padding: 6px 10px !important;
   border-radius: 8px !important;
   background: var(--ink-bg-canvas, #F8FAFC) !important;

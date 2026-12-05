@@ -10,6 +10,7 @@ const IdentityDetailsCard = ({
   onSave,
   saving,
   errors: externalErrors = {},
+  isMandatory = true,
 }) => {
   const [showAadhaar, setShowAadhaar] = useState(false);
   const [showPan, setShowPan] = useState(false);
@@ -104,9 +105,13 @@ const IdentityDetailsCard = ({
             <Badge style={{ backgroundColor: "#ECFDF5", color: "#065F46", border: "1px solid #A7F3D0" }} className="rounded-pill extra-small px-2.5 py-1">
               <FaCheck className="me-1" /> Added
             </Badge>
-          ) : (
+          ) : isMandatory ? (
             <Badge bg="warning-subtle" className="text-warning-emphasis border border-warning-subtle rounded-pill extra-small px-2.5 py-1">
-              Incomplete
+              Mandatory
+            </Badge>
+          ) : (
+            <Badge bg="secondary-subtle" className="text-secondary border border-secondary-subtle rounded-pill extra-small px-2.5 py-1">
+              Optional
             </Badge>
           )}
         </div>
@@ -119,7 +124,7 @@ const IdentityDetailsCard = ({
               <Col md={4} xs={12}>
                 <Form.Group>
                   <Form.Label className="extra-small fw-bold text-dark text-uppercase">
-                    Aadhaar Number *
+                    Aadhaar Number {isMandatory && <span className="text-danger">*</span>}
                   </Form.Label>
                   <Form.Control
                     size="sm"
@@ -145,7 +150,7 @@ const IdentityDetailsCard = ({
               <Col md={4} xs={12}>
                 <Form.Group>
                   <Form.Label className="extra-small fw-bold text-dark text-uppercase">
-                    PAN Number *
+                    PAN Number {isMandatory && <span className="text-danger">*</span>}
                   </Form.Label>
                   <Form.Control
                     size="sm"

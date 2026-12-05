@@ -15,6 +15,7 @@ import {
 } from './redux/slices/authSlice';
 import { buildAccessContext, getFirstAccessiblePath } from './config/accessRules';
 import { getAuthToken, setUnauthorizedHandler, setTenantHeaderProvider } from './config/api';
+import { SAAS_NAME, SAAS_LOGO } from './config/brand';
 import { store, tenantSessionReset } from './redux/store';
 import Layout from './Layout/Layout';
 import AccessBoundary from './Components/Common/AccessBoundary';
@@ -31,6 +32,7 @@ const Dashboard = lazy(() => import('./Pages/Dashboard/Dashboard'));
 const Organisation = lazy(() => import('./Pages/Dashboard/Organisation'));
 const BranchesPage = lazy(() => import('./Pages/Dashboard/BranchesPage'));
 const HrOnboarding = lazy(() => import('./Pages/Dashboard/HrOnboarding'));
+const CandidateWorkspacePage = lazy(() => import('./Pages/Dashboard/CandidateWorkspacePage'));
 const LeaveRequest = lazy(() => import('./Pages/Dashboard/LeaveRequest'));
 const Mis = lazy(() => import('./Pages/Dashboard/Mis'));
 const Payslip = lazy(() => import('./Pages/Dashboard/Payslip'));
@@ -48,6 +50,8 @@ const ApprovalWorkflows = lazy(() => import('./Pages/Dashboard/ApprovalWorkflows
 const AuditLogs = lazy(() => import('./Pages/Dashboard/AuditLogs'));
 const PlatformAdmin = lazy(() => import('./Pages/Dashboard/PlatformAdmin'));
 const SettingsPage = lazy(() => import('./Pages/Dashboard/SettingsPage'));
+const PeopleTeamsPage = lazy(() => import('./Pages/Dashboard/PeopleTeamsPage'));
+const PeopleHierarchyPage = lazy(() => import('./Pages/Dashboard/PeopleHierarchyPage'));
 
 const isAuthError = (payload) => {
   // 401 only — a 403 (AccessDenied with required* keys) must never bounce to
@@ -75,7 +79,22 @@ function App() {
   const permissions = useSelector(selectAuthPermissions);
   const [booted, setBooted] = useState(false);
 
-  // Central runtime-401 recovery, registered once.
+  // Central runtime-401 recovery & dynamic SaaS branding on mount.
+  useEffect(() => {
+    document.title = SAAS_NAME;
+    const ensureLink = (rel) => {
+      let el = document.querySelector(`link[rel="${rel}"]`);
+      if (!el) {
+        el = document.createElement('link');
+        el.rel = rel;
+        document.head.appendChild(el);
+      }
+      el.href = SAAS_LOGO;
+    };
+    ensureLink('icon');
+    ensureLink('apple-touch-icon');
+  }, []);
+
   useEffect(() => {
     setUnauthorizedHandler(() => {
       try {
@@ -295,13 +314,23 @@ function App() {
               <Route path="/settings/:subtab" element={<SettingsPage />} />
               <Route path="/organisation/settings" element={<Navigate to="/settings/organization" replace />} />
               <Route path="/organisation/branch-settings" element={<Navigate to="/settings/branches" replace />} />
+              <Route path="/organisation/teams" element={<Navigate to="/people/teams" replace />} />
+              <Route path="/organisation/hierarchy" element={<Navigate to="/people/hierarchy" replace />} />
+              <Route path="/organisation/reporting" element={<Navigate to="/people/hierarchy" replace />} />
+              <Route path="/organisation/reporting-hierarchy" element={<Navigate to="/people/hierarchy" replace />} />
               <Route path="/organisation/:section" element={<Organisation />} />
+              <Route path="/hr-onboarding" element={<HrOnboarding />} />
+              <Route path="/hr-onboarding/candidate/:id" element={<CandidateWorkspacePage />} />
               <Route path="/onboarding" element={<HrOnboarding />} />
               <Route path="/leave" element={<LeaveRequest />} />
               <Route path="/mis" element={<Mis />} />
               <Route path="/payslip" element={<Payslip />} />
-              <Route path="/users" element={<UserManagement />} />
-              <Route path="/roles" element={<UserManagement />} />
+              <Route path="/users" element={<UserManagement initialTab="users" />} />
+              <Route path="/people" element={<UserManagement initialTab="users" />} />
+              <Route path="/people/teams" element={<PeopleTeamsPage />} />
+              <Route path="/people/hierarchy" element={<PeopleHierarchyPage />} />
+              <Route path="/roles" element={<UserManagement initialTab="roles" />} />
+              <Route path="/password-governance" element={<UserManagement initialTab="security" />} />
               <Route path="/assets" element={<AssetManagement />} />
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/projects" element={<ProjectManagement />} />

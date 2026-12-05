@@ -2,7 +2,6 @@ import Button from '../../Components/Common/Button';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  MdCloudOff,
   MdRefresh,
   MdArrowBack,
   MdCheckCircle,
@@ -96,45 +95,35 @@ export default function ServerDownPage() {
   };
 
   return (
-    <div className="th-error-page-wrapper">
-      <div className="th-error-card th-server-card">
-        {/* Animated Server Graphic */}
-        <div className="th-error-icon-container">
-          <div className="th-server-lights-wrap">
-            <span className="th-srv-light th-light-red" />
-            <span className="th-srv-light th-light-amber" />
-            <span className="th-srv-light th-light-green" />
-          </div>
-          <div className="th-error-icon-circle th-server-icon-circle">
-            <FaServer className="th-error-svg" />
-          </div>
-          <div className="th-cloud-badge">
-            <MdCloudOff />
-          </div>
+    <div className="th-server-down-page">
+      <div className="th-server-card">
+        {/* Centered Warm Amber Server Icon Badge */}
+        <div className="th-server-icon-badge" aria-hidden="true">
+          <FaServer size={26} />
         </div>
 
         {/* HTTP Status Code Pill */}
-        <div className="th-error-status-badge th-server-badge">
+        <div className="th-server-status-pill">
           <span className="th-status-dot-server" />
           <span>503 · Service Unavailable</span>
         </div>
 
         {/* Friendly Heading & Description */}
-        <h1 className="th-error-title">Our Servers Are Catching Their Breath!</h1>
-        <p className="th-error-subtitle">
+        <h1 className="th-server-title">Our Servers Are Catching Their Breath!</h1>
+        <p className="th-server-subtitle">
           The application backend is temporarily taking a quick coffee break or undergoing routine
           maintenance. Our DevOps team has already been notified and is on it!
         </p>
 
         {/* Live Feedback Pill if testing */}
         {checkResult === 'failed' && (
-          <div className="th-error-alert th-alert-warning">
+          <div className="th-server-alert th-server-alert-warning" role="status">
             <MdErrorOutline size={18} />
-            <span>The server is still warming up. We'll automatically retry in a few seconds.</span>
+            <span>The server is still warming up. We&apos;ll automatically retry in a few seconds.</span>
           </div>
         )}
         {checkResult === 'success' && (
-          <div className="th-error-alert th-alert-success">
+          <div className="th-server-alert th-server-alert-success" role="status">
             <MdCheckCircle size={18} />
             <span>Server is online! Reconnecting your session...</span>
           </div>
@@ -142,7 +131,7 @@ export default function ServerDownPage() {
 
         {/* Live Cluster Service Health Status */}
         <div className="th-cluster-status-box">
-          <h4 className="th-troubleshoot-header">Cluster Service Status</h4>
+          <h4 className="th-cluster-header">Cluster Service Status</h4>
           <div className="th-cluster-grid">
             <div className="th-cluster-item">
               <span className="th-cluster-dot th-cluster-online" />
@@ -162,16 +151,18 @@ export default function ServerDownPage() {
               <span className="th-cluster-dot th-cluster-online" />
               <div className="th-cluster-info">
                 <span className="th-cluster-name">Authentication Vault</span>
-                <span className="th-cluster-desc">Encrypted & Safe</span>
+                <span className="th-cluster-desc">Encrypted &amp; Safe</span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Incident Reference Pill */}
+        {/* Support Reference Row */}
         <div className="th-incident-ref-box">
-          <span className="th-incident-label">Support Reference:</span>
-          <code className="th-incident-code">{incidentRef}</code>
+          <div className="th-incident-ref-meta">
+            <span className="th-incident-label">Support Reference</span>
+            <code className="th-incident-code">{incidentRef}</code>
+          </div>
           <button
             type="button"
             className="th-copy-btn"
@@ -179,15 +170,31 @@ export default function ServerDownPage() {
             title="Copy Reference Code"
           >
             <MdContentCopy size={13} />
-            {copiedRef ? 'Copied!' : 'Copy'}
+            <span>{copiedRef ? 'Copied!' : 'Copy'}</span>
           </button>
         </div>
 
         {/* Action Buttons */}
-        <div className="th-error-actions">
-          <Button variant="primary" icon={MdRefresh} loading={checking} onClick={testServer} disabled={checking || autoRedirecting}>{checking ? "Checking Server Health..." : "Check Server Connection"}</Button>
+        <div className="th-server-actions">
+          <Button
+            variant="primary"
+            className="th-server-primary-btn"
+            icon={MdRefresh}
+            loading={checking}
+            onClick={testServer}
+            disabled={checking || autoRedirecting}
+          >
+            {checking ? 'Checking Server Health...' : 'Check Server Connection'}
+          </Button>
 
-          <Button variant="secondary" icon={MdArrowBack} onClick={handleGoBack}>Back to Dashboard</Button>
+          <Button
+            variant="secondary"
+            className="th-server-secondary-btn"
+            icon={MdArrowBack}
+            onClick={handleGoBack}
+          >
+            Back to Dashboard
+          </Button>
         </div>
 
         {/* Auto Polling Timer Footer */}
@@ -199,20 +206,21 @@ export default function ServerDownPage() {
           </span>
         </div>
 
-        {/* Hardcore Diagnostic Toggle */}
+        {/* Diagnostic Toggle */}
         <div className="th-diagnostics-toggle-wrap">
           <button
             type="button"
-            className="th-diagnostics-toggle-btn"
+            className="th-server-diagnostics-btn"
             onClick={() => setShowDiagnostics(!showDiagnostics)}
+            aria-expanded={showDiagnostics}
           >
-            <MdDns size={14} />
-            {showDiagnostics ? 'Hide Server Diagnostics' : 'Show Server Diagnostics'}
+            <MdDns size={15} />
+            <span>{showDiagnostics ? 'Hide Server Diagnostics' : 'Show Server Diagnostics'}</span>
           </button>
         </div>
 
         {showDiagnostics && (
-          <div className="th-diagnostics-panel">
+          <div className="th-server-diagnostics-panel">
             <div className="th-diag-row">
               <span className="th-diag-label">Target API Host:</span>
               <span className="th-diag-val">{API_BASE_URL || 'Local / Configured Base'}</span>

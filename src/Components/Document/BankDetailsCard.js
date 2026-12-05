@@ -53,6 +53,7 @@ const BankDetailsCard = ({
   onPassbookPreview,
   onPassbookRemove,
   errors: externalErrors = {},
+  isMandatory = true,
 }) => {
   const [showAccountNo, setShowAccountNo] = useState(false);
   const [errors, setErrors] = useState({});
@@ -142,9 +143,13 @@ const BankDetailsCard = ({
             <Badge style={{ backgroundColor: "#ECFDF5", color: "#065F46", border: "1px solid #A7F3D0" }} className="rounded-pill extra-small px-2.5 py-1">
               <FaCheck className="me-1" /> Added
             </Badge>
-          ) : (
+          ) : isMandatory ? (
             <Badge bg="warning-subtle" className="text-warning-emphasis border border-warning-subtle rounded-pill extra-small px-2.5 py-1">
-              Incomplete
+              Mandatory
+            </Badge>
+          ) : (
+            <Badge bg="secondary-subtle" className="text-secondary border border-secondary-subtle rounded-pill extra-small px-2.5 py-1">
+              Optional
             </Badge>
           )}
         </div>
@@ -192,7 +197,7 @@ const BankDetailsCard = ({
               <Col md={6} xs={12}>
                 <Form.Group>
                   <Form.Label className="extra-small fw-bold text-dark text-uppercase">
-                    Account Number *
+                    Account Number {isMandatory && <span className="text-danger">*</span>}
                   </Form.Label>
                   <Form.Control
                     size="sm"
@@ -218,7 +223,7 @@ const BankDetailsCard = ({
               <Col md={6} xs={12}>
                 <Form.Group>
                   <Form.Label className="extra-small fw-bold text-dark text-uppercase">
-                    IFSC Code *
+                    IFSC Code {isMandatory && <span className="text-danger">*</span>}
                   </Form.Label>
                   <Form.Control
                     size="sm"

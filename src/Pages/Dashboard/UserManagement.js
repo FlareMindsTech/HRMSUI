@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import Button from "../../Components/Common/Button";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
@@ -81,7 +82,7 @@ import BranchAccessSelector from "../../Components/Common/BranchAccessSelector";
 import LoadingSpinner from "../../Components/Common/LoadingSpinner";
 import PaginationBar from "../../Components/Common/PaginationBar";
 import ConfirmModal from "../../Components/Common/ConfirmModal";
-import AppToast from "../../Components/Common/AppToast";
+import { toast } from "../../Components/Common/StateToast";
 import SearchInput from "../../Components/Common/SearchInput";
 import FilterSelect from "../../Components/Common/FilterSelect";
 import {
@@ -94,31 +95,60 @@ import {
 import "./UserManagement.css";
 
 function UserManagement({ initialTab = "users" }) {
+  const navigate = useNavigate();
   const currentUser = useSelector(selectAuthUser);
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
   const hasPermission = useHasPermission();
   const dispatch = useDispatch();
+
+  const roleCode = String(currentUser?.roleCode || "").toUpperCase();
+  const isOwnerOrSuperAdmin =
+    roleCode === "OWNER" ||
+    currentUser?.priority === 1 ||
+    currentUser?.isOwner === true;
+  const canCreateRole =
+    isOwnerOrSuperAdmin ||
+    hasPermission("control.roles.create") ||
+    hasPermission("people.roles.create") ||
+    hasPermission("role.create");
+  const canViewRoles =
+    isOwnerOrSuperAdmin ||
+    hasPermission("control.roles.view") ||
+    hasPermission("people.roles.view") ||
+    hasPermission("role.read") ||
+    isSystemAdmin;
+  const canCreateOnboarding =
+    isOwnerOrSuperAdmin ||
+    isSystemAdmin ||
+    hasPermission("onboarding.create");
+  const canViewSecurity =
+    isOwnerOrSuperAdmin ||
+    hasPermission("people.password_governance.view") ||
+    hasPermission("user.manage_status") ||
+    isSystemAdmin;
   // Post-mutation refresh must bypass the fetchAuth TTL so role/permission
   // changes revalidate immediately.
   const refreshAuthContext = () => dispatch(fetchAuth({ force: true }));
   const { organization, branches: contextBranches } = useBranch();
 
-  // ── Tab State: Exclusive rendering ("users" or "roles") ──
-  const [activeTab, setActiveTab] = useState(initialTab || "users");
-
-  useEffect(() => {
-    if (initialTab) {
-      setActiveTab(initialTab);
-    }
-  }, [initialTab]);
+  // ── View Mode: Exclusive single-purpose route ("users" | "roles" | "security") ──
+  const activeTab = initialTab || "users";
 
   // ── Roles & Catalog State ──
   // Shared RBAC masters live in the access slice (single guarded fetch) and
   // the user roster lives in the directory slice (single guarded fetch);
   // role filters, role forms, search/pagination and modals stay local.
   const users = useSelector(selectAllEmployees);
-  const roles = useSelector(selectRoles);
-  const assignableRoles = useSelector(selectAssignableRoles);
+  const rawRoles = useSelector(selectRoles);
+  const rawAssignableRoles = useSelector(selectAssignableRoles);
+  const roles = useMemo(
+    () => (rawRoles || []).filter((r) => String(r?.roleCode || "").toUpperCase() !== "SAAS_SUPER_ADMIN"),
+    [rawRoles]
+  );
+  const assignableRoles = useMemo(
+    () => (rawAssignableRoles || []).filter((r) => String(r?.roleCode || "").toUpperCase() !== "SAAS_SUPER_ADMIN"),
+    [rawAssignableRoles]
+  );
   const catalog = useSelector(selectPermissionCatalog);
   const menus = useSelector(selectAllMenus);
 
@@ -127,6 +157,15 @@ function UserManagement({ initialTab = "users" }) {
   const [modalLoading, setModalLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+
+  // All page-level feedback uses the global unified StateToast system.
+  useEffect(() => {
+    if (errorMessage) toast.error("Action required", errorMessage);
+  }, [errorMessage]);
+
+  useEffect(() => {
+    if (successMessage) toast.success("Success", successMessage);
+  }, [successMessage]);
 
   // ── Delete Role Confirm Modal State ──
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -163,7 +202,7 @@ function UserManagement({ initialTab = "users" }) {
   const [showTokenModal, setShowTokenModal] = useState(false);
 
   const loadPasswordResetData = useCallback(async () => {
-    if (!isSystemAdmin) return;
+    if (!canViewSecurity) return;
     setResetLoading(true);
     try {
       const [rulesRes, approvalsRes] = await Promise.allSettled([
@@ -183,7 +222,7 @@ function UserManagement({ initialTab = "users" }) {
     } finally {
       setResetLoading(false);
     }
-  }, [isSystemAdmin]);
+  }, [canViewSecurity]);
 
   useEffect(() => {
     if (activeTab === "security") {
@@ -280,10 +319,26 @@ function UserManagement({ initialTab = "users" }) {
 
   // ── Search & Filter State: Employee Directory ──
   const [userSearch, setUserSearch] = useState("");
-  // Default view shows completed (Active) accounts only — No Login Account
-  // rows are one filter change away (Login Status → All / Need Provisioning).
-  const [accountStatusFilter, setAccountStatusFilter] = useState("active");
+  // Default view shows all directory members (Active + Need Provisioning +
+  // Inactive/Blocked) so newly onboarded staff appear immediately on load.
+  const [accountStatusFilter, setAccountStatusFilter] = useState("all");
   const [roleFilter, setRoleFilter] = useState("all");
+  const [branchFilter, setBranchFilter] = useState("all");
+
+  const viewerBranch = useMemo(() => {
+    const vBId =
+      currentUser?.primaryBranchId?._id ||
+      currentUser?.primaryBranchId ||
+      currentUser?.branchId?._id ||
+      currentUser?.branchId;
+    if (vBId && contextBranches?.length) {
+      const match = contextBranches.find((b) => String(b._id || b.id) === String(vBId));
+      if (match) return match;
+    }
+    if (currentUser?.branch && typeof currentUser.branch === "object") return currentUser.branch;
+    if (contextBranches?.length === 1) return contextBranches[0];
+    return null;
+  }, [currentUser, contextBranches]);
 
   // ── Search & Filter State: Roles ──
   const [roleSearch, setRoleSearch] = useState("");
@@ -429,8 +484,7 @@ function UserManagement({ initialTab = "users" }) {
   const getMenuId = (m) => String(m?._id || "");
   // Platform containment for non-platform creators (backend blocks `*` and
   // `platform.*`; the UI stops offering them instead of failing on save).
-  const isPlatformCreator =
-    String(currentUser?.roleCode || "").toUpperCase() === "SAAS_SUPER_ADMIN" || (currentUser?.priority ?? 99) <= 0;
+  const isPlatformCreator = (currentUser?.priority ?? 99) <= 0;
   const grantablePerms = (perms) =>
     (perms || []).filter((p) => {
       const code = String(p?.permissionCode || "");
@@ -529,7 +583,7 @@ function UserManagement({ initialTab = "users" }) {
   const handleSaveRole = async (e) => {
     e.preventDefault();
     if (!roleForm.roleName.trim()) {
-      alert("Please enter a role name");
+      toast.warning("Role name required", "Please enter a role name.");
       return;
     }
     const preflight = validateRolePayload(currentUser, {
@@ -820,7 +874,30 @@ function UserManagement({ initialTab = "users" }) {
   const pendingProvisionCount = useMemo(() => {
     return users.filter((u) => !u.hasLoginAccess).length;
   }, [users]);
+  const inactiveOnlyCount = useMemo(() => {
+    return users.filter((u) => u.hasLoginAccess && !u.isActive && !u.isBlocked).length;
+  }, [users]);
+  const blockedUsersCount = useMemo(() => {
+    return users.filter((u) => u.hasLoginAccess && u.isBlocked).length;
+  }, [users]);
+  const inactiveOrSuspendedCount = inactiveOnlyCount + blockedUsersCount;
+  const protectedAccountsCount = useMemo(() => {
+    return users.filter((u) => u.hasLoginAccess && !u.isBlocked).length;
+  }, [users]);
   const configuredRolesCount = roles.length;
+  const systemRolesCount = useMemo(() => {
+    return roles.filter((role) =>
+      Boolean(
+        role.isSystemRole ||
+          role.priority <= 2 ||
+          ["OWNER", "ADMIN", "HR", "EMPLOYEE"].includes(role.roleCode)
+      )
+    ).length;
+  }, [roles]);
+  const customRolesCount = Math.max(0, configuredRolesCount - systemRolesCount);
+  const totalAssignedUsersCount = useMemo(() => {
+    return roles.reduce((sum, role) => sum + Number(role.userCount || 0), 0);
+  }, [roles]);
 
   // Locked backend keys: role and menu identity is ALWAYS _id (never id).
   const norm = (v) => String(v || "").toLowerCase().trim();
@@ -860,9 +937,27 @@ function UserManagement({ initialTab = "users" }) {
         if (!idMatch && !codeMatch) return false;
       }
 
+      // Branch Filter (Owner org-wide filter)
+      if (branchFilter !== "all") {
+        const uBranchId = String(
+          u.primaryBranch?._id ||
+            u.primaryBranchId?._id ||
+            u.primaryBranchId ||
+            u.branchId?._id ||
+            u.branchId ||
+            ""
+        );
+        const uBranchIds = Array.isArray(u.branchIds)
+          ? u.branchIds.map((b) => String(b?._id || b?.id || b))
+          : [];
+        if (uBranchId !== String(branchFilter) && !uBranchIds.includes(String(branchFilter))) {
+          return false;
+        }
+      }
+
       return true;
     });
-  }, [users, userSearch, accountStatusFilter, roleFilter, roles]);
+  }, [users, userSearch, accountStatusFilter, roleFilter, branchFilter, roles]);
 
   // ── Dynamic Pagination for Users ──
   const totalFilteredUsers = filteredUsers.length;
@@ -880,6 +975,24 @@ function UserManagement({ initialTab = "users" }) {
   // backend table — Owner: all except SAAS/OWNER, Admin: P>2 only, HR:
   // EMPLOYEE only). No authority → no button. Own record stays manageable.
   const canProvision = isSystemAdmin || hasPermission("user.provision_account");
+  const canEditMemberOnboarding =
+    currentUser?.priority === 1 ||
+    isOwnerOrSuperAdmin ||
+    isSystemAdmin ||
+    hasPermission("onboarding.update") ||
+    hasPermission("user.manage_roles") ||
+    hasPermission("user.provision_account");
+  const canEditMemberProfileAuthority = (u) => {
+    if (!canEditMemberOnboarding) return false;
+    const isTargetOwner = u.role?.priority === 1 || u.role?.roleCode === "OWNER" || u.isOwner === true;
+    const isOwnRecord =
+      String(u._id || u.id || "") &&
+      String(u._id || u.id || "") === String(currentUser?._id || currentUser?.id || "");
+    if (isTargetOwner) return isOwnRecord || currentUser?.priority === 1;
+    const hasRole = Boolean(u.role?.roleCode || u.role?.roleName);
+    return !hasRole || isOwnRecord || canAssignRole(currentUser, u.role);
+  };
+  const canEditOnboardingOf = (u) => canEditMemberProfileAuthority(u);
   const rowActionOf = (u) => {
     const hasAccount = u.hasLoginAccess === true;
     const isOwnerUser = u.role?.priority === 1 || u.role?.roleCode === "OWNER" || u.isOwner === true;
@@ -892,7 +1005,7 @@ function UserManagement({ initialTab = "users" }) {
     if (!hasAccount) return canProvision && inAuthority ? "create" : null;
     return canModify && inAuthority ? "manage" : null;
   };
-  const showActionColumn = paginatedUsers.some((u) => rowActionOf(u));
+  const showActionColumn = paginatedUsers.some((u) => Boolean(rowActionOf(u) || canEditOnboardingOf(u)));
 
   // Safe boundary check
   useEffect(() => {
@@ -1017,8 +1130,8 @@ function UserManagement({ initialTab = "users" }) {
     return "INACTIVE";
   };
   const LOGIN_STATUS_LABEL = {
-    NO_ACCOUNT: "No Login Account",
-    BLOCKED: "Blocked",
+    NO_ACCOUNT: "Not Provisioned",
+    BLOCKED: "Suspended",
     ACTIVE: "Active",
     INACTIVE: "Inactive",
   };
@@ -1079,14 +1192,30 @@ function UserManagement({ initialTab = "users" }) {
     );
   };
 
+  const pageMeta =
+    activeTab === "roles"
+      ? {
+          title: "Role Management",
+          subtitle: "Configure role-based access control (RBAC) and module CRUD permissions.",
+        }
+      : activeTab === "security"
+      ? {
+          title: "Password Reset Governance",
+          subtitle: "Govern employee credential resets, password policies, and account recovery.",
+        }
+      : {
+          title: "Members & Staff",
+          subtitle: "Manage your employee directory, login provisioning, and assigned roles.",
+        };
+
   return (
     <PageShell className="user-mgmt-page-shell">
       {/* ── Page Header ── */}
       <PageHeader
-        title="User & Role Management"
-        subtitle="Provision employee credentials, manage assigned roles, and configure organizational RBAC permissions."
+        title={pageMeta.title}
+        subtitle={pageMeta.subtitle}
         actions={
-          isSystemAdmin && activeTab === "roles" ? (
+          activeTab === "roles" && canCreateRole ? (
             <Button
               variant="primary"
               className="user-mgmt-create-btn d-inline-flex align-items-center gap-2 px-3 py-2 rounded-pill shadow-sm fw-semibold text-nowrap"
@@ -1094,188 +1223,316 @@ function UserManagement({ initialTab = "users" }) {
             >
               <FaPlus size={11} /> Create Custom Role
             </Button>
+          ) : activeTab === "users" && canCreateOnboarding ? (
+            <Button
+              variant="primary"
+              className="user-mgmt-header-onboard-btn"
+              onClick={() => navigate("/hr-onboarding")}
+            >
+              <FaPlus size={11} /> Onboard Member
+            </Button>
           ) : null
         }
       />
 
-      {/* ── Real Data KPI Summary Row (click a card to filter) ── */}
-      <Row className="g-3 mb-4">
-        <Col xs={6} md={3}>
-          <div
-            className="user-mgmt-kpi-card user-mgmt-kpi-clickable"
-            role="button"
-            tabIndex={0}
-            title="Show all employees"
-            onClick={() => {
-              setActiveTab("users");
-              setUserSearch("");
-              setAccountStatusFilter("all");
-              setRoleFilter("all");
-              setUserPage(1);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                setActiveTab("users");
+      {/* ── Dedicated Per-Page KPI Summary Row ── */}
+      {activeTab === "users" && (
+        <Row className="g-3 mb-4">
+          <Col xs={6} md={3}>
+            <div
+              className={`user-mgmt-kpi-card user-mgmt-kpi-clickable ${accountStatusFilter === "all" ? "is-active" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                setUserSearch("");
                 setAccountStatusFilter("all");
+                setRoleFilter("all");
                 setUserPage(1);
-              }
-            }}
-          >
-            <div className="d-flex align-items-center gap-3">
-              <div className="user-mgmt-kpi-icon icon-employees">
-                <FaUsers />
-              </div>
-              <div className="min-w-0">
-                <div className="user-mgmt-kpi-val text-dark">{totalEmployeesCount}</div>
-                <div className="user-mgmt-kpi-lbl">Total Employees</div>
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setUserSearch("");
+                  setAccountStatusFilter("all");
+                  setRoleFilter("all");
+                  setUserPage(1);
+                }
+              }}
+            >
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-employees">
+                  <FaUsers />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-dark">{totalEmployeesCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Total Employees</div>
+                </div>
               </div>
             </div>
-          </div>
-        </Col>
+          </Col>
 
-        <Col xs={6} md={3}>
-          <div
-            className="user-mgmt-kpi-card user-mgmt-kpi-clickable"
-            role="button"
-            tabIndex={0}
-            title="Show active logins"
-            onClick={() => {
-              setActiveTab("users");
-              setAccountStatusFilter("active");
-              setUserPage(1);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                setActiveTab("users");
+          <Col xs={6} md={3}>
+            <div
+              className={`user-mgmt-kpi-card user-mgmt-kpi-clickable ${accountStatusFilter === "active" ? "is-active" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
                 setAccountStatusFilter("active");
                 setUserPage(1);
-              }
-            }}
-          >
-            <div className="d-flex align-items-center gap-3">
-              <div className="user-mgmt-kpi-icon icon-active">
-                <FaUserCheck />
-              </div>
-              <div className="min-w-0">
-                <div className="user-mgmt-kpi-val text-success">{activeLoginsCount}</div>
-                <div className="user-mgmt-kpi-lbl">Active Logins</div>
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setAccountStatusFilter("active");
+                  setUserPage(1);
+                }
+              }}
+            >
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-active">
+                  <FaUserCheck />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-success">{activeLoginsCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Active Logins</div>
+                </div>
               </div>
             </div>
-          </div>
-        </Col>
+          </Col>
 
-        <Col xs={6} md={3}>
-          <div
-            className="user-mgmt-kpi-card user-mgmt-kpi-clickable"
-            role="button"
-            tabIndex={0}
-            title="Show employees needing provisioning"
-            onClick={() => {
-              setActiveTab("users");
-              setAccountStatusFilter("no-account");
-              setUserPage(1);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                setActiveTab("users");
+          <Col xs={6} md={3}>
+            <div
+              className={`user-mgmt-kpi-card user-mgmt-kpi-clickable ${accountStatusFilter === "no-account" ? "is-active" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
                 setAccountStatusFilter("no-account");
                 setUserPage(1);
-              }
-            }}
-          >
-            <div className="d-flex align-items-center gap-3">
-              <div className="user-mgmt-kpi-icon icon-provision">
-                <FaUserPlus />
-              </div>
-              <div className="min-w-0">
-                <div className="user-mgmt-kpi-val text-warning">{pendingProvisionCount}</div>
-                <div className="user-mgmt-kpi-lbl">Need Provisioning</div>
-              </div>
-            </div>
-          </div>
-        </Col>
-
-        <Col xs={6} md={3}>
-          <div
-            className="user-mgmt-kpi-card user-mgmt-kpi-clickable"
-            role="button"
-            tabIndex={0}
-            title="Open roles & permissions"
-            onClick={() => setActiveTab("roles")}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                setActiveTab("roles");
-              }
-            }}
-          >
-            <div className="d-flex align-items-center gap-3">
-              <div className="user-mgmt-kpi-icon icon-roles">
-                <FaShieldAlt />
-              </div>
-              <div className="min-w-0">
-                <div className="user-mgmt-kpi-val text-dark">{configuredRolesCount}</div>
-                <div className="user-mgmt-kpi-lbl">Configured Roles</div>
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setAccountStatusFilter("no-account");
+                  setUserPage(1);
+                }
+              }}
+            >
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-provision">
+                  <FaUserPlus />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-warning">{pendingProvisionCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Need Provisioning</div>
+                </div>
               </div>
             </div>
-          </div>
-        </Col>
-      </Row>
+          </Col>
 
-      {/* ── Page alerts as floating popup (single icon, auto-dismiss) ── */}
-      <AppToast
-        toast={
-          errorMessage
-            ? { variant: "danger", message: errorMessage }
-            : successMessage
-              ? { variant: "success", message: successMessage }
-              : null
-        }
-        onClose={() => {
-          setErrorMessage("");
-          setSuccessMessage("");
-        }}
-      />
+          <Col xs={6} md={3}>
+            <div
+              className={`user-mgmt-kpi-card user-mgmt-kpi-clickable ${accountStatusFilter === "inactive" || accountStatusFilter === "blocked" ? "is-active" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                setAccountStatusFilter(
+                  inactiveOnlyCount === 0 && blockedUsersCount > 0 ? "blocked" : "inactive"
+                );
+                setUserPage(1);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setAccountStatusFilter(
+                    inactiveOnlyCount === 0 && blockedUsersCount > 0 ? "blocked" : "inactive"
+                  );
+                  setUserPage(1);
+                }
+              }}
+            >
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-roles">
+                  <FaLock />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-dark">{inactiveOrSuspendedCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Inactive / Suspended</div>
+                </div>
+              </div>
+            </div>
+          </Col>
+        </Row>
+      )}
 
-      {/* ── Section Navigation Tabs (Exclusive Section View) ── */}
-      <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4 pb-1">
-        <div className="user-mgmt-nav-wrapper">
-          <button
-            type="button"
-            className={`user-mgmt-nav-tab ${activeTab === "users" ? "active" : ""}`}
-            onClick={() => setActiveTab("users")}
-          >
-            <FaUsers className="me-2 flex-shrink-0" /> <span>Employee Directory & Accounts</span>
-            <span className="user-mgmt-tab-count ms-2">({users.length})</span>
-          </button>
+      {activeTab === "roles" && (
+        <Row className="g-3 mb-4">
+          <Col xs={6} md={3}>
+            <div
+              className="user-mgmt-kpi-card user-mgmt-kpi-clickable"
+              role="button"
+              tabIndex={0}
+              title="Show all roles"
+              onClick={() => {
+                setRoleSearch("");
+                setRoleTypeFilter("all");
+                setRolePage(1);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setRoleSearch("");
+                  setRoleTypeFilter("all");
+                  setRolePage(1);
+                }
+              }}
+            >
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-roles">
+                  <FaShieldAlt />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-dark">{configuredRolesCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Configured Roles</div>
+                </div>
+              </div>
+            </div>
+          </Col>
 
-          {isSystemAdmin && (
-            <>
-              <button
-                type="button"
-                className={`user-mgmt-nav-tab ${activeTab === "roles" ? "active" : ""}`}
-                onClick={() => setActiveTab("roles")}
-              >
-                <FaShieldAlt className="me-2 flex-shrink-0" /> <span>Roles & Permissions Architecture</span>
-                <span className="user-mgmt-tab-count ms-2">({roles.length})</span>
-              </button>
-              <button
-                type="button"
-                className={`user-mgmt-nav-tab ${activeTab === "security" ? "active" : ""}`}
-                onClick={() => setActiveTab("security")}
-              >
-                <FaKey className="me-2 flex-shrink-0" /> <span>Password Reset Governance</span>
-                {resetApprovals.length > 0 && (
-                  <span className="badge bg-warning text-dark ms-2">{resetApprovals.length}</span>
-                )}
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+          <Col xs={6} md={3}>
+            <div
+              className="user-mgmt-kpi-card user-mgmt-kpi-clickable"
+              role="button"
+              tabIndex={0}
+              title="Filter system core roles"
+              onClick={() => {
+                setRoleTypeFilter("system");
+                setRolePage(1);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setRoleTypeFilter("system");
+                  setRolePage(1);
+                }
+              }}
+            >
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-employees">
+                  <FaUserShield />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-dark">{systemRolesCount}</div>
+                  <div className="user-mgmt-kpi-lbl">System Core Roles</div>
+                </div>
+              </div>
+            </div>
+          </Col>
+
+          <Col xs={6} md={3}>
+            <div
+              className="user-mgmt-kpi-card user-mgmt-kpi-clickable"
+              role="button"
+              tabIndex={0}
+              title="Filter custom roles"
+              onClick={() => {
+                setRoleTypeFilter("custom");
+                setRolePage(1);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setRoleTypeFilter("custom");
+                  setRolePage(1);
+                }
+              }}
+            >
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-provision">
+                  <FaCog />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-dark">{customRolesCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Custom Roles</div>
+                </div>
+              </div>
+            </div>
+          </Col>
+
+          <Col xs={6} md={3}>
+            <div className="user-mgmt-kpi-card">
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-active">
+                  <FaUsers />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-success">{totalAssignedUsersCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Total Assigned Users</div>
+                </div>
+              </div>
+            </div>
+          </Col>
+        </Row>
+      )}
+
+      {activeTab === "security" && (
+        <Row className="g-3 mb-4">
+          <Col xs={6} md={3}>
+            <div className="user-mgmt-kpi-card">
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-active">
+                  <FaUserCheck />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-success">{activeLoginsCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Active Logins</div>
+                </div>
+              </div>
+            </div>
+          </Col>
+
+          <Col xs={6} md={3}>
+            <div className="user-mgmt-kpi-card">
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-provision">
+                  <FaKey />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-warning">{resetApprovals.length}</div>
+                  <div className="user-mgmt-kpi-lbl">Pending Reset Requests</div>
+                </div>
+              </div>
+            </div>
+          </Col>
+
+          <Col xs={6} md={3}>
+            <div className="user-mgmt-kpi-card">
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-employees">
+                  <FaUserPlus />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-dark">{pendingProvisionCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Need Provisioning</div>
+                </div>
+              </div>
+            </div>
+          </Col>
+
+          <Col xs={6} md={3}>
+            <div className="user-mgmt-kpi-card">
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-roles">
+                  <FaShieldAlt />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-dark">{protectedAccountsCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Protected Accounts</div>
+                </div>
+              </div>
+            </div>
+          </Col>
+        </Row>
+      )}
 
       {/* ── Section 1: Employee Directory & Account Provisioning ── */}
       {activeTab === "users" && (
@@ -1307,7 +1564,7 @@ function UserManagement({ initialTab = "users" }) {
                   setAccountStatusFilter(e.target.value);
                   setUserPage(1);
                 }}
-                placeholder="Login Status"
+                placeholder="All Login Statuses"
                 className="shadow-none user-mgmt-ctrl"
                 options={[
                   { value: "active", label: "Active Logins Only" },
@@ -1331,20 +1588,50 @@ function UserManagement({ initialTab = "users" }) {
                 className="shadow-none user-mgmt-ctrl"
                 options={(assignableByPriority.length ? assignableByPriority : rolesByPriority).map((r) => ({
                   value: getRoleOptionId(r) || r.roleCode,
-                  label: `${r.roleName} (${r.roleCode})`,
+                  label:
+                    String(r.roleCode || "").toUpperCase() === "OWNER"
+                      ? `Owner (Super Admin) (${r.roleCode})`
+                      : `${r.roleName} (${r.roleCode})`,
                 }))}
               />
 
+              {/* Branch Filter (OWNER) vs Read-Only Branch Scope Pill (Branch Admin / Staff) */}
+              {isOwnerOrSuperAdmin ? (
+                <FilterSelect
+                  value={branchFilter}
+                  onChange={(e) => {
+                    setBranchFilter(e.target.value);
+                    setUserPage(1);
+                  }}
+                  placeholder="All Branches"
+                  className="shadow-none user-mgmt-ctrl"
+                  options={(contextBranches || []).map((b) => ({
+                    value: String(b._id || b.id),
+                    label: `${b.branchName} (${b.branchCode || (b.branchType === "HEAD_OFFICE" ? "HQ" : "BR")})`,
+                  }))}
+                />
+              ) : (
+                <span
+                  className="badge bg-light text-dark border px-2.5 py-1.5 d-inline-flex align-items-center gap-1.5 rounded-pill"
+                  style={{ fontSize: "12px", fontWeight: 600 }}
+                >
+                  <FaCodeBranch size={11} className="text-success" />
+                  Branch Scope: {viewerBranch?.branchName || currentUser?.branchName || "Assigned Branch"} (
+                  {viewerBranch?.branchCode || currentUser?.branchCode || "BR"})
+                </span>
+              )}
+
               {/* Reset Filter Button */}
-              {(userSearch || accountStatusFilter !== "active" || roleFilter !== "all") && (
+              {(userSearch || accountStatusFilter !== "all" || roleFilter !== "all" || branchFilter !== "all") && (
                 <Button
                   variant="outline"
                   size="sm"
                   className="user-mgmt-ctrl d-inline-flex align-items-center gap-1"
                   onClick={() => {
                     setUserSearch("");
-                    setAccountStatusFilter("active");
+                    setAccountStatusFilter("all");
                     setRoleFilter("all");
+                    setBranchFilter("all");
                     setUserPage(1);
                   }}
                 >
@@ -1355,7 +1642,7 @@ function UserManagement({ initialTab = "users" }) {
           </div>
 
           {/* Table Container */}
-          <div className="table-responsive">
+          <div className="user-mgmt-table-wrap">
             {loading ? (
               <div className="text-center py-5">
                 <LoadingSpinner color="success" size="sm" />
@@ -1370,14 +1657,12 @@ function UserManagement({ initialTab = "users" }) {
               <Table hover align="middle" className="mb-0 small user-mgmt-table user-mgmt-users-table">
                 <thead className="table-light extra-small text-uppercase text-muted">
                   <tr>
-                    <th className="ps-3 ps-md-4 text-start user-mgmt-th-emp">Employee</th>
-                    <th className="text-start user-mgmt-th-code">Employee Code</th>
-                    <th className="text-start user-mgmt-th-dept">Department / Role</th>
-                    <th className="text-start user-mgmt-th-branch">Branch Access</th>
-                    <th className="text-center user-mgmt-th-status">Login Status</th>
-                    <th className="text-start user-mgmt-th-role">Assigned Role</th>
+                    <th className="text-start user-mgmt-th-emp">Employee</th>
+                    <th className="text-start user-mgmt-th-dept">Department</th>
+                    <th className="text-start user-mgmt-th-branch">Branch &amp; Role</th>
+                    <th className="text-start user-mgmt-th-status">Status</th>
                     {showActionColumn && (
-                      <th className="text-end pe-3 pe-md-4 user-mgmt-th-action">Account Action</th>
+                      <th className="text-end user-mgmt-th-action">Actions</th>
                     )}
                   </tr>
                 </thead>
@@ -1393,17 +1678,28 @@ function UserManagement({ initialTab = "users" }) {
                       : Array.isArray(u.branches)
                       ? u.branches.length
                       : 0;
+                    const branchObj =
+                      (u.primaryBranch && typeof u.primaryBranch === "object" ? u.primaryBranch : null) ||
+                      (u.primaryBranchId && typeof u.primaryBranchId === "object" ? u.primaryBranchId : null) ||
+                      (u.branchId && typeof u.branchId === "object" ? u.branchId : null) ||
+                      contextBranches.find((b) => String(b._id || b.id) === String(u.primaryBranchId || u.primaryBranch || u.branchId)) ||
+                      null;
                     const pBranchName =
-                      u.primaryBranch?.branchName ||
-                      u.primaryBranchId?.branchName ||
+                      branchObj?.branchName ||
                       u.primaryBranchName ||
-                      contextBranches.find((b) => String(b._id) === String(u.primaryBranchId || u.primaryBranch))?.branchName ||
-                      contextBranches.find((b) => String(b._id) === String(u.branchId))?.branchName ||
-                      (isOrgWide ? "" : "Unassigned");
+                      u.branchName ||
+                      (isOrgWide ? "Head Office" : "Unassigned");
+                    const pBranchCode =
+                      branchObj?.branchCode ||
+                      u.primaryBranchCode ||
+                      u.branchCode ||
+                      (isOrgWide || branchObj?.branchType === "HEAD_OFFICE" ? "HQ" : "");
+                    const branchBadgeLabel = pBranchCode ? `${pBranchName} · ${pBranchCode}` : pBranchName;
+                    const fullName = `${u.firstName || ""} ${u.lastName || ""}`.trim() || "Employee";
 
                     return (
                       <tr key={u._id || u.id} className="user-mgmt-row">
-                        <td className="ps-3 ps-md-4 user-mgmt-cell-emp">
+                        <td className="user-mgmt-cell-emp">
                           <div className="user-mgmt-emp">
                             <div
                               className={`user-mgmt-avatar-chip ${hasAccount ? "account-active" : "account-none"}`}
@@ -1411,79 +1707,84 @@ function UserManagement({ initialTab = "users" }) {
                               {initials}
                             </div>
                             <div className="user-mgmt-emp-id">
-                              <div className="user-mgmt-emp-name">
-                                {u.firstName} {u.lastName}
+                              <div className="user-mgmt-emp-name-row">
+                                <span className="user-mgmt-emp-name" title={fullName}>
+                                  {fullName}
+                                </span>
+                                {u.employeeCode && (
+                                  <span className="user-mgmt-emp-code">{u.employeeCode}</span>
+                                )}
                               </div>
-                              <div className="user-mgmt-emp-email" title={u.email}>{u.email}</div>
+                              <div className="user-mgmt-emp-email" title={u.email}>{u.email || "—"}</div>
                             </div>
                           </div>
                         </td>
-                        <td className="user-mgmt-cell-code">
-                          <span className="user-mgmt-emp-code">{u.employeeCode || "—"}</span>
-                        </td>
                         <td className="user-mgmt-cell-dept">
-                          <div className="small text-dark fw-medium text-truncate">{u.department || "General"}</div>
+                          <div className="small text-dark fw-semibold text-truncate">{u.department || "General"}</div>
                           <div className="extra-small text-muted text-truncate">{u.designation || "Employee"}</div>
                         </td>
                         <td className="user-mgmt-cell-branch">
-                          {isOrgWide ? (
-                            <div>
-                              <span className="user-mgmt-org-pill">
-                                <FaBuilding size={9} className="me-1" /> ALL BRANCHES
+                          <div className="d-flex align-items-center gap-1.5 flex-wrap">
+                            {isOrgWide ? (
+                              <span className="user-mgmt-org-pill" title={`${branchBadgeLabel} · Org-wide Access`}>
+                                <FaBuilding size={9} className="me-1" /> {branchBadgeLabel}
                               </span>
-                              <div className="extra-small text-muted mt-0.5">Org-wide Access</div>
-                            </div>
-                          ) : (
-                            <div>
-                              <div className="d-flex align-items-center gap-1">
-                                <span className="user-mgmt-branch-pill" title={pBranchName}>
-                                  <FaCodeBranch size={9} className="me-1 text-success" />
-                                  {pBranchName}
-                                </span>
-                              </div>
-                              {branchCount > 1 ? (
-                                <div className="extra-small text-muted mt-0.5">
-                                  +{branchCount - 1} additional branch{branchCount - 1 > 1 ? "es" : ""}
-                                </div>
-                              ) : (
-                                <div className="extra-small text-muted mt-0.5">Single Branch</div>
-                              )}
-                            </div>
-                          )}
+                            ) : (
+                              <span className="user-mgmt-branch-pill" title={branchBadgeLabel}>
+                                <FaCodeBranch size={9} className="me-1 text-success" />
+                                {branchBadgeLabel}
+                              </span>
+                            )}
+                            {!isOrgWide && branchCount > 1 && (
+                              <span className="extra-small text-muted fw-medium">+{branchCount - 1}</span>
+                            )}
+                          </div>
+                          <div className="mt-1">
+                            {u.role ? (
+                              <span
+                                className={`user-mgmt-role-plain ${u.role.priority === 1 ? "role-p1" : u.role.priority === 2 ? "role-p2" : "role-staff"}`}
+                              >
+                                <FaKey size={9} className="me-1" />
+                                {(u.role.roleName || "Employee").toUpperCase()}
+                              </span>
+                            ) : (
+                              <span className="text-muted extra-small">Not Assigned</span>
+                            )}
+                          </div>
                         </td>
                         <td className="text-nowrap user-mgmt-cell-status">
                           <span className={`user-mgmt-status status-${loginStatusOf(u).toLowerCase().replace(/_/g, "-")}`}>
                             {LOGIN_STATUS_LABEL[loginStatusOf(u)]}
                           </span>
                         </td>
-                        <td className="user-mgmt-cell-role">
-                          {u.role ? (
-                            <span
-                              className={`user-mgmt-role-plain ${u.role.priority === 1 ? "role-p1" : u.role.priority === 2 ? "role-p2" : "role-staff"}`}
-                            >
-                              <FaKey size={10} className="me-1" />
-                              {(u.role.roleName || "Employee").toUpperCase()}
-                            </span>
-                          ) : (
-                            <span className="text-muted extra-small">Not Assigned</span>
-                          )}
-                        </td>
                         {showActionColumn && (
-                        <td className="text-end pe-3 pe-md-4 text-nowrap user-mgmt-cell-action">
-                          {action === "create" && (
+                        <td className="text-end text-nowrap user-mgmt-cell-action">
+                          <div className="user-mgmt-action-group">
+                            {canEditOnboardingOf(u) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="user-mgmt-action-btn user-mgmt-action-edit"
+                                onClick={() => navigate(`/hr-onboarding?editId=${u._id || u.id}`)}
+                              >
+                                <FaEdit size={11} /> Edit
+                              </Button>
+                            )}
+                            {action === "create" && (
                               <Button size="sm" variant="primary" className="user-mgmt-action-btn user-mgmt-action-create"
                                 onClick={() => handleOpenProvisionModal(u)}
                               >
                                 <FaUserPlus size={11} /> Create Account
                               </Button>
-                          )}
-                          {action === "manage" && (
+                            )}
+                            {action === "manage" && (
                               <Button size="sm" variant="outline" className="user-mgmt-action-btn user-mgmt-action-manage"
                                 onClick={() => handleOpenManageModal(u)}
                               >
                                 <FaCog size={11} /> Manage
                               </Button>
-                          )}
+                            )}
+                          </div>
                         </td>
                         )}
                       </tr>
@@ -1499,8 +1800,8 @@ function UserManagement({ initialTab = "users" }) {
         </Card>
       )}
 
-      {/* ── Section 2: Roles & Permissions Architecture (Admin / Owner Only) ── */}
-      {isSystemAdmin && activeTab === "roles" && (
+      {/* ── Section 2: Roles & Permissions Architecture ── */}
+      {canViewRoles && activeTab === "roles" && (
         <Card className="user-mgmt-table-card border-0 shadow-sm overflow-hidden mb-4">
           {/* Header & Filter Bar */}
           <div className="user-mgmt-filter-header d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -1606,7 +1907,11 @@ function UserManagement({ initialTab = "users" }) {
                               size={14}
                             />
                             <div className="min-w-0">
-                              <div className="fw-bold text-dark text-truncate">{role.roleName}</div>
+                              <div className="fw-bold text-dark text-truncate">
+                                {String(role.roleCode || "").toUpperCase() === "OWNER"
+                                  ? "Owner (Super Admin)"
+                                  : role.roleName}
+                              </div>
                               {role.description && (
                                 <div className="role-desc-clamp extra-small text-muted" title={role.description}>
                                   {role.description}
@@ -1681,8 +1986,8 @@ function UserManagement({ initialTab = "users" }) {
         </Card>
       )}
 
-      {/* ── Section 3: Password Reset Rules & Approvals (Admin Only) ── */}
-      {isSystemAdmin && activeTab === "security" && (
+      {/* ── Section 3: Password Reset Rules & Approvals ── */}
+      {canViewSecurity && activeTab === "security" && (
         <>
           {/* Card 1: Pending Password Reset Approval Requests */}
           <Card className="user-mgmt-table-card border-0 shadow-sm overflow-hidden mb-4">

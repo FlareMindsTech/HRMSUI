@@ -57,10 +57,10 @@ body {
 
 /* ── Dynamic Organization Theme Tokens Aliased to UI System Tokens ── */
 :root {
-  --color-primary: var(--color-brand);
-  --color-primary-dark: var(--brand-hover);
-  --color-primary-light: var(--brand-tint);
-  --color-sidebar: var(--color-ink);
+  --color-primary: #1E293B;
+  --color-primary-dark: #0F172A;
+  --color-primary-light: #F1F5F9;
+  --color-sidebar: #1E293B;
   --color-background: #FFFFFF;
   --color-surface: var(--ink-surface, #FFFFFF);
   --color-text: var(--ink-primary);
@@ -71,11 +71,11 @@ body {
   --color-danger: var(--status-danger);
   --color-info: var(--status-info);
 
-  /* Legacy C-Token Aliases */
-  --c-charcoal: var(--color-ink);
-  --c-gold: var(--color-brand);
-  --c-gold-dark: var(--brand-hover);
-  --c-gold-tint: var(--brand-tint);
+  /* Legacy C-Token Aliases (Locked to Enterprise Baseline) */
+  --c-charcoal: #1E293B;
+  --c-gold: #1E293B;
+  --c-gold-dark: #0F172A;
+  --c-gold-tint: #F1F5F9;
   --c-bg: #FFFFFF;
   --c-card: var(--ink-surface, #FFFFFF);
   --c-border: var(--ink-border, #E2E8F0);
@@ -83,27 +83,27 @@ body {
   --c-text-2: var(--ink-secondary);
 
   /* Project Management Module Aliases */
-  --pm-primary: var(--color-brand);
+  --pm-primary: #1E293B;
   --pm-secondary: #FFFFFF;
   --pm-border: var(--ink-border);
   --pm-border-light: var(--ink-border-subtle);
   --pm-text-muted: var(--ink-secondary);
 
-  /* Primary Theme Aliases */
-  --primary: var(--color-brand);
-  --primary-dark: var(--brand-hover);
-  --primary-darker: var(--brand-active);
-  --primary-light: var(--brand-tint);
-  --primary-subtle: var(--brand-tint);
-  --primary-subtle2: var(--brand-tint-strong);
-  --primary-gradient: var(--color-brand);
+  /* Primary Theme Aliases (Locked to Fixed Dark Slate) */
+  --primary: #1E293B;
+  --primary-dark: #0F172A;
+  --primary-darker: #020617;
+  --primary-light: #F1F5F9;
+  --primary-subtle: #F1F5F9;
+  --primary-subtle2: #E2E8F0;
+  --primary-gradient: #1E293B;
 
   /* Sidebar */
-  --sidebar-bg: var(--color-ink);
+  --sidebar-bg: #1E293B;
   --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-active-bg: var(--brand-tint);
-  --sidebar-active-text: var(--color-brand);
-  --sidebar-text: color-mix(in srgb, white 82%, var(--color-ink));
+  --sidebar-active-bg: #F1F5F9;
+  --sidebar-active-text: #1E293B;
+  --sidebar-text: rgba(255, 255, 255, 0.88);
   --sidebar-hover: rgba(255, 255, 255, 0.08);
 
   /* Surface */
@@ -274,32 +274,35 @@ code {
 }
 
 .btn-primary {
-  background: var(--primary-gradient) !important;
-  border: none !important;
-  color: var(--brand-contrast-text, #ffffff) !important;
+  background: #1E293B !important;
+  border: 1px solid #1E293B !important;
+  color: #FFFFFF !important;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12) !important;
 }
 
 .btn-primary:hover {
-  filter: brightness(1.05);
+  background: #0F172A !important;
+  border-color: #0F172A !important;
+  color: #FFFFFF !important;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18) !important;
   transform: translateY(-1px);
 }
 
 .btn-primary:active {
+  background: #020617 !important;
+  border-color: #020617 !important;
   transform: none;
-  filter: brightness(0.97);
 }
 
 .btn-outline-primary {
-  color: var(--primary) !important;
-  border-color: var(--primary) !important;
+  color: #1E293B !important;
+  border-color: #1E293B !important;
   background: transparent !important;
 }
 
 .btn-outline-primary:hover {
-  background: var(--primary) !important;
-  color: var(--brand-contrast-text, #ffffff) !important;
+  background: #1E293B !important;
+  color: #FFFFFF !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12) !important;
 }
 

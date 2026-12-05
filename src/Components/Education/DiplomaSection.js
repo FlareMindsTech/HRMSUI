@@ -1,8 +1,9 @@
 import React from "react";
 import Button from "../Common/Button";
-import { Card, Row, Col, Form, Badge } from "react-bootstrap";
+import { Card, Form, Badge } from "react-bootstrap";
 import { FaCertificate, FaPlus, FaTrash, FaCheckCircle } from "react-icons/fa";
 import DocumentUploadBox from "./DocumentUploadBox";
+import PassingYearSelect from "./PassingYearSelect";
 import "./Education.css";
 
 function DiplomaSection({
@@ -92,120 +93,101 @@ function DiplomaSection({
             )}
           </div>
 
-          <Row className="g-3">
+          <div className="edu-form-grid">
             {/* Institution */}
-            <Col md={6} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Diploma Institution / Polytechnic College
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  placeholder="Enter Polytechnic / Diploma Institute Name"
-                  value={data.diplomainstitution || ""}
-                  onChange={(e) => onChange("diplomainstitution", e.target.value)}
-                  isInvalid={Boolean(errors.diplomainstitution)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.diplomainstitution}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Institution / Polytechnic College
+              </Form.Label>
+              <Form.Control
+                placeholder="Enter Polytechnic / Diploma Institute Name"
+                value={data.diplomainstitution || ""}
+                onChange={(e) => onChange("diplomainstitution", e.target.value)}
+                isInvalid={Boolean(errors.diplomainstitution)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.diplomainstitution}
+              </Form.Control.Feedback>
+            </Form.Group>
 
-            {/* Course / Branch */}
-            <Col md={6} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Branch / Specialization
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  placeholder="Enter Diploma Branch / Specialization (e.g., Computer Engineering)"
-                  value={data.diplomacourse || ""}
-                  onChange={(e) => onChange("diplomacourse", e.target.value)}
-                  isInvalid={Boolean(errors.diplomacourse)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.diplomacourse}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            {/* Branch / Specialization */}
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Branch / Specialization
+              </Form.Label>
+              <Form.Control
+                placeholder="e.g., Computer Engineering"
+                value={data.diplomacourse || ""}
+                onChange={(e) => onChange("diplomacourse", e.target.value)}
+                isInvalid={Boolean(errors.diplomacourse)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.diplomacourse}
+              </Form.Control.Feedback>
+            </Form.Group>
 
             {/* Duration */}
-            <Col md={4} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Duration
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  placeholder="Enter Duration (e.g., 3 Years)"
-                  value={data.diplomaduration || ""}
-                  onChange={(e) => onChange("diplomaduration", e.target.value)}
-                  isInvalid={Boolean(errors.diplomaduration)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.diplomaduration}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Duration
+              </Form.Label>
+              <Form.Control
+                placeholder="e.g., 3 Years"
+                value={data.diplomaduration || ""}
+                onChange={(e) => onChange("diplomaduration", e.target.value)}
+                isInvalid={Boolean(errors.diplomaduration)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.diplomaduration}
+              </Form.Control.Feedback>
+            </Form.Group>
 
             {/* Year of Passing */}
-            <Col md={4} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Year of Passing
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  type="number"
-                  placeholder="Enter Passing Year (YYYY)"
-                  min="1960"
-                  max={new Date().getFullYear()}
-                  value={data.diplomayearOfPassing || ""}
-                  onChange={(e) => onChange("diplomayearOfPassing", e.target.value)}
-                  isInvalid={Boolean(errors.diplomayearOfPassing)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.diplomayearOfPassing}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Year of Passing
+              </Form.Label>
+              <PassingYearSelect
+                value={data.diplomayearOfPassing}
+                onChange={(val) => onChange("diplomayearOfPassing", val)}
+                isInvalid={Boolean(errors.diplomayearOfPassing)}
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.diplomayearOfPassing}
+              </Form.Control.Feedback>
+            </Form.Group>
 
-            {/* Percentage */}
-            <Col md={4} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Percentage (%)
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="100"
-                  placeholder="Enter Percentage (%)"
-                  value={data.diplomapercentage || ""}
-                  onChange={(e) => onChange("diplomapercentage", e.target.value)}
-                  isInvalid={Boolean(errors.diplomapercentage)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.diplomapercentage}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
-          </Row>
+            {/* Percentage / Grade */}
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Percentage / Grade
+              </Form.Label>
+              <Form.Control
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                placeholder="Enter Percentage (%)"
+                value={data.diplomapercentage || ""}
+                onChange={(e) => onChange("diplomapercentage", e.target.value)}
+                isInvalid={Boolean(errors.diplomapercentage)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.diplomapercentage}
+              </Form.Control.Feedback>
+            </Form.Group>
+          </div>
 
-          {/* Optional Document Upload */}
+          {/* Compact Document Upload */}
           {(onFileChange || docUrl || file || data.diplomaDocumentUrl || data.diplomaDocument) && (
             <div className="mt-3 pt-3 border-top">
               <DocumentUploadBox
-                label="Upload Polytechnic / Diploma Certificate (Optional)"
+                compact
+                label="Marksheet / Certificate (Optional)"
                 docUrl={docUrl || data.diplomaDocumentUrl || data.diplomaDocument}
                 file={file}
                 onFileChange={onFileChange}

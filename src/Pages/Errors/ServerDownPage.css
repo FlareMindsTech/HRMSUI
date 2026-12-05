@@ -1,135 +1,200 @@
 /* ==========================================================================
-   Server Down & Service Unavailable Error Page Stylesheet
-   Friendly, reassuring cloud maintenance design with live cluster status.
+   Server Down (503 Service Unavailable) Page Stylesheet
+   Light Mode Only — Unified Warm Bronze / Deep Amber & Dark Slate Palette
    ========================================================================== */
 
-.th-server-card {
-  max-width: 620px;
-}
+.th-server-down-page {
+  --color-brand: #B45309;
+  --brand-hover: #92400E;
+  --brand-active: #78350F;
+  --brand-tint: #FEF3C7;
+  --brand-contrast-text: #FFFFFF;
+  --btn-primary-bg: #B45309;
+  --btn-primary-border: #B45309;
+  --btn-primary-text: #FFFFFF;
+  --btn-primary-hover-bg: #92400E;
+  --btn-primary-hover-border: #92400E;
+  --btn-primary-hover-text: #FFFFFF;
 
-.th-server-icon-circle {
-  background: var(--brand-tint, #FEF3E2) !important;
-  border-color: rgba(199, 136, 44, 0.35) !important;
-}
-
-.th-cloud-badge {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: #DC2626;
-  color: #FFFFFF;
+  min-height: 100vh;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
-  border: 2px solid #FFFFFF;
-  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.3);
-  z-index: 3;
+  padding: 24px;
+  background-color: #F8FAFC;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(180, 83, 9, 0.06) 0%, transparent 55%),
+    radial-gradient(circle at 15% 90%, rgba(30, 41, 59, 0.04) 0%, transparent 50%);
+  box-sizing: border-box;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #1E293B;
 }
 
-/* ── Blinking Server Rack Diagnostics Lights ── */
-.th-server-lights-wrap {
-  position: absolute;
-  top: -8px;
-  display: flex;
-  gap: 6px;
-  z-index: 4;
-}
-
-.th-srv-light {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-
-.th-light-red {
-  background-color: #EF4444;
-  box-shadow: 0 0 6px #EF4444;
-  animation: thBlinkRed 1.2s infinite;
-}
-
-.th-light-amber {
-  background-color: #F59E0B;
-  box-shadow: 0 0 6px #F59E0B;
-  animation: thBlinkAmber 2s infinite;
-}
-
-.th-light-green {
-  background-color: #10B981;
-  box-shadow: 0 0 6px #10B981;
-  animation: thBlinkGreen 1.8s infinite;
-}
-
-@keyframes thBlinkRed {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.3; transform: scale(0.85); }
-}
-
-@keyframes thBlinkAmber {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
-}
-
-@keyframes thBlinkGreen {
-  0%, 100% { opacity: 0.8; }
-  50% { opacity: 0.2; }
-}
-
-.th-status-dot-server {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: #D97706;
-  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.2);
-}
-
-/* ── Live Cluster Status Box ── */
-.th-cluster-status-box {
+.th-server-down-page .th-server-card {
   width: 100%;
-  background: var(--ink-surface-subtle, #F8FAFC);
-  border: 1px solid var(--ink-border, #E2E8F0);
-  border-radius: 10px;
-  padding: 16px 18px;
-  margin-bottom: 20px;
-  text-align: left;
-}
-
-.th-cluster-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-  margin-top: 10px;
-}
-
-.th-cluster-item {
+  max-width: 640px;
   background: #FFFFFF;
-  border: 1px solid var(--ink-border, #E2E8F0);
-  border-radius: 8px;
-  padding: 10px 12px;
+  border: 1px solid #E2E8F0;
+  border-radius: 16px;
+  padding: 36px 40px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.th-server-down-page .th-server-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #B45309 0%, #D97706 100%);
+}
+
+/* ── Centered Warm Amber Icon Badge & 503 Pill ── */
+.th-server-down-page .th-server-icon-badge {
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  box-shadow: 0 4px 12px rgba(180, 83, 9, 0.12);
+}
+
+.th-server-down-page .th-server-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FDE68A;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.th-server-down-page .th-status-dot-server {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: #B45309;
+  box-shadow: 0 0 0 2px rgba(180, 83, 9, 0.18);
+  flex-shrink: 0;
+}
+
+/* ── Heading & Copy ── */
+.th-server-down-page .th-server-title {
+  font-size: 26px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0 0 10px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.th-server-down-page .th-server-subtitle {
+  font-size: 14px;
+  color: #475569;
+  line-height: 1.6;
+  margin: 0 0 24px;
+  max-width: 480px;
+}
+
+/* ── Status Alerts ── */
+.th-server-down-page .th-server-alert {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 20px;
+  text-align: left;
+  box-sizing: border-box;
 }
 
-.th-cluster-dot {
+.th-server-down-page .th-server-alert-warning {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+}
+
+.th-server-down-page .th-server-alert-success {
+  background: #F0FDF4;
+  border: 1px solid #86EFAC;
+  color: #166534;
+}
+
+/* ── Cluster Service Health Box ── */
+.th-server-down-page .th-cluster-status-box {
+  width: 100%;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.th-server-down-page .th-cluster-header {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1E293B;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 10px;
+}
+
+.th-server-down-page .th-cluster-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.th-server-down-page .th-cluster-item {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.th-server-down-page .th-cluster-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.th-cluster-online {
-  background-color: #10B981;
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+.th-server-down-page .th-cluster-online {
+  background-color: #16A34A;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
 }
 
-.th-cluster-reconnecting {
-  background-color: #F59E0B;
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
+.th-server-down-page .th-cluster-reconnecting {
+  background-color: #D97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
   animation: thPulseReconnecting 1.5s infinite;
 }
 
@@ -138,65 +203,239 @@
   50% { opacity: 0.4; }
 }
 
-.th-cluster-info {
+.th-server-down-page .th-cluster-info {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.th-cluster-name {
-  font-size: 11.5px;
+.th-server-down-page .th-cluster-name {
+  font-size: 12px;
   font-weight: 700;
-  color: var(--ink-primary, #0F172A);
-  line-height: 1.2;
+  color: #0F172A;
+  line-height: 1.25;
 }
 
-.th-cluster-desc {
-  font-size: 10.5px;
-  color: var(--ink-tertiary, #64748B);
-  margin-top: 1px;
+.th-server-down-page .th-cluster-desc {
+  font-size: 11px;
+  color: #475569;
+  margin-top: 2px;
+  line-height: 1.3;
 }
 
-/* ── Incident Reference Box ── */
-.th-incident-ref-box {
-  display: inline-flex;
+/* ── Support Reference Row ── */
+.th-server-down-page .th-incident-ref-box {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: #F8FAFC;
+  border: 1px solid #CBD5E1;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  margin-bottom: 24px;
+  box-sizing: border-box;
+}
+
+.th-server-down-page .th-incident-ref-meta {
+  display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--ink-surface-subtle, #F1F5F9);
-  border: 1px solid var(--ink-border, #CBD5E1);
-  border-radius: 6px;
-  padding: 5px 12px;
-  font-size: 12px;
-  margin-bottom: 22px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
-.th-incident-label {
-  color: var(--ink-tertiary, #64748B);
+.th-server-down-page .th-incident-label {
+  color: #475569;
+  font-weight: 600;
 }
 
-.th-incident-code {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+.th-server-down-page .th-incident-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-weight: 700;
-  color: var(--ink-primary, #0F172A);
+  color: #0F172A;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  padding: 2px 8px;
   letter-spacing: 0.03em;
 }
 
-.th-copy-btn {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  color: var(--color-brand, #C7882C) !important;
-  font-size: 11px !important;
-  font-weight: 700 !important;
-  padding: 2px 6px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 4px !important;
-  cursor: pointer !important;
+.th-server-down-page .th-copy-btn {
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  color: #1E293B;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: all 0.18s ease;
 }
 
-.th-copy-btn:hover {
-  transform: none !important;
-  color: var(--brand-hover, #9B7229) !important;
+.th-server-down-page .th-copy-btn:hover {
+  background: #FEF3C7;
+  border-color: #B45309;
+  color: #92400E;
 }
 
+/* ── Action Buttons ── */
+.th-server-down-page .th-server-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.th-server-down-page .th-server-primary-btn {
+  background: #B45309 !important;
+  background-color: #B45309 !important;
+  border: 1px solid #B45309 !important;
+  color: #FFFFFF !important;
+  font-weight: 600 !important;
+  border-radius: 10px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 0 20px !important;
+  box-shadow: 0 2px 8px rgba(180, 83, 9, 0.22) !important;
+}
+
+.th-server-down-page .th-server-primary-btn:hover:not(:disabled) {
+  background: #92400E !important;
+  background-color: #92400E !important;
+  border-color: #92400E !important;
+  color: #FFFFFF !important;
+}
+
+.th-server-down-page .th-server-secondary-btn {
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  border: 1px solid #CBD5E1 !important;
+  color: #1E293B !important;
+  font-weight: 600 !important;
+  border-radius: 10px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 0 20px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+}
+
+.th-server-down-page .th-server-secondary-btn:hover:not(:disabled) {
+  background: #F8FAFC !important;
+  background-color: #F8FAFC !important;
+  border-color: #94A3B8 !important;
+  color: #1E293B !important;
+}
+
+/* ── Auto Polling Timer Footer ── */
+.th-server-down-page .th-auto-retry-note {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #64748B;
+  margin-bottom: 18px;
+}
+
+/* ── Server Diagnostics Toggle & Panel ── */
+.th-server-down-page .th-diagnostics-toggle-wrap {
+  width: 100%;
+  border-top: 1px solid #E2E8F0;
+  padding-top: 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.th-server-down-page .th-server-diagnostics-btn {
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #334155;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.th-server-down-page .th-server-diagnostics-btn:hover {
+  background: #F1F5F9;
+  border-color: #94A3B8;
+  color: #0F172A;
+}
+
+.th-server-down-page .th-server-diagnostics-panel {
+  width: 100%;
+  background: #0F172A;
+  color: #E2E8F0;
+  border: 1px solid #1E293B;
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  margin-top: 14px;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.th-server-down-page .th-diag-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.th-server-down-page .th-diag-row:last-child {
+  border-bottom: none;
+}
+
+.th-server-down-page .th-diag-label {
+  color: #94A3B8;
+}
+
+.th-server-down-page .th-diag-val {
+  color: #FCD34D;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+/* ── Mobile Responsive ── */
+@media (max-width: 640px) {
+  .th-server-down-page {
+    padding: 16px;
+  }
+
+  .th-server-down-page .th-server-card {
+    padding: 28px 20px;
+  }
+
+  .th-server-down-page .th-server-title {
+    font-size: 22px;
+  }
+
+  .th-server-down-page .th-cluster-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .th-server-down-page .th-server-actions {
+    flex-direction: column;
+  }
+
+  .th-server-down-page .th-server-primary-btn,
+  .th-server-down-page .th-server-secondary-btn {
+    width: 100%;
+  }
+}

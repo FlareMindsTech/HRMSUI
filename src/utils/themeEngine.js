@@ -128,98 +128,29 @@ if (typeof window !== 'undefined') {
 }
 
 /**
- * Applies a 2-color pair dynamically across the entire document
+ * Applies a 2-color pair strictly to TopNavbar and Sidebar navigation variables.
+ * Content pages, cards, buttons, and typography stay locked to fixed light-mode enterprise tokens.
  */
 export function applyTwoColorTheme(inkHex, brandHex, saveToStorage = true, btnTextColor = null) {
   ensureLightModeOnly();
   const root = document.documentElement;
 
-  // Primary base colors
-  root.style.setProperty('--color-ink', inkHex);
-  root.style.setProperty('--color-brand', brandHex);
-
-  // Dedicated Navigation & Sidebar Tokens
-  root.style.setProperty('--theme-nav-bg', inkHex);
-  root.style.setProperty('--theme-nav-text', '#FFFFFF');
-  root.style.setProperty('--theme-sidebar-bg', inkHex);
-  root.style.setProperty('--theme-sidebar-text', '#FFFFFF');
-  root.style.setProperty('--sidebar-bg', inkHex);
-
-  // Theme-independent semantic neutrals remain invariant across brand theme changes (Light Mode Only)
-  // (Main text #0F172A, borders #E2E8F0, card surfaces #FFFFFF stay stable in light mode)
-
-  // Sidebar (derived from INK)
-  root.style.setProperty('--sidebar-surface', mixColors(inkHex, '#FFFFFF', 0.12));
-  root.style.setProperty('--sidebar-surface-hover', mixColors(inkHex, '#FFFFFF', 0.20));
-  root.style.setProperty('--sidebar-surface-active', mixColors(inkHex, '#FFFFFF', 0.26));
-  root.style.setProperty('--sidebar-border', 'rgba(255, 255, 255, 0.12)');
-  root.style.setProperty('--sidebar-border-subtle', 'rgba(255, 255, 255, 0.08)');
-  root.style.setProperty('--sidebar-text', 'rgba(255, 255, 255, 0.90)');
-  root.style.setProperty('--sidebar-text-muted', 'rgba(255, 255, 255, 0.65)');
-  root.style.setProperty('--sidebar-text-active', '#FFFFFF');
-
-  // Contrast text for brand buttons: prioritize preset explicit text color, or auto-calculate
-  let contrastText = btnTextColor;
-  if (!contrastText) {
+  let accentText = btnTextColor;
+  if (!accentText) {
     const lum = getLuminance(brandHex);
-    contrastText = lum > 0.4 ? (lum > 0.6 ? '#0F172A' : '#1E293B') : '#FFFFFF';
+    accentText = lum > 0.4 ? '#0F172A' : '#FFFFFF';
   }
-  root.style.setProperty('--brand-contrast-text', contrastText);
 
-  // Primary Button Tokens
-  root.style.setProperty('--btn-primary-bg', brandHex);
-  root.style.setProperty('--btn-primary-border', brandHex);
-  root.style.setProperty('--btn-primary-text', contrastText);
-
-  const brandHover = mixColors(brandHex, '#000000', 0.10);
-  const brandActive = mixColors(brandHex, '#000000', 0.18);
-
-  root.style.setProperty('--btn-primary-hover-bg', brandHover);
-  root.style.setProperty('--btn-primary-hover-border', brandHover);
-  root.style.setProperty('--btn-primary-hover-text', contrastText);
-  root.style.setProperty('--btn-primary-active-bg', brandActive);
-  root.style.setProperty('--btn-primary-active-border', brandActive);
-
-  // Outline Button Tokens
-  root.style.setProperty('--btn-outline-text', brandHex);
-  root.style.setProperty('--btn-outline-border', brandHex);
-  root.style.setProperty('--btn-outline-hover-border', brandHover);
-  root.style.setProperty('--btn-outline-hover-text', brandHover);
-
-  // Derived from BRAND
-  root.style.setProperty('--brand-fill', brandHex);
-  root.style.setProperty('--brand-hover', brandHover);
-  root.style.setProperty('--brand-active', brandActive);
-  root.style.setProperty('--brand-tint', mixColors(brandHex, '#FFFFFF', 0.88));
-  root.style.setProperty('--brand-tint-strong', mixColors(brandHex, '#FFFFFF', 0.78));
-  root.style.setProperty('--brand-border', mixColors(brandHex, '#FFFFFF', 0.68));
-
-  // Focus Ring
-  root.style.setProperty('--focus-ring', `0 0 0 2px #FFFFFF, 0 0 0 4px ${brandHex}`);
-
-  // Tab Active Highlights
-  root.style.setProperty('--tab-control-active-text', brandHex);
-  root.style.setProperty('--tab-control-active-border', brandHex);
-
-  // Legacy page CSS compatibility
-  root.style.setProperty('--c-gold', brandHex);
-  root.style.setProperty('--c-gold-dark', brandHover);
-  root.style.setProperty('--c-gold-tint', mixColors(brandHex, '#FFFFFF', 0.85));
-  root.style.setProperty('--c-charcoal', inkHex);
-  root.style.setProperty('--color-primary', brandHex);
-  root.style.setProperty('--color-primary-dark', brandHover);
-  root.style.setProperty('--color-primary-light', mixColors(brandHex, '#FFFFFF', 0.85));
-  root.style.setProperty('--primary', brandHex);
-  root.style.setProperty('--primary-dark', brandHover);
-  root.style.setProperty('--primary-light', mixColors(brandHex, '#FFFFFF', 0.85));
-  root.style.setProperty('--pm-primary', brandHex);
-  root.style.setProperty('--color-sidebar', inkHex);
+  // Dedicated Navigation & Sidebar CSS variables ONLY
+  root.style.setProperty('--th-nav-bg', inkHex);
+  root.style.setProperty('--th-nav-accent', brandHex);
+  root.style.setProperty('--th-nav-accent-text', accentText);
 
   if (saveToStorage) {
     try {
       localStorage.setItem('teamhub_custom_ink', inkHex);
       localStorage.setItem('teamhub_custom_brand', brandHex);
-      localStorage.setItem('teamhub_custom_btn_text', contrastText);
+      localStorage.setItem('teamhub_custom_btn_text', accentText);
     } catch {
       // ignore
     }

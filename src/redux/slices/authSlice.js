@@ -62,6 +62,7 @@ const initialState = {
   tenant: null,
   menus: [],
   permissions: [],
+  navigation: null,
   tokenPresent: hasToken,
   isAuthenticated: Boolean(initialUser) && hasToken,
   nextAction: initialUser && !initialUser.organizationId && !initialUser.tenantId && !initialUser.tenant?._id
@@ -125,6 +126,9 @@ export const fetchAuth = createAsyncThunk('auth/fetchAuth', async (_, { rejectWi
       // Timestamp is produced here in the thunk (side-effect-capable layer)
       // so the reducer stays a pure state transition.
       fetchedAt: Date.now(),
+      // Propagate navigation both at state.navigation and state.user.navigation
+      // so any selector (selectAuthNavigation, etc.) finds it immediately.
+      navigation: data?.navigation || data?.user?.navigation || null,
     };
   } catch (err) {
     // 401 vs 403 discipline: the rejected payload carries the HTTP status so
@@ -269,6 +273,7 @@ export const login = createAsyncThunk(
         organization: data.organization || data.data?.organization || null,
         menus: data.menus || rawUser?.menus || [],
         permissions: data.permissions || rawUser?.permissions || [],
+        navigation: data.navigation || data.data?.navigation || rawUser?.navigation || null,
         // Timestamp is produced here in the thunk (side-effect-capable layer)
         // so the reducer stays a pure state transition.
         fetchedAt: Date.now(),
@@ -314,6 +319,7 @@ export const authSlice = createSlice({
       state.tenant = null;
       state.menus = [];
       state.permissions = [];
+      state.navigation = null;
       state.tokenPresent = false;
       state.isAuthenticated = false;
       state.nextAction = null;
@@ -343,6 +349,15 @@ export const authSlice = createSlice({
       state.error = null;
       if (fetchedAt !== undefined) state.lastFetched = fetchedAt;
     },
+    updateAuthUser: (state, action) => {
+      if (!state.user || !action.payload || typeof action.payload !== 'object') return;
+      state.user = { ...state.user, ...action.payload };
+      try {
+        localStorage.setItem('user', JSON.stringify(state.user));
+      } catch {
+        // ignore storage errors
+      }
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -357,6 +372,7 @@ export const authSlice = createSlice({
         state.role = action.payload.user?.roleCode || action.payload.user?.roleName || null;
         state.menus = action.payload.menus;
         state.permissions = action.payload.permissions;
+        state.navigation = action.payload.navigation || null;
         state.nextAction = action.payload.nextAction || null;
         state.subscription = action.payload.subscription || null;
         // The request just succeeded with the stored token, so it is present.
@@ -384,6 +400,7 @@ export const authSlice = createSlice({
         // sidebar doesn't render empty while a second fetchAuth is in flight.
         if (Array.isArray(action.payload?.menus)) state.menus = action.payload.menus;
         if (Array.isArray(action.payload?.permissions)) state.permissions = action.payload.permissions;
+        if (action.payload?.navigation !== undefined) state.navigation = action.payload.navigation;
         state.nextAction = action.payload?.nextAction || null;
         state.subscription = action.payload?.subscription || null;
         // Login just stored the token in the thunk — no need to re-read storage.
@@ -428,6 +445,7 @@ export const authSlice = createSlice({
         state.tenant = null;
         state.menus = [];
         state.permissions = [];
+        state.navigation = null;
         state.tokenPresent = false;
         state.isAuthenticated = false;
         state.nextAction = null;
@@ -442,6 +460,7 @@ export const authSlice = createSlice({
         state.tenant = null;
         state.menus = [];
         state.permissions = [];
+        state.navigation = null;
         state.tokenPresent = false;
         state.isAuthenticated = false;
         state.nextAction = null;
@@ -453,7 +472,7 @@ export const authSlice = createSlice({
   },
 });
 
-export const { clearAuth, authSynced } = authSlice.actions;
+export const { clearAuth, authSynced, updateAuthUser } = authSlice.actions;
 
 // ---- Selectors ----
 export const selectAuthUser = (state) => state.auth?.user || null;
@@ -555,6 +574,104 @@ export const selectAuthScope = (state) =>
   state.auth?.user?.scope || (state.auth?.user?.priority === 1 || state.auth?.user?.roleCode === 'OWNER' ? 'ORGANIZATION' : 'BRANCH');
 export const selectAuthAccessLevel = (state) =>
   state.auth?.tenant?.accessLevel || state.auth?.user?.scope || (state.auth?.user?.priority === 1 || state.auth?.user?.roleCode === 'OWNER' ? 'ORGANIZATION' : 'BRANCH');
+const EMPTY_NAV = [];
+const selectRawAuthNavigation = (state) =>
+  state.auth?.navigation || state.auth?.user?.navigation || null;
+
+export const selectAuthNavigation = createSelector(
+  [selectRawAuthNavigation],
+  (raw) => {
+    if (!raw) return EMPTY_NAV;
+
+    if (Array.isArray(raw)) {
+      const items = raw
+        .filter((m) => m && typeof m === "object" && m.key && (m.label || m.title))
+        .map((m) => ({ ...m, label: m.label || m.title, path: m.path || m.defaultRoute }));
+      return items.length > 0 ? items : EMPTY_NAV;
+    }
+
+    if (raw.items && Array.isArray(raw.items)) {
+      const items = raw.items
+        .filter((m) => m && typeof m === "object" && m.key && (m.label || m.title))
+        .map((m) => ({ ...m, label: m.label || m.title, path: m.path || m.defaultRoute }));
+      return items.length > 0 ? items : EMPTY_NAV;
+    }
+
+    if (raw.modules && typeof raw.modules === "object") {
+      const moduleKeys = [
+        "dashboard", "organization", "people", "attendance",
+        "projects", "finance", "control"
+      ];
+      const items = moduleKeys
+        .map((key) => raw.modules[key])
+        .filter((m) => m && typeof m === "object" && m.key && (m.label || m.title))
+        .map((m) => ({ ...m, label: m.label || m.title, path: m.path || m.defaultRoute }));
+      return items.length > 0 ? items : EMPTY_NAV;
+    }
+
+    return EMPTY_NAV;
+  }
+);
+
+// /**
+//  * Selector: auth.user.navigation
+//  * Normalizes the navigation payload whether it arrives as:
+//  *   - an array with .items (new format from navigationRegistry.buildUserNavigation)
+//  *   - an array directly (legacy format)
+//  *   - an object with .modules (old format)
+//  *   - undefined (before backend restart)
+//  * Returns { items: [...], modules: {...} } for UI consumers.
+//  */
+// export const selectAuthNavigation = (state) => {
+//   const nav = state.auth?.user?.navigation;
+//   if (!nav) return { items: [], modules: {} };
+//
+//   // If it's already an array with an .items property (new format)
+//   if (Array.isArray(nav) && nav.items) return { items: nav.items, modules: {} };
+//
+//   // If it's an array directly (legacy format), convert to items
+//   if (Array.isArray(nav)) {
+//     // Legacy: the array items are module keys; build a basic items mapping
+//     const moduleKeys = ["dashboard", "organization", "people", "attendance", "projects", "finance", "control"];
+//     const items = moduleKeys.map(key => ({
+//       key,
+//       title: key.charAt(0).toUpperCase() + key.slice(1),
+//       label: key.charAt(0).toUpperCase() + key.slice(1),
+//       defaultRoute: `/${key}`,
+//       sections: [],
+//     }));
+//     return { items, modules: {} };
+//   }
+//
+//   // If it's an object with .modules (old format)
+//   if (nav && typeof nav === 'object' && nav.modules) {
+//     const modules = nav.modules;
+//     const orderedModuleKeys = ["dashboard", "organization", "people", "attendance", "projects", "finance", "control"];
+//     const items = orderedModuleKeys.map(modKey => {
+//       const mod = modules[modKey];
+//       if (!mod) return null;
+//       let defaultRoute = "/dashboard";
+//       if (mod.sections && mod.sections.length > 0) {
+//         const firstSection = mod.sections[0];
+//         if (firstSection.items && firstSection.items.length > 0) {
+//           defaultRoute = firstSection.items[0].route || `/${modKey}`;
+//         }
+//       }
+//       return {
+//         key: modKey,
+//         title: mod.title || modKey,
+//         label: mod.title || modKey,
+//         defaultRoute,
+//         sections: mod.sections || [],
+//       };
+//     }).filter(Boolean);
+//     return { items, modules };
+//   }
+//
+//   // Fallback: undefined or unknown format
+//   return { items: [], modules: {} };
+// };
+//;
 
 // Canonical permission check alias
 export const can = selectHasPermission;

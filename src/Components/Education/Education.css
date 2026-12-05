@@ -80,8 +80,141 @@
 }
 
 /* --------------------------------------------------------------------------
+   Uniform 2-Column Qualification Grid, 40px Controls & Compact Upload Bar
+   -------------------------------------------------------------------------- */
+.edu-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+  align-items: start;
+}
+
+.edu-form-field {
+  min-width: 0;
+}
+
+.edu-form-label {
+  display: block;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  color: var(--ink-primary, #0F172A) !important;
+  margin-bottom: 6px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.edu-form-control {
+  height: 40px !important;
+  min-height: 40px !important;
+  font-size: 13px !important;
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+  border-radius: 8px !important;
+}
+
+.edu-form-field .form-select.edu-form-control {
+  padding-right: 32px !important;
+  background-position: right 0.65rem center !important;
+}
+
+.edu-form-field .form-select.edu-form-control.is-invalid {
+  padding-right: 38px !important;
+  background-position: right 0.65rem center, right 26px center !important;
+}
+
+.edu-add-other-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px dashed #CBD5E1;
+  border-radius: 10px;
+  background: #F8FAFC;
+  margin-top: 12px;
+}
+
+.edu-add-other-dropdown {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.edu-add-other-menu.show {
+  bottom: calc(100% + 6px) !important;
+  top: auto !important;
+  right: 0 !important;
+  left: auto !important;
+  transform: none !important;
+}
+
+.edu-compact-upload-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px dashed #CBD5E1;
+  border-radius: 8px;
+  background: #F8FAFC;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.edu-compact-upload-bar:hover {
+  border-color: #94A3B8;
+  background: #F1F5F9;
+}
+
+.edu-compact-upload-bar.has-error {
+  border-color: #DC2626;
+  background: #FEF2F2;
+}
+
+.edu-compact-upload-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.edu-compact-upload-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.edu-compact-file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #047857;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */
+@media (max-width: 767.98px) {
+  .edu-form-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .edu-compact-upload-bar,
+  .edu-add-other-bar {
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 576px) {
   .edu-summary-accent-bar {
     height: 3px;

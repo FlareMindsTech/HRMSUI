@@ -1,7 +1,8 @@
 import React from "react";
-import { Card, Row, Col, Form, Badge } from "react-bootstrap";
+import { Card, Form, Badge } from "react-bootstrap";
 import { FaSchool, FaCheckCircle } from "react-icons/fa";
 import DocumentUploadBox from "./DocumentUploadBox";
+import PassingYearSelect from "./PassingYearSelect";
 import "./Education.css";
 
 function HSCSection({
@@ -12,6 +13,7 @@ function HSCSection({
   docUrl = "",
   onFileChange,
   onFileRemove,
+  isMandatory = true,
 }) {
   const isFilled = Boolean(data.hscSchoolName?.trim() || data.hscBoard?.trim() || data.hscYearOfPassing || data.hscPercentage || file || docUrl || data.hscDocumentUrl || data.hscDocument);
 
@@ -27,8 +29,11 @@ function HSCSection({
           <div>
             <div className="d-flex align-items-center gap-2">
               <h6 className="fw-bold text-dark mb-0">Higher Secondary Certificate (HSC / 12th / PUC)</h6>
-              <Badge bg="danger-subtle" className="text-danger border border-danger-subtle extra-small rounded-pill">
-                Primary / Mandatory
+              <Badge
+                bg={isMandatory ? "danger-subtle" : "secondary-subtle"}
+                className={`${isMandatory ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
+              >
+                {isMandatory ? "Mandatory" : "Optional"}
               </Badge>
             </div>
           </div>
@@ -42,100 +47,84 @@ function HSCSection({
       </div>
 
       <Card.Body className="p-4">
-        <Row className="g-3">
-          {/* School Name */}
-          <Col md={6} xs={12}>
-            <Form.Group>
-              <Form.Label className="extra-small fw-bold text-dark">
-                School / College Name <span className="text-danger">*</span>
-              </Form.Label>
-              <Form.Control
-                size="sm"
-                placeholder="Enter School / College Name"
-                value={data.hscSchoolName || ""}
-                onChange={(e) => onChange("hscSchoolName", e.target.value)}
-                isInvalid={Boolean(errors.hscSchoolName)}
-                className="rounded-3"
-              />
-              <Form.Control.Feedback type="invalid" className="extra-small">
-                {errors.hscSchoolName}
-              </Form.Control.Feedback>
-            </Form.Group>
-          </Col>
+        <div className="edu-form-grid">
+          {/* School / College Name */}
+          <Form.Group className="edu-form-field">
+            <Form.Label className="edu-form-label">
+              School / College Name {isMandatory && <span className="text-danger">*</span>}
+            </Form.Label>
+            <Form.Control
+              placeholder="Enter School / College Name"
+              value={data.hscSchoolName || ""}
+              onChange={(e) => onChange("hscSchoolName", e.target.value)}
+              isInvalid={Boolean(errors.hscSchoolName)}
+              className="edu-form-control"
+            />
+            <Form.Control.Feedback type="invalid" className="extra-small">
+              {errors.hscSchoolName}
+            </Form.Control.Feedback>
+          </Form.Group>
 
-          {/* Board */}
-          <Col md={6} xs={12}>
-            <Form.Group>
-              <Form.Label className="extra-small fw-bold text-dark">
-                Board / Council <span className="text-danger">*</span>
-              </Form.Label>
-              <Form.Control
-                size="sm"
-                placeholder="e.g., State Board, CBSE, ISC, PUC"
-                value={data.hscBoard || ""}
-                onChange={(e) => onChange("hscBoard", e.target.value)}
-                isInvalid={Boolean(errors.hscBoard)}
-                className="rounded-3"
-              />
-              <Form.Control.Feedback type="invalid" className="extra-small">
-                {errors.hscBoard}
-              </Form.Control.Feedback>
-            </Form.Group>
-          </Col>
+          {/* Board / Council */}
+          <Form.Group className="edu-form-field">
+            <Form.Label className="edu-form-label">
+              Board / Council {isMandatory && <span className="text-danger">*</span>}
+            </Form.Label>
+            <Form.Control
+              placeholder="e.g., State Board, CBSE, ISC, PUC"
+              value={data.hscBoard || ""}
+              onChange={(e) => onChange("hscBoard", e.target.value)}
+              isInvalid={Boolean(errors.hscBoard)}
+              className="edu-form-control"
+            />
+            <Form.Control.Feedback type="invalid" className="extra-small">
+              {errors.hscBoard}
+            </Form.Control.Feedback>
+          </Form.Group>
 
           {/* Year of Passing */}
-          <Col md={6} xs={12}>
-            <Form.Group>
-              <Form.Label className="extra-small fw-bold text-dark">
-                Year of Passing <span className="text-danger">*</span>
-              </Form.Label>
-              <Form.Control
-                size="sm"
-                type="number"
-                placeholder="Enter Passing Year (YYYY)"
-                min="1960"
-                max={new Date().getFullYear()}
-                value={data.hscYearOfPassing || ""}
-                onChange={(e) => onChange("hscYearOfPassing", e.target.value)}
-                isInvalid={Boolean(errors.hscYearOfPassing)}
-                className="rounded-3"
-              />
-              <Form.Control.Feedback type="invalid" className="extra-small">
-                {errors.hscYearOfPassing}
-              </Form.Control.Feedback>
-            </Form.Group>
-          </Col>
+          <Form.Group className="edu-form-field">
+            <Form.Label className="edu-form-label">
+              Year of Passing {isMandatory && <span className="text-danger">*</span>}
+            </Form.Label>
+            <PassingYearSelect
+              value={data.hscYearOfPassing}
+              onChange={(val) => onChange("hscYearOfPassing", val)}
+              isInvalid={Boolean(errors.hscYearOfPassing)}
+            />
+            <Form.Control.Feedback type="invalid" className="extra-small">
+              {errors.hscYearOfPassing}
+            </Form.Control.Feedback>
+          </Form.Group>
 
-          {/* Percentage */}
-          <Col md={6} xs={12}>
-            <Form.Group>
-              <Form.Label className="extra-small fw-bold text-dark">
-                Percentage (%) <span className="text-danger">*</span>
-              </Form.Label>
-              <Form.Control
-                size="sm"
-                type="number"
-                step="0.01"
-                min="0"
-                max="100"
-                placeholder="Enter Percentage (%)"
-                value={data.hscPercentage || ""}
-                onChange={(e) => onChange("hscPercentage", e.target.value)}
-                isInvalid={Boolean(errors.hscPercentage)}
-                className="rounded-3"
-              />
-              <Form.Control.Feedback type="invalid" className="extra-small">
-                {errors.hscPercentage}
-              </Form.Control.Feedback>
-            </Form.Group>
-          </Col>
-        </Row>
+          {/* Percentage / Grade */}
+          <Form.Group className="edu-form-field">
+            <Form.Label className="edu-form-label">
+              Percentage / Grade {isMandatory && <span className="text-danger">*</span>}
+            </Form.Label>
+            <Form.Control
+              type="number"
+              step="0.01"
+              min="0"
+              max="100"
+              placeholder="Enter Percentage (%)"
+              value={data.hscPercentage || ""}
+              onChange={(e) => onChange("hscPercentage", e.target.value)}
+              isInvalid={Boolean(errors.hscPercentage)}
+              className="edu-form-control"
+            />
+            <Form.Control.Feedback type="invalid" className="extra-small">
+              {errors.hscPercentage}
+            </Form.Control.Feedback>
+          </Form.Group>
+        </div>
 
-        {/* Optional Document Upload */}
+        {/* Compact Document Upload */}
         {(onFileChange || docUrl || file || data.hscDocumentUrl || data.hscDocument) && (
           <div className="mt-3 pt-3 border-top">
             <DocumentUploadBox
-              label="Upload HSC / 12th Marksheet (Optional)"
+              compact
+              label="Marksheet / Certificate (Optional)"
               docUrl={docUrl || data.hscDocumentUrl || data.hscDocument}
               file={file}
               onFileChange={onFileChange}

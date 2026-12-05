@@ -1,135 +1,133 @@
 /* ==========================================================================
-   AppToast (AppToast.css)
-   Floating popup notification for transient page-level feedback.
+   AppToast — unified white accent-bar notification style.
    ========================================================================== */
 
 .app-toast {
+  --toast-stripe: #334155;
+  --toast-icon: #334155;
+  --toast-title: #0F172A;
+  --toast-body: #64748B;
+
   position: fixed;
   top: 76px;
   right: 24px;
-  z-index: 10050;
+  z-index: 9998;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  min-width: 320px;
-  max-width: min(460px, calc(100vw - 32px));
-  padding: 12px 18px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
-  font-size: 13.5px;
-  line-height: 1.45;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
-  backdrop-filter: blur(10px);
-  animation: appToastSlideIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   box-sizing: border-box;
+  width: min(400px, calc(100vw - 32px));
+  padding: 14px 16px;
+  background: #FFFFFF;
+  border: none;
+  border-radius: 0 10px 10px 0;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  overflow: hidden;
+  animation: appToastSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.app-toast::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--toast-stripe);
 }
 
 @keyframes appToastSlideIn {
   from {
     opacity: 0;
-    transform: translateX(24px) scale(0.97);
+    transform: translateX(24px);
   }
   to {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translateX(0);
   }
 }
 
 .app-toast-icon {
-  flex-shrink: 0;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  font-size: 14px;
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  color: var(--toast-icon);
+  box-shadow: none;
 }
 
 .app-toast-body {
   flex: 1;
   min-width: 0;
-  font-weight: 500;
-  font-size: 13.5px;
+  padding-right: 14px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--toast-body);
   overflow-wrap: anywhere;
 }
 
 .app-toast-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
   flex-shrink: 0;
   border: none;
   background: transparent;
-  color: inherit;
-  opacity: 0.6;
-  font-size: 13px;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  display: flex;
+  color: #64748B;
+  font-size: 18px;
+  line-height: 1;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
   padding: 0;
-  margin-left: 6px;
+  transition: color 0.15s ease;
 }
 
 .app-toast-close:hover {
-  opacity: 1;
-  background: rgba(0, 0, 0, 0.08);
+  color: #0F172A;
 }
 
-/* Variants */
 .app-toast-success {
-  background-color: var(--status-success-tint, #ECFDF5);
-  border-color: var(--status-success-border, #A7F3D0);
-  color: #064E3B;
-}
-
-.app-toast-success .app-toast-icon {
-  background-color: rgba(16, 185, 129, 0.2);
-  color: var(--status-success, #059669);
-}
-
-.app-toast-danger {
-  background-color: var(--status-danger-tint, #FEF2F2);
-  border-color: var(--status-danger-border, #FECACA);
-  color: #7F1D1D;
-}
-
-.app-toast-danger .app-toast-icon {
-  background-color: rgba(239, 68, 68, 0.18);
-  color: var(--status-danger, #DC2626);
+  --toast-stripe: #00C853;
+  --toast-icon: #00C853;
+  --toast-title: #00C853;
+  --toast-body: #16A34A;
 }
 
 .app-toast-warning {
-  background-color: var(--status-warning-tint, #FFFBEB);
-  border-color: var(--status-warning-border, #FDE68A);
-  color: #78350F;
+  --toast-stripe: #FF9800;
+  --toast-icon: #FF9800;
+  --toast-title: #F59E0B;
+  --toast-body: #D97706;
 }
 
-.app-toast-warning .app-toast-icon {
-  background-color: rgba(245, 158, 11, 0.2);
-  color: var(--status-warning, #D97706);
+.app-toast-danger {
+  --toast-stripe: #E50914;
+  --toast-icon: #E50914;
+  --toast-title: #E50914;
+  --toast-body: #DC2626;
 }
 
 .app-toast-info {
-  background-color: var(--status-info-tint, #F0F9FF);
-  border-color: var(--status-info-border, #BAE6FD);
-  color: #0C4A6E;
-}
-
-.app-toast-info .app-toast-icon {
-  background-color: rgba(14, 165, 233, 0.18);
-  color: var(--status-info, #0284C7);
+  --toast-stripe: #334155;
+  --toast-icon: #334155;
+  --toast-title: #0F172A;
+  --toast-body: #64748B;
 }
 
 @media (max-width: 576px) {
   .app-toast {
-    top: 68px;
+    top: 12px;
     right: 12px;
     left: 12px;
-    min-width: 0;
-    max-width: none;
+    width: auto;
   }
 }

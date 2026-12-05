@@ -11,6 +11,7 @@ import {
   FaShieldAlt,
   FaTrash,
   FaCloudUploadAlt,
+  FaCamera,
   FaCheckCircle,
   FaCopy,
   FaExternalLinkAlt,
@@ -20,9 +21,10 @@ import {
   normalizeOrganization,
   resolveMediaUrl,
   compressImageFile,
+  uploadOrganizationLogo,
 } from "../../services/organizationService";
 import { useSelector, useDispatch } from "react-redux";
-import { selectAuthUser, useHasPermission } from "../../redux/slices/authSlice";
+import { selectAuthUser, useHasPermission, updateAuthUser } from "../../redux/slices/authSlice";
 import {
   fetchOrgResource,
   invalidateOrgResource,
@@ -31,6 +33,7 @@ import {
   selectOrgStructure,
 } from "../../redux/slices/organizationSlice";
 import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
 
@@ -84,6 +87,7 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [copiedField, setCopiedField] = useState("");
+  const [logoLoadError, setLogoLoadError] = useState(false);
   const fileInputRef = useRef(null);
 
   const isOwner =
@@ -180,7 +184,11 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
       currency: norm.currency || "INR",
       timeZone: norm.timeZone || "Asia/Kolkata",
       financialYearStart: norm.financialYearStart || "04-01",
-      logo: resolveMediaUrl(typeof norm.logo === "object" && norm.logo !== null ? norm.logo.url || "" : norm.logo || ""),
+      logo: resolveMediaUrl(
+        typeof norm.logo === "object" && norm.logo !== null
+          ? norm.logo.url || norm.logo.path || norm.logo.secure_url || ""
+          : norm.logo || norm.logoUrl || norm.branding?.logo || ""
+      ),
       status: norm.status || "ACTIVE",
     });
   }, []);
@@ -229,23 +237,52 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
 
   const handleLogoUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        setError("Logo file size must be less than 5MB.");
-        return;
-      }
-      try {
-        const compressedBase64 = await compressImageFile(file);
-        setFormData((prev) => ({ ...prev, logo: compressedBase64 }));
-        setError("");
-      } catch (err) {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Logo file size must be less than 5MB.");
+      return;
+    }
+
+    let imageData = "";
+    try {
+      imageData = await compressImageFile(file);
+    } catch (err) {
+      imageData = await new Promise((resolve) => {
         const reader = new FileReader();
-        reader.onloadend = () => {
-          setFormData((prev) => ({ ...prev, logo: reader.result }));
-          setError("");
-        };
+        reader.onloadend = () => resolve(reader.result || "");
+        reader.onerror = () => resolve("");
         reader.readAsDataURL(file);
+      });
+    }
+    if (!imageData) {
+      setError("Could not read the selected logo. Please try another image.");
+      return;
+    }
+
+    // Reuse the existing Bunny.net organization logo upload pipeline.
+    try {
+      const logoUrl = await uploadOrganizationLogo(file || imageData);
+      setFormData((prev) => ({ ...prev, logo: logoUrl }));
+      setLogoLoadError(false);
+      if (!isEditing && orgData) {
+        const saved = await updateMyOrganization({ ...orgData, logo: logoUrl }).catch(() => null);
+        const normalizedSaved = normalizeOrganization(saved) || { ...orgData, logo: logoUrl };
+        setOrgData(normalizedSaved);
+        dispatch(setOrgResource({ key: "profile", data: normalizedSaved }));
+        dispatch(invalidateOrgResource("structure"));
+        if (refreshOrganization) await refreshOrganization();
+        if (onOrgUpdated) onOrgUpdated(normalizedSaved);
       }
+      dispatch(updateAuthUser({ organizationLogo: logoUrl || "" }));
+      setError("");
+      toast.success("Logo uploaded", isEditing ? "The new logo is ready to save on the organization profile." : "Organization logo updated successfully.");
+    } catch (err) {
+      // Fallback: keeping the compressed data URI still lets the save handler
+      // upload it through updateMyOrganization's Bunny pipeline.
+      setFormData((prev) => ({ ...prev, logo: imageData }));
+      setLogoLoadError(false);
+      setError("");
+      toast.info("Logo ready to save", "It will be uploaded when you save the profile.");
     }
   };
 
@@ -286,6 +323,16 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
       setSuccess("Organization profile saved successfully!");
       setIsEditing(false);
       dispatch(setOrgResource({ key: "profile", data: normalizedSaved }));
+      dispatch(
+        updateAuthUser({
+          organizationLogo: normalizedSaved?.logo ?? (payload.logo || ""),
+          organizationName:
+            normalizedSaved?.displayName ||
+            normalizedSaved?.organizationName ||
+            payload.displayName ||
+            payload.organizationName,
+        })
+      );
       dispatch(invalidateOrgResource("structure"));
       if (refreshOrganization) await refreshOrganization();
       if (refreshBranches) await refreshBranches();
@@ -303,6 +350,21 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
     setIsEditing(false);
     setError("");
   };
+
+  const resolvedProfileLogo = resolveMediaUrl(
+    formData.logo ||
+      orgData?.logo ||
+      orgData?.logoUrl ||
+      orgData?.branding?.logo ||
+      organization?.logo ||
+      organization?.logoUrl ||
+      organization?.branding?.logo ||
+      ""
+  );
+
+  useEffect(() => {
+    setLogoLoadError(false);
+  }, [resolvedProfileLogo]);
 
   if (loading && !orgData) {
     return (
@@ -416,8 +478,28 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
         <Card.Body className="p-4">
           <div className="d-flex align-items-center justify-content-between flex-wrap gap-3">
             <div className="d-flex align-items-center gap-3">
+              {canEdit && (
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  accept="image/png,image/jpeg,image/webp,image/*"
+                  onChange={handleLogoUpload}
+                  style={{ display: "none" }}
+                />
+              )}
               <div
+                role={canEdit ? "button" : undefined}
+                tabIndex={canEdit ? 0 : undefined}
+                title={canEdit ? "Click to upload or change organization logo" : undefined}
+                onClick={() => canEdit && fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (canEdit && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
                 style={{
+                  position: "relative",
                   minWidth: 104,
                   maxWidth: 150,
                   height: 80,
@@ -431,26 +513,41 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
                   flexShrink: 0,
                   padding: "6px 12px",
                   boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
+                  cursor: canEdit ? "pointer" : "default",
                 }}
               >
-                {resolveMediaUrl(formData.logo) ? (
+                {resolvedProfileLogo && !logoLoadError ? (
                   <img
-                    key={resolveMediaUrl(formData.logo)}
-                    src={resolveMediaUrl(formData.logo)}
+                    key={resolvedProfileLogo}
+                    src={resolvedProfileLogo}
                     alt={formData.displayName || formData.organizationName || "Logo"}
-                    style={{ maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto", objectFit: "contain", objectPosition: "center", display: "block" }}
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                      if (e.currentTarget.nextElementSibling) {
-                        e.currentTarget.nextElementSibling.style.display = "block";
-                      }
-                    }}
+                    style={{ width: "100%", height: "100%", objectFit: "contain", objectPosition: "center", display: "block" }}
+                    onError={() => setLogoLoadError(true)}
                   />
-                ) : null}
-                <FaBuilding
-                  className="text-secondary fs-2"
-                  style={{ display: resolveMediaUrl(formData.logo) ? "none" : "block" }}
-                />
+                ) : (
+                  <FaBuilding className="text-secondary fs-2" />
+                )}
+                {canEdit && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      right: 5,
+                      bottom: 5,
+                      width: 22,
+                      height: 22,
+                      borderRadius: "50%",
+                      background: "rgba(15, 23, 42, 0.82)",
+                      color: "#ffffff",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      boxShadow: "0 1px 4px rgba(0,0,0,0.2)",
+                    }}
+                  >
+                    <FaCamera size={10} />
+                  </span>
+                )}
               </div>
 
               <div>
@@ -483,13 +580,6 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
 
             {isEditing && (
               <div className="d-flex align-items-center gap-2">
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  accept="image/*"
-                  onChange={handleLogoUpload}
-                  style={{ display: "none" }}
-                />
                 <Button variant="outline-secondary" size="sm" onClick={() => fileInputRef.current?.click()}>
                   <FaCloudUploadAlt className="me-1" /> Change Logo
                 </Button>

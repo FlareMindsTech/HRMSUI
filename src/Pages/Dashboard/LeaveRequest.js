@@ -26,6 +26,7 @@ import SearchInput from '../../Components/Common/SearchInput';
 import PaginationBar from '../../Components/Common/PaginationBar';
 import ConfirmModal from '../../Components/Common/ConfirmModal';
 import FeedbackAlert from '../../Components/Common/FeedbackAlert';
+import { toast } from '../../Components/Common/StateToast';
 import LeaveWorkflowBuilder from './LeaveWorkflowBuilder';
 import {
   applyLeaveApi,
@@ -182,6 +183,16 @@ function LeaveRequest() {
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+
+  // Page-level messages use the global unified StateToast system. Field-level
+  // validation hints stay inline beside the invalid input.
+  useEffect(() => {
+    if (errorMsg) toast.error("Leave request failed", errorMsg);
+  }, [errorMsg]);
+
+  useEffect(() => {
+    if (successMsg) toast.success("Success", successMsg);
+  }, [successMsg]);
 
   // Form State
   const todayStr = new Date().toISOString().split("T")[0];
@@ -874,14 +885,6 @@ function LeaveRequest() {
             : "Apply for leaves, view balances, and manage team requests."
         }
       />
-
-      {/* Top Banner Alerts */}
-      {errorMsg && (
-        <FeedbackAlert variant="danger" dismissible onClose={() => setErrorMsg("")} className="py-2 px-3 small mb-2 rounded-3 shadow-xs" message={<><FaExclamationTriangle className="me-2" />{errorMsg}</>} />
-      )}
-      {successMsg && (
-        <FeedbackAlert variant="primary" dismissible onClose={() => setSuccessMsg("")} className="py-2 px-3 small mb-2 rounded-3 shadow-xs" message={<><FaCheckCircle className="me-2 text-success" />{successMsg}</>} />
-      )}
 
       {/* Balance Summary Header Cards (Hidden for Owner or if my-leave hidden) */}
       {isTabVisible("my-leave") && (

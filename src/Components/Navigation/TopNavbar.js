@@ -1,55 +1,34 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   MdNotificationsNone,
   MdMenu,
   MdClose,
+  MdPublic,
+  MdAccountTree,
 } from 'react-icons/md';
 import { useSelector, useDispatch } from 'react-redux';
 import { LuPanelLeft } from 'react-icons/lu';
-import { selectAuthUser, selectAuthMenus, selectAuthPermissions, selectIsSystemAdmin, logout, clearLocalSession } from '../../redux/slices/authSlice';
+import { selectAuthUser, selectAuthMenus, selectAuthPermissions, selectAuthNavigation, selectIsSystemAdmin, logout, clearLocalSession } from '../../redux/slices/authSlice';
 import {
+  MODULE_META,
   buildAccessContext,
+  isRuleAllowed,
+  getFirstAccessiblePath,
   canSeeSection,
   getSectionLandingPath,
-  getFirstAccessiblePath,
 } from '../../config/accessRules';
+import { useBranch } from '../../context/BranchContext';
+import { SAAS_NAME, SAAS_LOGO, resolveMediaUrl } from '../../config/brand';
+import ProfileDrawer from './ProfileDrawer';
 import './TopNavbar.css';
 
 /* ── Navigation Schema ── */
-const NAV_ITEMS = [
-  {
-    key: 'home',
-    label: 'Dashboard',
-    path: '/dashboard',
-    exact: true,
-  },
-  {
-    key: 'people',
-    label: 'People',
-    path: '/organisation/branches',
-  },
-  {
-    key: 'time',
-    label: 'Attendance',
-    path: '/attendance',
-  },
-  {
-    key: 'project',
-    label: 'Project',
-    path: '/projects',
-  },
-  {
-    key: 'finance',
-    label: 'Finance',
-    path: '/payslip',
-  },
-  {
-    key: 'control',
-    label: 'Control',
-    path: '/approval-workflows',
-  },
-];
+/* 
+   Top Menubar: 7 clean domains driven from auth.user.navigation 
+   (returned by /api/auth/me via navigationRegistry.js). 
+   Fall back to MODULE_META if navigation is still loading. 
+*/
 
 export default function TopNavbar() {
   const navigate = useNavigate();
@@ -58,108 +37,257 @@ export default function TopNavbar() {
   const user = useSelector(selectAuthUser);
   const menus = useSelector(selectAuthMenus);
   const permissions = useSelector(selectAuthPermissions);
-  const isSystemAdmin = useSelector(selectIsSystemAdmin);
+  // Normalized navigation from selectAuthNavigation: { items: [...], modules: {...} }.
+  // Use .items for the top-menu render; fall back to [] when nothing is available.
+  const navigationResult = useSelector(selectAuthNavigation);
+  // Only use dynamicNav when it's a non-empty array; otherwise fall back to
+  // the canonical 7-module list filtered by buildAccessContext(user).
+  const dynamicNav = Array.isArray(navigationResult) && navigationResult.length > 0
+    ? navigationResult
+    : null;
+
+  const isSuperAdmin = useSelector(selectIsSystemAdmin);
+  const { branches } = useBranch();
+
+  /* ----------------------------------------------------------------------
+   * 1. Build the canonical 7-module navigation, guaranteeing dashboard is ALWAYS
+   *    key: "dashboard", label: "Dashboard", title: "Dashboard", path: "/dashboard"
+   *    for ALL roles.  Use MODULE_META as the immutable baseline, then safely
+   *    overlay any dynamic items — but never let a dynamic item replace dashboard
+   *    with "Staff & Roles" or control with /roles.
+   * ---------------------------------------------------------------------- */
+  const normalizedNavItems = [
+    { ...MODULE_META.dashboard, guaranteeDashboard: true },
+    { ...MODULE_META.organization },
+    { ...MODULE_META.people },
+    { ...MODULE_META.attendance },
+    { ...MODULE_META.projects },
+    { ...MODULE_META.finance },
+    { ...MODULE_META.control },
+  ];
+
   const access = buildAccessContext(user, menus, permissions);
-  // Resolve each visible section to its first reachable route. When two
-  // sections resolve to the same route (e.g. Chairman has no DASHBOARD menu,
-  // so "Dashboard" and "Attendance" both point to /attendance), keep only the
-  // specific module label and drop the duplicate/dead tab.
-  const visibleNavItems = NAV_ITEMS
-    .filter((item) => canSeeSection(access, item.key))
-    .map((item) => ({ ...item, resolvedPath: getSectionLandingPath(access, item.key) }))
-    .filter((item) => Boolean(item.resolvedPath))
-    .filter((item, index, items) =>
-      items.map((other) => other.resolvedPath).lastIndexOf(item.resolvedPath) === index
-    );
+
+  /* ----------------------------------------------------------------------
+   * 2. If we have valid dynamic navigation, merge it while preserving the
+   *    MODULE_META guarantees.  Otherwise fall back to the canonical list.
+   *    Crucially: deduplicate by canonical key so no module tab can render twice.
+   * ---------------------------------------------------------------------- */
+  /* ----------------------------------------------------------------------
+   * 2. Build the top menubar across all 7 canonical modules, showing every
+   *    module where the user is permitted (`key === 'dashboard'` or
+   *    `canSeeSection(access, key)`), even if `dynamicNav` is stale/incomplete.
+   *    Resolve each module's landing route cleanly via getSectionLandingPath.
+   * ---------------------------------------------------------------------- */
+  const dynamicByKey = new Map();
+  if (dynamicNav && Array.isArray(dynamicNav) && dynamicNav.length > 0) {
+    dynamicNav.forEach((dynItem) => {
+      const rawKey = String(dynItem?.key || '').toLowerCase();
+      const canonicalKey =
+        rawKey === 'home'
+          ? 'dashboard'
+          : rawKey === 'time'
+          ? 'attendance'
+          : rawKey === 'project'
+          ? 'projects'
+          : rawKey;
+      if (canonicalKey && !dynamicByKey.has(canonicalKey)) {
+        dynamicByKey.set(canonicalKey, dynItem);
+      }
+    });
+  }
+
+  let topNavItems = normalizedNavItems.reduce((acc, meta) => {
+    const canonicalKey = meta.key;
+    const dynItem = dynamicByKey.get(canonicalKey);
+    const isPermitted =
+      canonicalKey === 'dashboard'
+        ? isRuleAllowed(access, { menu: 'DASHBOARD' }) || access.isOwner || Boolean(dynItem)
+        : canSeeSection(access, canonicalKey, dynamicNav);
+
+    if (!isPermitted) return acc;
+    if (acc.some((x) => x.key === canonicalKey)) return acc;
+
+    if (canonicalKey === 'dashboard') {
+      acc.push({
+        key: 'dashboard',
+        label: 'Dashboard',
+        title: 'Dashboard',
+        path: '/dashboard',
+        resolvedPath: '/dashboard',
+      });
+      return acc;
+    }
+
+    const base = { ...MODULE_META[canonicalKey] };
+    if (dynItem) {
+      if (canonicalKey !== 'people' && dynItem.label) {
+        base.label = dynItem.label;
+      } else if (canonicalKey !== 'people' && dynItem.title && !dynItem.label) {
+        base.label = dynItem.title;
+      }
+      if (dynItem.path && !(canonicalKey === 'control' && dynItem.path === '/roles')) {
+        base.path = dynItem.path;
+      }
+    }
+
+    let resolvedPath = getSectionLandingPath(access, canonicalKey) || base.path;
+    if (!access.isOwner && canonicalKey === 'organization' && resolvedPath === '/organisation') {
+      const hasOrgView = isRuleAllowed(access, {
+        anyPermissions: ['organization.company.view', 'organization.view'],
+      });
+      if (!hasOrgView) resolvedPath = '/organisation/departments';
+    }
+    base.resolvedPath = resolvedPath;
+
+    acc.push(base);
+    return acc;
+  }, []);
+
+  if (topNavItems.length === 0) {
+    topNavItems = normalizedNavItems.map((item) => ({
+      ...item,
+      resolvedPath: getSectionLandingPath(access, item.key) || item.path,
+    }));
+  }
+
+  /* ----------------------------------------------------------------------
+   * 3. Normalize every item: ensure key, label, title, path, resolvedPath exist.
+   *    Fall back to MODULE_META for any missing values.
+   * ---------------------------------------------------------------------- */
+  topNavItems = topNavItems.map((item) => {
+    const key = item.key || (item.guaranteeDashboard ? 'dashboard' : null);
+    if (!key) return null;
+    const meta = MODULE_META[key];
+    return {
+      key,
+      label: item.label || meta?.label || key,
+      title: item.title || meta?.title || key,
+      path: item.path || meta?.path || '/dashboard',
+      // resolvedPath is the landing route that respects the user's permissions
+      resolvedPath: item.resolvedPath || item.path || meta?.path || '/dashboard',
+      exact: false,
+    };
+  }).filter((item) => item !== null);
+
+  /* ----------------------------------------------------------------------
+   * 4. Final deduplication pass: keep only the first occurrence of each key.
+   * ---------------------------------------------------------------------- */
+  const seenKeys = new Set();
+  const dedupedTopNavItems = topNavItems.filter((item) => {
+    if (seenKeys.has(item.key)) return false;
+    seenKeys.add(item.key);
+    return true;
+  });
+
+  /* ----------------------------------------------------------------------
+   * 5. Path resolver used by NavLinks.
+   * ---------------------------------------------------------------------- */
   const navItemPath = (item) => item.resolvedPath || item.path;
-  // Brand always resolves to a reachable workspace (platform users must not
-  // be sent to /dashboard, Chairman has no DASHBOARD menu).
+
+  /* ----------------------------------------------------------------------
+   * 6. Brand path: first reachable workspace for this user.
+   * ---------------------------------------------------------------------- */
   const brandPath = getFirstAccessiblePath(access) || '/dashboard';
 
-  // Mobile drawer state
+  /* ----------------------------------------------------------------------
+   * 7. Mobile drawer state / profile drawer state.
+   * ---------------------------------------------------------------------- */
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isProfileDrawerOpen, setIsProfileDrawerOpen] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const closeProfileDrawer = useCallback(() => setIsProfileDrawerOpen(false), []);
 
-  // Sign-out modal state
-  const [showSignoutModal, setShowSignoutModal] = useState(false);
-  const confirmBtnRef = useRef(null);
-
-  // Close on route change
+  /* ----------------------------------------------------------------------
+   * 8. Close on route change / close mobile top drawer if sidebar toggled.
+   * ---------------------------------------------------------------------- */
   useEffect(() => {
     setIsMobileMenuOpen(false);
   }, [location.pathname]);
 
-  // Close mobile top drawer if sidebar is toggled
   useEffect(() => {
     const handleClose = () => setIsMobileMenuOpen(false);
     window.addEventListener('teamhub:toggle-sidebar', handleClose);
     return () => window.removeEventListener('teamhub:toggle-sidebar', handleClose);
   }, []);
 
+  /* ----------------------------------------------------------------------
+   * 9. Active module key determination.
+   *    ACTIVE_MODULE_ORDER starts with 'people', ends with 'dashboard'.
+   *    Each key's matchPrefixes (defined in MODULE_META) decides active state.
+   * ---------------------------------------------------------------------- */
+  const ACTIVE_MODULE_ORDER = ['people', 'organization', 'attendance', 'projects', 'finance', 'control', 'dashboard'];
+  const currentPathname = location.pathname.split('?')[0];
+  const activeModuleKey = ACTIVE_MODULE_ORDER.find((key) => {
+    const meta = MODULE_META[key];
+    if (!meta) return false;
+    if (
+      key === 'people' &&
+      (currentPathname === '/organisation/teams' ||
+        currentPathname.startsWith('/organisation/teams/') ||
+        currentPathname === '/organisation/hierarchy' ||
+        currentPathname.startsWith('/organisation/hierarchy/'))
+    ) {
+      return true;
+    }
+    return meta.matchPrefixes.some(
+      (prefix) => currentPathname === prefix || currentPathname.startsWith(prefix + '/')
+    );
+  });
+
   const isNavItemActive = (item) => {
-    const p = location.pathname;
-    if (item.key === 'home') {
-      return p === '/dashboard' || p === '/';
-    }
-    if (item.key === 'people') {
-      return (
-        p.startsWith('/organisation') ||
-        p.startsWith('/branches') ||
-        p.startsWith('/onboarding') ||
-        p.startsWith('/roles')
-      );
-    }
-    if (item.key === 'time') {
-      return (
-        p.startsWith('/attendance') ||
-        p.startsWith('/leave')
-      );
-    }
-    if (item.key === 'project') {
-      return (
-        p.startsWith('/projects') ||
-        p.startsWith('/tasks')
-      );
-    }
-    if (item.key === 'finance') {
-      return (
-        p.startsWith('/payslip') ||
-        p.startsWith('/epfo') ||
-        p.startsWith('/mis') ||
-        p.startsWith('/reimbursement')
-      );
-    }
-    if (item.key === 'control') {
-      return (
-        p.startsWith('/approval-workflows') ||
-        p.startsWith('/audit-logs') ||
-        p.startsWith('/assets') ||
-        p.startsWith('/users') ||
-        p.startsWith('/lifecycle') ||
-        p.startsWith('/platform') ||
-        p.startsWith('/settings') ||
-        p.startsWith('/subscription-renewal')
-      );
-    }
-    return false;
+    // Guard: never match undefined routes
+    if (!item?.path && !item?.key) return false;
+    return item.key === activeModuleKey;
   };
 
-  const handleConfirmLogout = () => {
-    setShowSignoutModal(false);
+  /* ----------------------------------------------------------------------
+   * 9. Logout handler.
+   * ---------------------------------------------------------------------- */
+  const handleConfirmLogout = useCallback(() => {
+    setIsProfileDrawerOpen(false);
     clearLocalSession();
     dispatch(logout());
     navigate('/login', { replace: true });
-  };
+  }, [dispatch, navigate]);
 
+  /* ----------------------------------------------------------------------
+   * 10. User display data.
+   * ---------------------------------------------------------------------- */
   const displayName =
     user?.name ||
     user?.fullName ||
     [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
     user?.email?.split('@')[0] ||
-    'FM Sagadhevan';
+    'User';
   const displayRole = user?.roleName || user?.roleCode || user?.role || 'Owner';
   const initials = (displayName.charAt(0) || 'U').toUpperCase();
+  const userAvatarSrc = resolveMediaUrl(
+    user?.avatarUrl || user?.profilePic || user?.avatar || user?.photoUrl || ''
+  );
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [userAvatarSrc]);
+  const isOwnerUser =
+    access.isOwner ||
+    user?.isOwner === true ||
+    String(user?.roleCode || '').toUpperCase() === 'OWNER' ||
+    user?.priority === 1;
+  const uBranchId =
+    user?.branchId?._id || user?.branchId || user?.primaryBranchId?._id || user?.primaryBranchId;
+  const matchedBranch =
+    (uBranchId && Array.isArray(branches) && branches.find((b) => String(b._id || b.id) === String(uBranchId))) ||
+    (typeof user?.branch === 'object' && user.branch) ||
+    (typeof user?.branchId === 'object' && user.branchId) ||
+    (!isOwnerUser && Array.isArray(branches) && branches.length === 1 ? branches[0] : null);
+  const activeBranchName = matchedBranch?.branchName || user?.branchName || '';
+  const activeBranchCode = matchedBranch?.branchCode || user?.branchCode || '';
+  const activeBranchLogo = resolveMediaUrl(matchedBranch?.logo || user?.branchLogo || '');
   const isDashboard = location.pathname === '/dashboard' || location.pathname === '/';
 
+  /* ----------------------------------------------------------------------
+   * 11. Render the UI.
+   * ---------------------------------------------------------------------- */
   return (
     <>
       <header className="th-top-navbar" role="banner">
@@ -178,15 +306,17 @@ export default function TopNavbar() {
               <LuPanelLeft size={19} />
             </button>
           )}
-          <Link to={brandPath} className="th-topnav-brand-link" title="TeamHub HRMS">
-            <div className="th-topnav-brand-badge">T</div>
-            <span className="th-topnav-brand-title">TeamHub</span>
+          <Link to={brandPath} className="th-topnav-brand-link" title={SAAS_NAME}>
+            <div className="th-topnav-brand-badge th-topnav-saas-badge">
+              <img src={SAAS_LOGO} alt={SAAS_NAME} className="th-topnav-saas-logo" />
+            </div>
+            <span className="th-topnav-brand-title">{SAAS_NAME}</span>
           </Link>
         </div>
 
         {/* ── Center Nav ── */}
         <nav className="th-topnav-links" aria-label="Main Navigation">
-          {visibleNavItems.map((item) => {
+          {dedupedTopNavItems.map((item) => {
             const isActive = isNavItemActive(item);
             return (
               <NavLink
@@ -194,13 +324,8 @@ export default function TopNavbar() {
                 to={navItemPath(item)}
                 end={item.exact}
                 className={`th-topnav-item ${isActive ? 'is-active' : ''}`}
-                onClick={() => {
-                  window.dispatchEvent(
-                    new CustomEvent('teamhub:nav-section', { detail: { section: item.key } })
-                  );
-                }}
               >
-                <span>{item.label}</span>
+                <span>{item.label || item.title}</span>
               </NavLink>
             );
           })}
@@ -208,6 +333,41 @@ export default function TopNavbar() {
 
         {/* ── Right Actions ── */}
         <div className="th-topnav-actions">
+          {/* Active Branch / Org Scope Chip */}
+          {user && (isOwnerUser || activeBranchName) && (
+            <div
+              className="th-topnav-scope-pill d-none d-md-inline-flex"
+              title={
+                isOwnerUser
+                  ? 'Organization-wide access across all branches'
+                  : `Scoped to ${activeBranchName}${activeBranchCode ? ` (${activeBranchCode})` : ''}`
+              }
+            >
+              {isOwnerUser ? (
+                <>
+                  <MdPublic size={14} aria-hidden="true" />
+                  <span>All Branches</span>
+                </>
+              ) : (
+                <>
+                  {activeBranchLogo ? (
+                    <img
+                      src={activeBranchLogo}
+                      alt={activeBranchName}
+                      className="th-topnav-scope-logo"
+                    />
+                  ) : (
+                    <MdAccountTree size={14} aria-hidden="true" />
+                  )}
+                  <span>
+                    {activeBranchName}
+                    {activeBranchCode ? ` · ${activeBranchCode}` : ''}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
           {/* Notifications */}
           <button
             type="button"
@@ -219,22 +379,33 @@ export default function TopNavbar() {
             <span className="th-topnav-notif-dot" />
           </button>
 
-          {/* User Profile displaying Name */}
+          {/* User Profile Trigger -> Right Profile Drawer */}
           <div
-            className="th-topnav-user-profile"
-            title={`${displayName} (${displayRole}) — Click to sign out`}
+            className={`th-topnav-user-profile ${isProfileDrawerOpen ? 'is-open' : ''}`}
+            title={`${displayName} (${displayRole}) — View profile & account`}
             role="button"
             tabIndex={0}
-            onClick={() => setShowSignoutModal(true)}
+            aria-haspopup="dialog"
+            aria-expanded={isProfileDrawerOpen}
+            onClick={() => setIsProfileDrawerOpen(true)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                setShowSignoutModal(true);
+                setIsProfileDrawerOpen(true);
               }
             }}
           >
             <div className="th-topnav-avatar">
-              {initials}
+              {userAvatarSrc && !avatarLoadError ? (
+                <img
+                  src={userAvatarSrc}
+                  alt={displayName}
+                  className="th-topnav-avatar-img"
+                  onError={() => setAvatarLoadError(true)}
+                />
+              ) : (
+                initials
+              )}
               <span className="th-topnav-avatar-status" />
             </div>
             <div className="th-topnav-user-details d-none d-lg-flex">
@@ -277,18 +448,18 @@ export default function TopNavbar() {
             </button>
           </div>
           <div className="th-mobile-drawer-body">
-            {visibleNavItems.map((item) => (
+            {dedupedTopNavItems.map((item) => (
               <div key={item.key}>
                 <NavLink
                   to={navItemPath(item)}
                   className="th-mobile-nav-link"
                   onClick={() => setIsMobileMenuOpen(false)}
                 >
-                  {item.label}
+                  {item.label || item.title}
                 </NavLink>
                 {item.dropdown?.map((group) =>
                   group.links
-                    .filter((link) => !link.platformOnly || isSystemAdmin)
+                    .filter((link) => !link.platformOnly || isSuperAdmin)
                     .map((link) => (
                       <NavLink
                         key={link.path}
@@ -311,47 +482,12 @@ export default function TopNavbar() {
         </div>
       )}
 
-      {/* ── Sign-Out Confirmation Dialog ── */}
-      {showSignoutModal && (
-        <div
-          className="th-modal-backdrop"
-          onClick={() => setShowSignoutModal(false)}
-          role="presentation"
-        >
-          <div
-            className="th-modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="th-signout-title"
-            aria-describedby="th-signout-desc"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="th-modal-header">
-              <h2 id="th-signout-title" className="th-modal-title">Sign Out</h2>
-            </div>
-            <div id="th-signout-desc" className="th-modal-body">
-              Are you sure you want to end your current session? Any unsaved form drafts will be discarded.
-            </div>
-            <div className="th-modal-footer">
-              <button
-                type="button"
-                className="th-btn-secondary"
-                onClick={() => setShowSignoutModal(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="th-btn-danger"
-                ref={confirmBtnRef}
-                onClick={handleConfirmLogout}
-              >
-                Sign Out
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── Unified Profile Side Drawer ── */}
+      <ProfileDrawer
+        isOpen={isProfileDrawerOpen}
+        onClose={closeProfileDrawer}
+        onLogout={handleConfirmLogout}
+      />
     </>
   );
 }

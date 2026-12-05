@@ -29,7 +29,7 @@ import EmptyState from '../../Components/Common/EmptyState';
 import PaginationBar from '../../Components/Common/PaginationBar';
 import StatusBadge from '../../Components/Common/StatusBadge';
 import LoadingSpinner from '../../Components/Common/LoadingSpinner';
-import FeedbackAlert from '../../Components/Common/FeedbackAlert';
+import { toast } from '../../Components/Common/StateToast';
 import {
   fetchTodayAttendance,
   punchInUser,
@@ -350,24 +350,28 @@ function Attendance() {
   // so direct links never render an empty/denied view.
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
-  const defaultTab = isPM ? 'my-team' : isEmployeeOrIntern ? 'my-today' : 'overview';
+  const defaultTab = isPM ? 'my-team' : isEmployeeOrIntern ? 'my-attendance' : 'overview';
   const isTabAllowed = (tab) => {
     switch (tab) {
       case 'overview':
         return hasPermission('attendance.analytics') || canReadTeam;
       case 'daily':
+      case 'logs':
         return canReadTeam;
       case 'exceptions':
-      case 'overtime':
       case 'my-team':
         return hasPermission('attendance.read.team');
+      case 'overtime':
+        return hasPermission('attendance.read.team') || hasPermission('attendance.overtime.view') || canReadOwn;
       case 'regularization':
         return canReadOwn || canRegularize || canManualEntry;
       case 'audit':
         return canViewAudit;
       case 'optional-holidays':
-        return canReadOwn;
+      case 'holiday_list':
+        return canReadOwn || canReadTeam;
       case 'my-today':
+      case 'my-attendance':
       case 'my-calendar':
       case 'my-history':
         return canReadOwn;
@@ -509,19 +513,46 @@ function Attendance() {
 
   const [feedbackMessage, setFeedbackMessage] = useState({ type: '', text: '' });
 
+  // All page-level attendance feedback uses the global unified StateToast system.
+  useEffect(() => {
+    if (!feedbackMessage.text) return;
+    const type = feedbackMessage.type;
+    const kind =
+      type === 'danger' || type === 'error'
+        ? 'error'
+        : type === 'warning'
+          ? 'warning'
+          : type === 'success'
+            ? 'success'
+            : 'info';
+    toast[kind]('Attendance', feedbackMessage.text);
+  }, [feedbackMessage]);
+
   // Debounce search input
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 400);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Load dropdown lists on mount (branches stay direct; departments shared).
+  // Load dropdown lists only when the user can view team/org attendance filters.
+  const canLoadBranchFilter = isOwner || hasPermission('branch.view') || hasPermission('organization.branches.view');
+  const canLoadDepartmentFilter =
+    isOwner ||
+    isAdmin ||
+    isHR ||
+    isChairman ||
+    hasPermission('department.view') ||
+    hasPermission('organization.departments.view');
+
   useEffect(() => {
+    if (!canLoadBranchFilter && !canLoadDepartmentFilter) return;
     const loadDropdowns = async () => {
       try {
         const [bData] = await Promise.all([
-          fetchBranchesDropdown().catch(() => []),
-          dispatch(fetchOrgResource({ key: "departments" })).catch(() => null),
+          canLoadBranchFilter ? fetchBranchesDropdown().catch(() => []) : Promise.resolve([]),
+          canLoadDepartmentFilter
+            ? dispatch(fetchOrgResource({ key: "departments" })).catch(() => null)
+            : Promise.resolve(null),
         ]);
         setBranchesList(bData || []);
       } catch (err) {
@@ -529,7 +560,7 @@ function Attendance() {
       }
     };
     loadDropdowns();
-  }, [dispatch]);
+  }, [dispatch, canLoadBranchFilter, canLoadDepartmentFilter]);
 
   // Apply the shared departments list (same array contract as before).
   useEffect(() => {
@@ -746,9 +777,14 @@ function Attendance() {
     if (activeTab === 'overview') {
       loadAnalytics();
       loadTeamRecords();
-    } else if (activeTab === 'daily') {
+    } else if (activeTab === 'daily' || activeTab === 'logs') {
       loadTeamRecords();
-    } else if (activeTab === 'my-today' || activeTab === 'my-calendar' || activeTab === 'my-history') {
+    } else if (
+      activeTab === 'my-today' ||
+      activeTab === 'my-attendance' ||
+      activeTab === 'my-calendar' ||
+      activeTab === 'my-history'
+    ) {
       loadOwnMonthly();
     } else if (activeTab === 'my-team') {
       loadMyTeam();
@@ -920,17 +956,6 @@ function Attendance() {
           </div>
         }
       />
-
-      {/* Feedback Toast Alert */}
-      {feedbackMessage.text && (
-        <FeedbackAlert
-          variant={feedbackMessage.type}
-          dismissible
-          onClose={() => setFeedbackMessage({ type: '', text: '' })}
-          className="shadow-sm border-0 rounded-3 mb-3 py-2 px-3 small"
-          message={feedbackMessage.text}
-        />
-      )}
 
 
 
@@ -1221,7 +1246,7 @@ function Attendance() {
       )}
 
       {/* ── TAB CONTENT 2: DAILY ATTENDANCE TABLE ── */}
-      {activeTab === 'daily' && (
+      {(activeTab === 'daily' || activeTab === 'logs') && (
         <Card className="border-0 shadow-sm rounded-4 p-3 bg-white mb-3">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h6 className="fw-bold mb-0">Detailed Attendance Directory</h6>
@@ -1631,12 +1656,12 @@ function Attendance() {
       )}
 
       {/* ── TAB CONTENT: OPTIONAL HOLIDAYS (ALL ROLES — EMPLOYEE SELF-SERVICE) ── */}
-      {activeTab === 'optional-holidays' && <OptionalHolidays />}
+      {(activeTab === 'optional-holidays' || activeTab === 'holiday_list') && <OptionalHolidays />}
 
 
 
       {/* ── TAB CONTENT 9: MY TODAY / MY CALENDAR (EMPLOYEE & INTERN / PM) ── */}
-      {(activeTab === 'my-today' || activeTab === 'my-calendar') && (
+      {(activeTab === 'my-today' || activeTab === 'my-attendance' || activeTab === 'my-calendar') && (
         <Row className="g-3 mb-3">
           <Col md={5}>
             {/* Punch Card */}

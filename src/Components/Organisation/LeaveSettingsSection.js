@@ -741,12 +741,12 @@ function LeaveSettingsSection({ lockedBranchId }) {
       {/* ── CREATE / EDIT LEAVE TYPE MODAL ── */}
       <CrudModal
         show={showTypeModal}
-        onHide={() => !modalLoading && setShowTypeModal(false)}
+        onClose={() => !modalLoading && setShowTypeModal(false)}
         title={editingType ? "Edit Leave Type" : "Create Leave Type"}
         onSubmit={handleSaveType}
-        loading={modalLoading}
-        error={modalError}
-        submitLabel={editingType ? "Update" : "Create"}
+        saving={modalLoading}
+        modalError={modalError}
+        saveLabel={editingType ? "Update" : "Create"}
       >
         <Row className="g-3">
           <Col md={6}>
@@ -869,12 +869,12 @@ function LeaveSettingsSection({ lockedBranchId }) {
       {/* ── CREATE / EDIT LEAVE POLICY MODAL ── */}
       <CrudModal
         show={showPolicyModal}
-        onHide={() => !modalLoading && setShowPolicyModal(false)}
+        onClose={() => !modalLoading && setShowPolicyModal(false)}
         title={editingPolicy ? "Edit Leave Policy" : "Configure Leave Policy"}
         onSubmit={handleSavePolicy}
-        loading={modalLoading}
-        error={modalError}
-        submitLabel={editingPolicy ? "Update Policy" : "Save Policy"}
+        saving={modalLoading}
+        modalError={modalError}
+        saveLabel={editingPolicy ? "Update Policy" : "Save Policy"}
       >
         <Row className="g-3">
           <Col md={6}>

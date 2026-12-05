@@ -1,8 +1,9 @@
 import React from "react";
 import Button from "../Common/Button";
-import { Card, Row, Col, Form, Badge } from "react-bootstrap";
+import { Card, Form, Badge } from "react-bootstrap";
 import { FaBook, FaPlus, FaTrash, FaCheckCircle } from "react-icons/fa";
 import DocumentUploadBox from "./DocumentUploadBox";
+import PassingYearSelect from "./PassingYearSelect";
 import "./Education.css";
 
 function PhDSection({
@@ -91,96 +92,80 @@ function PhDSection({
             )}
           </div>
 
-          <Row className="g-3">
+          <div className="edu-form-grid">
             {/* Institute Name */}
-            <Col md={6} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Research Institute / University Department
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  placeholder="Enter Institute / Research Centre Name"
-                  value={data.phdInstituteName || ""}
-                  onChange={(e) => onChange("phdInstituteName", e.target.value)}
-                  isInvalid={Boolean(errors.phdInstituteName)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.phdInstituteName}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Research Institute / Department
+              </Form.Label>
+              <Form.Control
+                placeholder="Enter Institute / Research Centre Name"
+                value={data.phdInstituteName || ""}
+                onChange={(e) => onChange("phdInstituteName", e.target.value)}
+                isInvalid={Boolean(errors.phdInstituteName)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.phdInstituteName}
+              </Form.Control.Feedback>
+            </Form.Group>
 
-            {/* University Name */}
-            <Col md={6} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Awarding University
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  placeholder="Enter Awarding University"
-                  value={data.phdUniversityName || ""}
-                  onChange={(e) => onChange("phdUniversityName", e.target.value)}
-                  isInvalid={Boolean(errors.phdUniversityName)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.phdUniversityName}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            {/* Awarding University */}
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Awarding University
+              </Form.Label>
+              <Form.Control
+                placeholder="Enter Awarding University"
+                value={data.phdUniversityName || ""}
+                onChange={(e) => onChange("phdUniversityName", e.target.value)}
+                isInvalid={Boolean(errors.phdUniversityName)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.phdUniversityName}
+              </Form.Control.Feedback>
+            </Form.Group>
 
-            {/* Research Area / Thesis Topic */}
-            <Col md={8} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Research Area / Field of Study
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  placeholder="Enter Research Area / Thesis Topic"
-                  value={data.phdResearchArea || ""}
-                  onChange={(e) => onChange("phdResearchArea", e.target.value)}
-                  isInvalid={Boolean(errors.phdResearchArea)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.phdResearchArea}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
+            {/* Research Area */}
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Research Area / Field of Study
+              </Form.Label>
+              <Form.Control
+                placeholder="Enter Research Area / Thesis Topic"
+                value={data.phdResearchArea || ""}
+                onChange={(e) => onChange("phdResearchArea", e.target.value)}
+                isInvalid={Boolean(errors.phdResearchArea)}
+                className="edu-form-control"
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.phdResearchArea}
+              </Form.Control.Feedback>
+            </Form.Group>
 
-            {/* Year of Passing / Awarded */}
-            <Col md={4} xs={12}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-dark">
-                  Year of Award
-                </Form.Label>
-                <Form.Control
-                  size="sm"
-                  type="number"
-                  placeholder="Enter Year of Award (YYYY)"
-                  min="1960"
-                  max={new Date().getFullYear() + 5}
-                  value={data.phdYearOfPassing || ""}
-                  onChange={(e) => onChange("phdYearOfPassing", e.target.value)}
-                  isInvalid={Boolean(errors.phdYearOfPassing)}
-                  className="rounded-3"
-                />
-                <Form.Control.Feedback type="invalid" className="extra-small">
-                  {errors.phdYearOfPassing}
-                </Form.Control.Feedback>
-              </Form.Group>
-            </Col>
-          </Row>
+            {/* Year of Award */}
+            <Form.Group className="edu-form-field">
+              <Form.Label className="edu-form-label">
+                Year of Award
+              </Form.Label>
+              <PassingYearSelect
+                value={data.phdYearOfPassing}
+                onChange={(val) => onChange("phdYearOfPassing", val)}
+                isInvalid={Boolean(errors.phdYearOfPassing)}
+              />
+              <Form.Control.Feedback type="invalid" className="extra-small">
+                {errors.phdYearOfPassing}
+              </Form.Control.Feedback>
+            </Form.Group>
+          </div>
 
-          {/* Optional Document Upload */}
+          {/* Compact Document Upload */}
           {(onFileChange || docUrl || file || data.phdDocumentUrl || data.phdDocument) && (
             <div className="mt-3 pt-3 border-top">
               <DocumentUploadBox
-                label="Upload PhD Degree Certificate / Provisional Certificate (Optional)"
+                compact
+                label="Marksheet / Certificate (Optional)"
                 docUrl={docUrl || data.phdDocumentUrl || data.phdDocument}
                 file={file}
                 onFileChange={onFileChange}

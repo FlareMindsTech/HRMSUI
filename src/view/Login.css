@@ -384,13 +384,27 @@
   right: 48px;
 }
 
+.auth-brand-badge-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0.75rem;
+}
+
+.auth-brand-logo-img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
 .auth-brand-tag {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.35em;
   color: var(--auth-gold-primary);
   text-transform: uppercase;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0;
   display: block;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }

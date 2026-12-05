@@ -7,6 +7,7 @@ import { fetchTheme } from "../redux/slices/themeSlice";
 import { selectAuthUser, selectIsSystemAdmin, selectAuthStatus } from "../redux/slices/authSlice";
 import OrgSetupWizard from "../Components/Organisation/OrgSetupWizard";
 import LoadingSpinner from "../Components/Common/LoadingSpinner";
+import { SAAS_NAME } from "../config/brand";
 import Sidebar from "../Components/Sidebar/Sidebar";
 import PageSkeleton from "../Components/skeleton/PageSkeleton";
 import "./Layout.css";
@@ -92,7 +93,7 @@ export default function Layout() {
   if ((branchLoading || authLoading) && !organization && !storedOrgId && !user?.organizationId) {
     return (
       <div className="d-flex align-items-center justify-content-center vh-100" style={{ background: "var(--ink-bg-canvas)" }}>
-        <LoadingSpinner variant="page" message="Loading TeamHub HRMS..." />
+        <LoadingSpinner variant="page" message={`Loading ${SAAS_NAME}...`} />
       </div>
     );
   }

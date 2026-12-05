@@ -25,7 +25,7 @@ import {
 } from '../../redux/slices/tasksSlice';
 import { selectAuthUser, useHasPermission } from '../../redux/slices/authSlice';
 import { getAllProjectsApi, getCompanyUsersApi } from '../../Api/Project/project';
-import FeedbackAlert from '../../Components/Common/FeedbackAlert';
+import { toast } from '../../Components/Common/StateToast';
 import LoadingSpinner from '../../Components/Common/LoadingSpinner';
 import ConfirmModal from '../../Components/Common/ConfirmModal';
 import PageShell from '../../Components/Common/PageShell';
@@ -512,13 +512,19 @@ export default function TasksPage() {
   const [projects, setProjects] = useState([]);
   const [users, setUsers] = useState([]);
   const [showNewModal, setShowNewModal] = useState(false);
-  const [alert, setAlert] = useState(null);
   const [taskToDelete, setTaskToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
   const showAlert = useCallback((variant, message) => {
-    setAlert({ variant, message });
-    setTimeout(() => setAlert(null), 4000);
+    const kind =
+      variant === 'danger' || variant === 'error'
+        ? 'error'
+        : variant === 'warning'
+          ? 'warning'
+          : variant === 'success'
+            ? 'success'
+            : 'info';
+    toast[kind]('Tasks', message);
   }, []);
 
   // Dragging State
@@ -809,17 +815,6 @@ export default function TasksPage() {
 
   return (
     <PageShell className="tasks-page-shell">
-      {/* ── FEEDBACK ALERT (HRMS Component) ── */}
-      {alert && (
-        <FeedbackAlert
-          floating
-          variant={alert.variant}
-          message={alert.message}
-          dismissible
-          onClose={() => setAlert(null)}
-        />
-      )}
-
       {/* ── HEADER ROW ── */}
       <PageHeader
         title="Tasks"

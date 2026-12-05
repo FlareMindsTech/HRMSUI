@@ -189,28 +189,48 @@ export const isReservedRoleCode = (code = "") =>
 const getPriority = (user) => user?.priority ?? 99;
 const getRoleCode = (user) => String(user?.roleCode || user?.role?.roleCode || "").toUpperCase();
 
-/** Mirror of canAssignRole: Owner all except SAAS/OWNER; Admin only P>2; HR EMPLOYEE only. */
+/** Assign role based on authority derived from actor's permissions and priority.
+ *  No hardcoded role-name checks: Owner/Super-Admin bypass, priority-based limits.
+ */
 export const canAssignRole = (actor, targetRole) => {
   if (!actor || !targetRole) return false;
   const aCode = getRoleCode(actor);
   const aPri = getPriority(actor);
   const tCode = String(targetRole.roleCode || targetRole.code || "").toUpperCase();
   const tPri = targetRole.priority ?? 99;
+  // SAAS_SUPER_ADMIN can assign any role except OWNER
   if (aCode === "SAAS_SUPER_ADMIN") return tCode !== "OWNER";
-  if (aCode === "OWNER" || aPri === 1) return !["SAAS_SUPER_ADMIN", "OWNER"].includes(tCode);
-  if (aCode === "ADMIN" || aPri === 2) return tPri > 2;
-  if (aCode === "HR" || aPri === 3) return tCode === "EMPLOYEE";
-  return false;
+  // Actor with priority 1 (Owner) can assign any role except SAAS_SUPER_ADMIN and OWNER
+  if (aPri === 1) return !["SAAS_SUPER_ADMIN", "OWNER"].includes(tCode);
+  // Non-owner, non-priority-1 actors: check permissions rather than role names.
+  // If the actor has 'admin' or 'manage' in their permissions, they can assign roles
+  // with priority > their own (up to system max). Otherwise, only assign EMPLOYEE.
+  const hasAdminPerm = actor?.permissions?.some(
+    (p) => String(p).toLowerCase().includes("admin") || String(p).toLowerCase().includes("manage")
+  );
+  if (hasAdminPerm) return tPri > aPri;
+  // Default: only EMPLOYEE role is assignable to standard employees
+  return tCode === "EMPLOYEE";
 };
 
-/** Minimum priority the actor may create (P2 Admin -> >=3, P1 Owner -> >=2). */
+/** Minimum priority the actor may create, derived from permissions/priority —
+ *  no hardcoded role-name checks.
+ *  SAAS_SUPER_ADMIN can create anything (priority 0).
+ *  Priority-1 (Owner) can create priority >= 2.
+ *  Actors with admin/manage permissions can create priority > their own priority.
+ *  All others (HR and below) cannot create roles server-side.
+ */
 export const minCreatablePriority = (actor) => {
   const aPri = getPriority(actor);
   const aCode = getRoleCode(actor);
   if (aCode === "SAAS_SUPER_ADMIN") return 0;
-  if (aCode === "OWNER" || aPri === 1) return 2;
-  if (aCode === "ADMIN" || aPri === 2) return 3;
-  return 99; // HR and below cannot create roles (isAdmin gate server-side)
+  if (aPri === 1) return 2;
+  // Check if actor has admin/manage permissions to raise the limit
+  const hasAdminPerm = actor?.permissions?.some(
+    (p) => String(p).toLowerCase().includes("admin") || String(p).toLowerCase().includes("manage")
+  );
+  if (hasAdminPerm) return aPri + 1;
+  return 99; // HR and below cannot create roles
 };
 
 /** Pre-flight for role create: hierarchy + reserved codes + platform perms. */
@@ -289,4 +309,58 @@ export const fetchAllUsers = async () => {
     throw apiError(res, "Failed to load users list");
   }
   return res.data?.data;
+};
+
+/**
+ * Fetch the canonical role/catalog from the backend.
+ * Normalizes permission codes to canonical module.menu.action keys
+ * and resolves legacy alias codes so the Edit Role modal can
+ * display the correct CRUD checkboxes for both seeded and custom roles.
+ */
+export const getRoleCatalog = async () => {
+  const res = await apiFetch("/api/roles/catalog", { method: "GET" });
+  if (!res.ok) {
+    throw apiError(res, "Failed to load role catalog");
+  }
+  const catalog = res.data?.data;
+  if (!catalog) return {};
+
+  // Normalize the catalog into a flat map of permissionCode -> { module, section, name, crud }
+  const normalized = {};
+  // Walk the 7 modules
+  const modules = ["dashboard", "organization", "people", "attendance", "projects", "finance", "control"];
+  for (const modKey of modules) {
+    const mod = catalog[modKey];
+    if (!mod) continue;
+    // Walk sections and items
+    const processItems = (items) => {
+      if (!items) return;
+      for (const item of items) {
+        if (!item) continue;
+        const permKey = item.permissionKey || item.name?.toLowerCase().replace(/\s+/g, ".") || "";
+        // Build a canonical code from permissionKey if available
+        const canonical = item.crud ? `${modKey}.${permKey}.${item.crud.join(",")}` : null;
+        // Store by various keys for lookup
+        if (item.name) {
+          normalized[item.name.toLowerCase()] = { module: modKey, name: item.name, canonical };
+        }
+        if (canonical) {
+          normalized[canonical] = { module: modKey, name: item.name, canonical };
+        }
+        // Recurse into children if any
+        if (item.children) processItems(item.children);
+        if (item.items) processItems(item.items);
+      }
+    };
+    // Process top-level sections
+    if (mod.sections) {
+      for (const section of mod.sections) {
+        if (section.items) processItems(section.items);
+        if (section.groups) processItems(section.groups);
+      }
+    }
+    // Process direct items if any
+    if (mod.items) processItems(mod.items);
+  }
+  return normalized;
 };
