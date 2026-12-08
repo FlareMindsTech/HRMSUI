@@ -3,10 +3,10 @@ import { Navigate } from "react-router-dom";
 import Button from "../../Components/Common/Button";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   Row,
   Col,
-  Modal,
   Form,
 } from "react-bootstrap";
 import {
@@ -42,6 +42,7 @@ import {
 } from "../../services/assetService";
 import { fetchDirectory, selectAllEmployees } from "../../redux/slices/directorySlice";
 import { invalidateInventory } from "../../redux/slices/assetsSlice";
+import { formatEmployeeOptionLabel } from "../../utils/employeeDisplay";
 import "./AssetManagement.css";
 
 // Helper for category badge icons
@@ -1034,7 +1035,7 @@ function AssetManagement() {
                   <option value="">-- Choose Employee --</option>
                   {employees.map((emp) => (
                     <option key={emp._id} value={emp._id}>
-                      {emp.firstName} {emp.lastName} {emp.employeeCode ? `(${emp.employeeCode})` : `(${emp.email})`}
+                      {formatEmployeeOptionLabel(emp)}
                     </option>
                   ))}
                 </Form.Select>

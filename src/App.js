@@ -23,6 +23,7 @@ import Login from './view/Login';
 import Signup from './view/Signup';
 import ResetPassword from './view/ResetPassword';
 import NetworkStatusListener from './Components/Common/NetworkStatusListener';
+import './Components/Common/AppModal.css';
 
 const NoNetworkPage = lazy(() => import('./Pages/Errors/NoNetworkPage'));
 const ServerDownPage = lazy(() => import('./Pages/Errors/ServerDownPage'));
@@ -52,6 +53,7 @@ const PlatformAdmin = lazy(() => import('./Pages/Dashboard/PlatformAdmin'));
 const SettingsPage = lazy(() => import('./Pages/Dashboard/SettingsPage'));
 const PeopleTeamsPage = lazy(() => import('./Pages/Dashboard/PeopleTeamsPage'));
 const PeopleHierarchyPage = lazy(() => import('./Pages/Dashboard/PeopleHierarchyPage'));
+const RoleBuilder = lazy(() => import('./Pages/Dashboard/RoleBuilder'));
 
 const isAuthError = (payload) => {
   // 401 only — a 403 (AccessDenied with required* keys) must never bounce to
@@ -330,6 +332,16 @@ function App() {
               <Route path="/people/teams" element={<PeopleTeamsPage />} />
               <Route path="/people/hierarchy" element={<PeopleHierarchyPage />} />
               <Route path="/roles" element={<UserManagement initialTab="roles" />} />
+          <Route path="/roles/create" element={isAuthenticated ? (
+            <Suspense fallback={<div className="p-5 text-center text-muted">Loading role...</div>}>
+              <RoleBuilder mode="create" />
+            </Suspense>
+          ) : <Navigate to="/login" replace />} />
+          <Route path="/roles/edit/:id" element={isAuthenticated ? (
+            <Suspense fallback={<div className="p-5 text-center text-muted">Loading role...</div>}>
+              <RoleBuilder mode="edit" />
+            </Suspense>
+          ) : <Navigate to="/login" replace />} />
               <Route path="/password-governance" element={<UserManagement initialTab="security" />} />
               <Route path="/assets" element={<AssetManagement />} />
               <Route path="/attendance" element={<Attendance />} />

@@ -490,6 +490,7 @@ export const selectAuthNextAction = createSelector(
   }
 );
 export const selectAuthSubscription = (state) => state.auth?.subscription || null;
+export const selectAllMenus = (state) => state.auth?.menus || [];
 export const selectAuthStatus = (state) => state.auth?.status || 'idle';
 export const selectAuthError = (state) => state.auth?.error || null;
 export const selectIsAuthenticated = createSelector(
@@ -570,8 +571,9 @@ export const useHasMenu = () => {
 };
 
 export const selectAuthTenant = (state) => state.auth?.tenant;
-export const selectAuthScope = (state) =>
-  state.auth?.user?.scope || (state.auth?.user?.priority === 1 || state.auth?.user?.roleCode === 'OWNER' ? 'ORGANIZATION' : 'BRANCH');
+export const selectAuthScope = (state) => state.auth?.scope || (state.auth?.user?.priority === 1 || state.auth?.user?.roleCode === 'OWNER' ? 'ORGANIZATION' : 'BRANCH');
+export const selectCurrentTab = (state) => state.auth?.currentTab || 'users';
+
 export const selectAuthAccessLevel = (state) =>
   state.auth?.tenant?.accessLevel || state.auth?.user?.scope || (state.auth?.user?.priority === 1 || state.auth?.user?.roleCode === 'OWNER' ? 'ORGANIZATION' : 'BRANCH');
 const EMPTY_NAV = [];

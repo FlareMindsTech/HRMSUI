@@ -55,6 +55,43 @@ body {
   line-height: 1.6;
 }
 
+.employee-role-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.employee-role-badge--owner {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.employee-role-badge--admin {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+  color: #3730a3;
+}
+
+.employee-role-badge--staff {
+  background: #ecfdf5;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
+.employee-role-badge--unassigned {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #64748b;
+}
+
 /* ── Dynamic Organization Theme Tokens Aliased to UI System Tokens ── */
 :root {
   --color-primary: #1E293B;

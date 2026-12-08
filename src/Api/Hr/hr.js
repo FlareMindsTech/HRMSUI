@@ -6,6 +6,9 @@
  */
 
 import { apiFetch, apiError, buildQuery } from "../../config/api";
+import { resolveBackendFileUrl } from "../../config/brand";
+
+export { resolveBackendFileUrl };
 
 // =========================================================================
 // 1. LIFECYCLE & CORE ONBOARDING RECORDS
@@ -131,6 +134,23 @@ export const fetchEmployeeInfo = async (id) => {
   const emp = data.employeeId || data.employee || data.user || {};
   const profDetails = data.profileDetails || {};
 
+  const mergedDocs = [
+    ...(Array.isArray(data.documents) ? data.documents : []),
+    ...(Array.isArray(profDetails.documents) ? profDetails.documents : []),
+  ];
+  const profilePhotoDoc = mergedDocs.find((d) =>
+    ["PROFILE_PICTURE", "PROFILE_IMAGE", "AVATAR"].includes(String(d?.documentType || "").toUpperCase())
+  );
+  const resolvedAvatar =
+    emp.avatarUrl ||
+    emp.profilePicUrl ||
+    emp.avatar ||
+    profDetails.personal?.avatarUrl ||
+    profDetails.personal?.profilePhoto ||
+    data.employee?.profilePhoto ||
+    profilePhotoDoc?.fileUrl ||
+    "";
+
   return {
     personal: {
       firstName: emp.firstName || data.firstName || "",
@@ -144,7 +164,8 @@ export const fetchEmployeeInfo = async (id) => {
       bloodGroup: emp.bloodGroup || data.bloodGroup || "",
       department: emp.department || data.department || "",
       designation: emp.designation || data.designation || "",
-      avatar: emp.avatar || emp.avatarUrl || data.avatar || "",
+      avatar: resolvedAvatar,
+      avatarUrl: resolvedAvatar,
     },
     professional: (Array.isArray(profDetails.professional) && profDetails.professional.length > 0)
       ? profDetails.professional
@@ -163,6 +184,8 @@ export const fetchEmployeeInfo = async (id) => {
     emergencyContact: emp.emergencyContact || data.emergencyContact || {},
     bankDetails: emp.bankDetails || data.bankDetails || {},
     statutoryDetails: emp.statutoryDetails || data.statutoryDetails || {},
+    documents: mergedDocs,
+    documentRequirements: data.documentRequirements || data.policy?.documentRequirements || [],
   };
 };
 
@@ -804,6 +827,61 @@ export const uploadBankPassbook = async (id, file) => {
   return uploadOnboardingDocument(id, formData);
 };
 
+/**
+ * Upload a configured onboarding/custom proof directly to DocumentSystem (/api/documents/upload)
+ * with graceful fallback to /api/v1/documents/upload or /api/onboarding/:id/upload-document.
+ */
+export const uploadSystemDocument = async ({
+  file,
+  employeeId,
+  entityId,
+  module = "ONBOARDING",
+  entityType = "Onboarding",
+  documentType,
+  title = "",
+}) => {
+  if (!(file instanceof File || file instanceof Blob)) {
+    throw new Error("A valid document file is required.");
+  }
+  const normalizedType = String(documentType || "OTHER").toUpperCase().trim();
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("module", module);
+  formData.append("entityType", entityType);
+  formData.append("documentType", normalizedType);
+  if (title) formData.append("title", title);
+  if (employeeId) {
+    formData.append("employeeId", String(employeeId));
+    formData.append("targetEmployeeId", String(employeeId));
+  }
+  if (entityId || employeeId) {
+    formData.append("entityId", String(entityId || employeeId));
+  }
+
+  const candidateId = entityId || employeeId;
+  const endpoints = [
+    "/documents/upload",
+    "/v1/documents/upload",
+    ...(candidateId ? [`/onboarding/${candidateId}/upload-document`] : []),
+  ];
+
+  let lastError = null;
+  for (const ep of endpoints) {
+    try {
+      const res = await apiFetch(ep, { method: "POST", body: formData });
+      if (res.ok) {
+        return res.data?.data || res.data;
+      }
+      if (res.status !== 404) {
+        lastError = apiError(res, "Document upload failed.");
+      }
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error("Document upload failed.");
+};
+
 // =========================================================================
 // 4. ONBOARDING TASKS
 // =========================================================================
@@ -1194,9 +1272,9 @@ export const validateOnboarding = async (id) => {
 };
 
 /**
- * Update customizable HR verification checklist item (toggle, add, or remove)
+ * Update customizable HR verification checklist item (toggle, add, remove, verify_all, uncheck_all)
  * @param {string} id - Onboarding record ID or employee code
- * @param {Object} payload - { key, completed } | { action: "add", label } | { action: "remove", key }
+ * @param {Object} payload - { key, completed } | { action: "add", label } | { action: "remove", key } | { action: "verify_all" } | { action: "uncheck_all" }
  */
 export const updateOnboardingChecklist = async (id, payload = {}) => {
   const res = await apiFetch(`/onboarding/${id}/checklist`, {

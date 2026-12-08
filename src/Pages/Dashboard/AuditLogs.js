@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Button from "../../Components/Common/Button";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
-import { Container, Row, Col, Card, Modal, Form } from "react-bootstrap";
+import { Container, Row, Col, Card, Form } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   MdSecurity,
   MdRefresh,

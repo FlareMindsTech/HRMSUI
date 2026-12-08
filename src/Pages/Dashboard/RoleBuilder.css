@@ -1,0 +1,912 @@
+/* ============================================================
+   RoleBuilder.css — full-page custom role creation / editing
+   Uses the same neutral slate palette as the rest of User Management
+   while staying self-contained for the /roles/create and
+   /roles/edit/:id full-page routes.
+   ============================================================ */
+
+.role-builder-page-shell {
+  --rb-card: #ffffff;
+  --rb-border: #e2e8f0;
+  --rb-border-strong: #cbd5e1;
+  --rb-text: #1e293b;
+  --rb-muted: #64748b;
+  --rb-primary: #475569;
+  --rb-primary-dark: #334155;
+  --rb-primary-soft: #eef2f6;
+  --rb-success: #15803d;
+  --rb-success-soft: #dcfce7;
+  --rb-warning: #b45309;
+  --rb-warning-soft: #fef3c7;
+  --rb-danger: #b91c1c;
+  --rb-danger-soft: #fee2e2;
+
+  display: block;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding-bottom: 8px;
+  color: var(--rb-text);
+}
+
+/* ── Top bar: back, title, live summary, actions ────────────────── */
+.role-builder-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  background: var(--rb-card);
+  border: 1px solid var(--rb-border);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+.role-builder-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--rb-border);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--rb-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.role-builder-back-btn:hover {
+  border-color: var(--rb-primary);
+  background: var(--rb-primary-soft);
+  color: var(--rb-primary-dark);
+}
+
+.role-builder-back-btn:focus-visible {
+  outline: 2px solid var(--rb-primary);
+  outline-offset: 2px;
+}
+
+.role-builder-title-block {
+  flex: 1 1 260px;
+  min-width: 200px;
+}
+
+.role-builder-title-block h1 {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0.1px;
+  color: var(--rb-text);
+}
+
+.role-builder-title-block p {
+  margin: 3px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--rb-muted);
+}
+
+.role-builder-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--rb-border);
+  border-radius: 999px;
+  background: #f8fafc;
+  color: var(--rb-primary-dark);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.role-builder-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.role-builder-top-actions .btn {
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 7px 14px;
+}
+
+/* ── Cards and section headings ────────────────────────────────── */
+.role-builder-card {
+  padding: 18px 20px;
+  margin-bottom: 16px;
+  background: var(--rb-card);
+  border: 1px solid var(--rb-border);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+.role-builder-card-head {
+  margin-bottom: 16px;
+}
+
+.role-builder-card-head h2 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--rb-text);
+}
+
+.role-builder-card-head p {
+  margin: 3px 0 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--rb-muted);
+}
+
+/* ── Section 1: role details grid ──────────────────────────────── */
+.role-builder-details-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 15px 16px;
+}
+
+.role-builder-field {
+  min-width: 0;
+}
+
+.role-builder-field--name {
+  grid-column: span 6;
+}
+
+.role-builder-field--scope {
+  grid-column: span 6;
+}
+
+.role-builder-field--priority {
+  grid-column: span 6;
+}
+
+.role-builder-field--status {
+  grid-column: span 6;
+}
+
+.role-builder-field--description {
+  grid-column: span 12;
+}
+
+.role-builder-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #334155;
+}
+
+.role-builder-required {
+  color: #dc2626;
+}
+
+.role-builder-input.form-control,
+.role-builder-input.form-select {
+  min-height: 38px;
+  padding: 0.52rem 0.75rem;
+  border: 1px solid var(--rb-border-strong);
+  border-radius: 10px;
+  background-color: #ffffff;
+  color: var(--rb-text);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  box-shadow: none;
+}
+
+.role-builder-textarea.form-control {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.role-builder-input.form-control:focus,
+.role-builder-input.form-select:focus {
+  border-color: var(--rb-primary);
+  box-shadow: 0 0 0 3px rgba(71, 85, 105, 0.12);
+}
+
+.role-builder-input.form-control::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.role-builder-help {
+  margin-top: 5px;
+  font-size: 0.71rem;
+  line-height: 1.4;
+  color: var(--rb-muted);
+}
+
+.role-builder-help.is-warning {
+  color: var(--rb-warning);
+  font-weight: 600;
+}
+
+.role-builder-status-row {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+}
+
+.role-builder-status-row .form-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding-left: 0;
+}
+
+.role-builder-status-row .form-check-input {
+  float: none;
+  margin: 0;
+  cursor: pointer;
+}
+
+.role-builder-status-row .form-check-input:checked {
+  background-color: var(--rb-primary);
+  border-color: var(--rb-primary);
+}
+
+.role-builder-status-row .form-check-input:focus {
+  border-color: var(--rb-primary);
+  box-shadow: 0 0 0 3px rgba(71, 85, 105, 0.12);
+}
+
+.role-builder-status-row .form-check-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--rb-primary-dark);
+  cursor: pointer;
+}
+
+/* ── Section 2: two-panel workspace ────────────────────────────── */
+.role-builder-workspace {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.role-builder-panel {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--rb-border);
+  border-radius: 14px;
+  background: #fcfdfe;
+}
+
+.role-builder-panel--modules {
+  display: flex;
+  flex-direction: column;
+  min-height: 520px;
+}
+
+.role-builder-panel--actions {
+  display: flex;
+  flex-direction: column;
+  min-height: 520px;
+}
+
+.role-builder-panel-head {
+  padding: 0 4px 8px;
+}
+
+.role-builder-panel-head h3 {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--rb-text);
+}
+
+.role-builder-panel-head p {
+  margin: 2px 0 0;
+  font-size: 0.71rem;
+  line-height: 1.35;
+  color: var(--rb-muted);
+}
+
+/* ── Search inputs ─────────────────────────────────────────────── */
+.role-builder-search .input-group-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  border: 1px solid var(--rb-border-strong);
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  background: #ffffff;
+  color: #94a3b8;
+  font-size: 0.78rem;
+}
+
+.role-builder-search .form-control {
+  min-height: 34px;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--rb-border-strong);
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  background: #ffffff;
+  font-size: 0.8rem;
+  box-shadow: none;
+}
+
+.role-builder-search .form-control:focus {
+  border-color: var(--rb-primary);
+  box-shadow: none;
+}
+
+.role-builder-search--sm {
+  max-width: 240px;
+}
+
+/* ── Left panel: module list ───────────────────────────────────── */
+.role-builder-module-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding-right: 2px;
+  overflow-y: auto;
+  max-height: 470px;
+  scrollbar-width: thin;
+}
+
+.role-builder-module-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.role-builder-module-row:hover {
+  background: #f1f5f9;
+}
+
+.role-builder-module-row.enabled:not(.focused) {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.role-builder-module-row.focused {
+  background: var(--rb-primary-soft);
+  border-color: var(--rb-border-strong);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.role-builder-module-row:focus-visible {
+  outline: 2px solid var(--rb-primary);
+  outline-offset: 1px;
+}
+
+.role-builder-module-check {
+  position: relative;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 2px solid #94a3b8;
+  border-radius: 5px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.role-builder-module-row:hover .role-builder-module-check {
+  border-color: var(--rb-primary);
+}
+
+.role-builder-module-check.checked {
+  border-color: var(--rb-primary-dark);
+  background: var(--rb-primary);
+}
+
+.role-builder-module-check.checked::after {
+  content: "✓";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.role-builder-module-check:focus-visible {
+  outline: 2px solid var(--rb-primary);
+  outline-offset: 2px;
+}
+
+.role-builder-module-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin-top: -1px;
+  border-radius: 7px;
+  background: #e2e8f0;
+  color: var(--rb-primary-dark);
+  font-size: 0.72rem;
+}
+
+.role-builder-module-row.focused .role-builder-module-icon {
+  background: var(--rb-primary);
+  color: #ffffff;
+}
+
+.role-builder-module-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.77rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--rb-text);
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  hyphens: none;
+}
+
+.role-builder-module-count {
+  flex-shrink: 0;
+  margin-top: 1px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--rb-success-soft);
+  color: var(--rb-success);
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.role-builder-module-count.is-enabled {
+  background: #bbf7d0;
+  color: #14532d;
+}
+
+/* ── Right panel: actions and permission cards ─────────────────── */
+.role-builder-actions-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 2px 2px 12px;
+  border-bottom: 1px solid var(--rb-border);
+}
+
+.role-builder-actions-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: linear-gradient(140deg, #667eea, #764bae);
+  color: #ffffff;
+  font-size: 1rem;
+  box-shadow: 0 4px 10px rgba(102, 126, 234, 0.22);
+}
+
+.role-builder-actions-heading {
+  min-width: 0;
+}
+
+.role-builder-actions-kicker {
+  margin-bottom: 2px;
+  color: var(--rb-muted);
+  font-size: 0.63rem;
+  font-weight: 800;
+  letter-spacing: 0.45px;
+  text-transform: uppercase;
+}
+
+.role-builder-actions-heading h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--rb-text);
+  word-break: break-word;
+}
+
+.role-builder-actions-heading p {
+  margin: 2px 0 0;
+  font-size: 0.71rem;
+  line-height: 1.4;
+  color: var(--rb-muted);
+}
+
+.role-builder-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 2px;
+}
+
+.role-builder-actions-count {
+  flex-shrink: 0;
+  color: var(--rb-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.role-builder-actions-tools {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.role-builder-actions-tools .role-builder-search {
+  flex: 1 1 170px;
+  min-width: 130px;
+}
+
+.role-builder-select-all {
+  flex-shrink: 0;
+  padding: 6px 11px;
+  border: 1px solid var(--rb-border-strong);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--rb-primary-dark);
+  font-size: 0.71rem;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.role-builder-select-all:hover:not(:disabled) {
+  border-color: var(--rb-primary);
+  background: var(--rb-primary-soft);
+}
+
+.role-builder-select-all:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.role-builder-perm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-content: start;
+  padding-right: 3px;
+  overflow-y: auto;
+  max-height: 430px;
+  scrollbar-width: thin;
+}
+
+.role-builder-perm-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--rb-border);
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.role-builder-perm-card:hover {
+  border-color: #94a3b8;
+}
+
+.role-builder-perm-card.selected {
+  border-color: var(--rb-primary);
+  background: var(--rb-primary-soft);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.role-builder-perm-card:focus-visible {
+  outline: 2px solid var(--rb-primary);
+  outline-offset: 2px;
+}
+
+.role-builder-perm-check {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #94a3b8;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.role-builder-perm-check.is-checked {
+  color: var(--rb-primary-dark);
+}
+
+.role-builder-perm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.role-builder-perm-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.role-builder-perm-title {
+  min-width: 0;
+  color: var(--rb-text);
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.role-builder-perm-badge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 0.57rem;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.role-builder-perm-badge.is-view {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.role-builder-perm-badge.is-create {
+  background: var(--rb-success-soft);
+  color: var(--rb-success);
+}
+
+.role-builder-perm-badge.is-edit {
+  background: var(--rb-warning-soft);
+  color: var(--rb-warning);
+}
+
+.role-builder-perm-badge.is-delete {
+  background: var(--rb-danger-soft);
+  color: var(--rb-danger);
+}
+
+.role-builder-perm-badge.is-approve {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.role-builder-perm-badge.is-manage {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.role-builder-perm-desc {
+  color: var(--rb-muted);
+  font-size: 0.66rem;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+/* ── Empty and status states ───────────────────────────────────── */
+.role-builder-empty-note {
+  grid-column: 1 / -1;
+  padding: 16px 10px;
+  color: var(--rb-muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.role-builder-empty-note--panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 260px;
+}
+
+.role-builder-status-card {
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.role-builder-status-card h1 {
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--rb-text);
+}
+
+.role-builder-status-card p {
+  margin: 0 auto 16px;
+  max-width: 480px;
+  color: var(--rb-muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.role-builder-spinner {
+  width: 30px;
+  height: 30px;
+  margin: 0 auto 14px;
+  border: 3px solid var(--rb-border);
+  border-top-color: var(--rb-primary);
+  border-radius: 50%;
+  animation: role-builder-spin 0.8s linear infinite;
+}
+
+@keyframes role-builder-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Bottom footer ─────────────────────────────────────────────── */
+.role-builder-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  background: var(--rb-card);
+  border: 1px solid var(--rb-border);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+.role-builder-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.role-builder-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.role-builder-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.role-builder-footer-actions .btn {
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 7px 16px;
+}
+
+/* ── Responsive ────────────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .role-builder-workspace {
+    grid-template-columns: 270px minmax(0, 1fr);
+  }
+
+  .role-builder-perm-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .role-builder-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .role-builder-panel--modules,
+  .role-builder-panel--actions {
+    min-height: 0;
+  }
+
+  .role-builder-module-list {
+    max-height: 340px;
+  }
+
+  .role-builder-perm-grid {
+    max-height: 420px;
+  }
+}
+
+@media (max-width: 768px) {
+  .role-builder-card {
+    padding: 15px;
+  }
+
+  .role-builder-field--name,
+  .role-builder-field--scope,
+  .role-builder-field--priority,
+  .role-builder-field--status,
+  .role-builder-field--description {
+    grid-column: span 12;
+  }
+
+  .role-builder-summary-pill {
+    order: 3;
+  }
+
+  .role-builder-top-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .role-builder-top-actions .btn {
+    flex: 1;
+  }
+
+  .role-builder-actions-tools {
+    flex-basis: 100%;
+    justify-content: stretch;
+  }
+
+  .role-builder-actions-tools .role-builder-search {
+    max-width: none;
+  }
+
+  .role-builder-footer-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .role-builder-footer-actions .btn {
+    flex: 1;
+  }
+}
+
+@media (max-width: 520px) {
+  .role-builder-perm-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .role-builder-topbar {
+    padding: 12px 14px;
+  }
+
+  .role-builder-footer {
+    padding: 12px 14px;
+  }
+}

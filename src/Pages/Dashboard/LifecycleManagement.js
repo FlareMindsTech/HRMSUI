@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Button from "../../Components/Common/Button";
-import { Container, Row, Col, Card, Nav, Tab, Modal, Form } from "react-bootstrap";
+import { Container, Row, Col, Card, Nav, Tab, Form } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   MdExitToApp,
   MdCheckCircle,

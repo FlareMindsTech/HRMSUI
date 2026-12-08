@@ -6,16 +6,16 @@ export const SAAS_TAGLINE = "Enterprise Multi-Branch HRMS";
 export const SAAS_LOGO = titleLogo;
 
 /**
- * Resolves any media/image URL (base64 data URI, blob URI, absolute HTTP/HTTPS URL,
- * or backend relative path) into a fully-qualified browser-loadable URL.
+ * Resolves any media/document URL (base64 data URI, blob URI, absolute HTTP/HTTPS URL,
+ * or backend relative /uploads/... path) into a fully-qualified browser-loadable URL.
  */
-export const resolveMediaUrl = (url) => {
-  if (!url) return "";
-  if (typeof url === "object" && url !== null) {
-    url = url.url || url.secure_url || url.path || url.src || url.location || "";
+export const resolveBackendFileUrl = (rawUrl) => {
+  if (!rawUrl) return "";
+  if (typeof rawUrl === "object" && rawUrl !== null) {
+    rawUrl = rawUrl.fileUrl || rawUrl.url || rawUrl.secure_url || rawUrl.path || rawUrl.src || rawUrl.location || "";
   }
-  if (typeof url !== "string") return "";
-  const trimmed = url.trim();
+  if (typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim();
   if (!trimmed) return "";
   if (
     trimmed.startsWith("data:") ||
@@ -26,10 +26,14 @@ export const resolveMediaUrl = (url) => {
     return trimmed;
   }
   const rawBase =
-    (typeof process !== "undefined" && process.env?.REACT_APP_API_URL) ||
+    (typeof process !== "undefined" &&
+      (process.env?.REACT_APP_API_URL || process.env?.REACT_APP_API_BASE_URL)) ||
     API_BASE_URL ||
-    "";
-  const backendBase = String(rawBase).trim().replace(/\/+$/, "").replace(/\/api$/i, "");
+    "http://localhost:5000";
+  const backendOrigin =
+    String(rawBase).trim().replace(/\/+$/, "").replace(/\/api$/i, "") || "http://localhost:5000";
   const cleanPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return `${backendBase}${cleanPath}`;
+  return `${backendOrigin}${cleanPath}`;
 };
+
+export const resolveMediaUrl = resolveBackendFileUrl;

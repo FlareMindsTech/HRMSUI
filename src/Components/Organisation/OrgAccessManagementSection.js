@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Button from "../Common/Button";
-import { Row, Col, Card, Table, Badge, Form, Spinner, Modal } from "react-bootstrap";
+import { Row, Col, Card, Table, Badge, Form, Spinner } from "react-bootstrap";
+import { AppModal as Modal } from "../Common/AppModal";
 import {
   FaShieldAlt,
   FaBuilding,
@@ -20,6 +21,10 @@ import BranchAccessSelector from "../Common/BranchAccessSelector";
 import FeedbackAlert from "../Common/FeedbackAlert";
 import LoadingSpinner from "../Common/LoadingSpinner";
 import SearchInput from "../Common/SearchInput";
+import {
+  getEmployeeRoleMeta,
+  matchesEmployeeSearchAndRole,
+} from "../../utils/employeeDisplay";
 
 export default function OrgAccessManagementSection() {
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
@@ -78,11 +83,7 @@ export default function OrgAccessManagementSection() {
   // Filtered Users List
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
-      const q = search.toLowerCase();
-      const name = `${u.firstName || ""} ${u.lastName || ""}`.toLowerCase();
-      const email = (u.email || "").toLowerCase();
-      const role = (u.roleName || u.roleCode || "").toLowerCase();
-      const matchesSearch = !search || name.includes(q) || email.includes(q) || role.includes(q);
+      const matchesSearch = matchesEmployeeSearchAndRole(u, search, "all");
 
       const uAccess = u.accessLevel || (u.primaryBranchId || (Array.isArray(u.branchIds) && u.branchIds.length > 0) ? "BRANCH" : "ORGANIZATION");
       const matchesAccess = !filterAccess || uAccess === filterAccess;
@@ -276,8 +277,8 @@ export default function OrgAccessManagementSection() {
                       </td>
 
                       <td>
-                        <Badge bg="light" text="dark" className="border">
-                          {u.roleName || u.roleCode || "Staff"}
+                        <Badge className={`employee-role-badge employee-role-badge--${getEmployeeRoleMeta(u).tier}`}>
+                          {getEmployeeRoleMeta(u).label}
                         </Badge>
                       </td>
 

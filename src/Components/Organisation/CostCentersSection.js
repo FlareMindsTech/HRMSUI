@@ -35,6 +35,7 @@ import DataTable from "../Common/DataTable";
 import SearchInput from "../Common/SearchInput";
 import ConfirmModal from "../Common/ConfirmModal";
 import CrudModal from "../Common/CrudModal";
+import { formatEmployeeOptionLabel } from "../../utils/employeeDisplay";
 import "./CostCentersSection.css";
 
 function CostCentersSection({ lockedBranchId }) {
@@ -551,7 +552,7 @@ function CostCentersSection({ lockedBranchId }) {
                     <option value="">-- Select Budget Manager --</option>
                     {employees.map((emp) => (
                       <option key={emp._id} value={emp._id}>
-                        {emp.firstName} {emp.lastName} ({emp.employeeCode})
+                        {formatEmployeeOptionLabel(emp)}
                       </option>
                     ))}
                   </Form.Select>

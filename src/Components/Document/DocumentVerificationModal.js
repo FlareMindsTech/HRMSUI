@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import Button from "../Common/Button";
-import { Modal, Form, Row, Col, Badge } from "react-bootstrap";
+import { Form, Row, Col, Badge } from "react-bootstrap";
+import { AppModal as Modal } from "../Common/AppModal";
 import { FaShieldAlt, FaCheckCircle, FaTimesCircle } from "react-icons/fa";
 import FeedbackAlert from "../Common/FeedbackAlert";
 

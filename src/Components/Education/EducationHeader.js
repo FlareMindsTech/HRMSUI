@@ -8,6 +8,7 @@ import {
   FaEdit,
   FaUserGraduate,
 } from "react-icons/fa";
+import { formatEmployeeOptionLabel } from "../../utils/employeeDisplay";
 
 function EducationHeader({
   employees = [],
@@ -66,7 +67,7 @@ function EducationHeader({
                   <option value="">Select Employee Record...</option>
                   {employees.map((emp) => (
                     <option key={emp._id || emp.id} value={emp._id || emp.id}>
-                      {emp.firstName} {emp.lastName} ({emp.employeeCode || emp.designation || "Employee"})
+                      {formatEmployeeOptionLabel(emp)}
                     </option>
                   ))}
                 </Form.Select>

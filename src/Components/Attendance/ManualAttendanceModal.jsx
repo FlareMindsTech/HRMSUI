@@ -1,12 +1,13 @@
   import React, { useState, useEffect } from 'react';
-import Button from "../Common/Button";
-import { Modal, Form, Row, Col, Alert, Spinner, Badge } from "react-bootstrap";
+  import { Form, Row, Col, Alert, Spinner, Badge } from "react-bootstrap";
+  import { AppModal as Modal } from "../Common/AppModal";
 import { FaUserCheck, FaExclamationTriangle, FaInfoCircle, FaCalendarAlt, FaBuilding, FaUser } from 'react-icons/fa';
 import {
   fetchManualAttendanceOptions,
   fetchManualAttendanceEmployees,
   postManualAttendanceOverride,
 } from '../../Api/Attendance/attendance';
+import { formatEmployeeOptionLabel } from '../../utils/employeeDisplay';
 
 export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
   const [loadingOptions, setLoadingOptions] = useState(false);
@@ -230,15 +231,84 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
   const selectedBranchObj = branches.find((b) => b._id === selectedBranchId);
 
   return (
-    <Modal show={show} onHide={onHide} centered size="lg" backdrop="static">
-      <Modal.Header className="border-0 pb-0">
-        <Modal.Title className="h6 fw-bold d-flex align-items-center gap-2">
-          <FaUserCheck className="text-success" />
-          Manual Attendance Entry by Branch Head
-        </Modal.Title>
-      </Modal.Header>
-
-      <Modal.Body className="p-4 small">
+    <Modal
+      show={show}
+      onHide={onHide}
+      centered
+      size="lg"
+      backdrop="static"
+      title="Manual Attendance Entry"
+      subtitle="Authorized attendance entry by branch head"
+      icon={<FaUserCheck />}
+      formId="manual-attendance-form"
+      onSubmit={handleInitialSubmit}
+      footer={
+        loadingOptions || branches.length === 0
+          ? null
+          : conflictData
+            ? (
+                <>
+                  <button
+                    type="button"
+                    className="fm-modal-btn-cancel"
+                    onClick={() => setConflictData(null)}
+                    disabled={submitting}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="fm-modal-btn-submit"
+                    disabled={submitting}
+                    onClick={() => handleExecuteSave(true)}
+                  >
+                    {submitting ? "Saving..." : "Confirm & Overwrite"}
+                  </button>
+                </>
+              )
+            : showConfirmation
+              ? (
+                  <>
+                    <button
+                      type="button"
+                      className="fm-modal-btn-cancel"
+                      onClick={() => setShowConfirmation(false)}
+                      disabled={submitting}
+                    >
+                      Back to Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="fm-modal-btn-submit"
+                      disabled={submitting}
+                      onClick={() => handleExecuteSave(false)}
+                    >
+                      {submitting ? "Saving..." : "Confirm & Record Attendance"}
+                    </button>
+                  </>
+                )
+              : (
+                  <>
+                    <button
+                      type="button"
+                      className="fm-modal-btn-cancel"
+                      onClick={onHide}
+                      disabled={submitting}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      form="manual-attendance-form"
+                      className="fm-modal-btn-submit"
+                      disabled={submitting || !selectedUserId || !selectedBranchId}
+                    >
+                      Review & Save Attendance
+                    </button>
+                  </>
+                )
+      }
+    >
         <p className="text-muted extra-small mb-3">
           Record authorized attendance for employees within your permitted branch without requiring device location geofence verification.
           Every manual entry is logged with complete audit trail and marked as <code>MANUAL</code>.
@@ -255,7 +325,7 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
             <span>You are not designated as Head or authorized manager for any active branches.</span>
           </Alert>
         ) : (
-          <Form onSubmit={handleInitialSubmit}>
+          <div className="small">
             {errorMsg && (
               <Alert variant="danger" dismissible onClose={() => setErrorMsg('')} className="py-2 px-3 extra-small">
                 {errorMsg}
@@ -269,19 +339,6 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
                   Duplicate Record Conflict Detected
                 </div>
                 <div className="extra-small text-secondary mb-2">{conflictData.message}</div>
-                <div className="d-flex justify-content-end gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => setConflictData(null)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="warning"
-                    size="sm"
-                    disabled={submitting}
-                    onClick={() => handleExecuteSave(true)}
-                  >
-                    {submitting ? <Spinner size="sm" animation="border" /> : 'Confirm & Overwrite Existing Record'}
-                  </Button>
-                </div>
               </Alert>
             )}
 
@@ -299,19 +356,6 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
                     <div><strong>Hours:</strong> {loginTimeStr} to {logoutTimeStr || 'In-Progress'}</div>
                   )}
                   <div><strong>Reason:</strong> {reason}</div>
-                </div>
-                <div className="d-flex justify-content-end gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => setShowConfirmation(false)}>
-                    Back to Edit
-                  </Button>
-                  <Button
-                    variant="success"
-                    size="sm"
-                    disabled={submitting}
-                    onClick={() => handleExecuteSave(false)}
-                  >
-                    {submitting ? <Spinner size="sm" animation="border" /> : 'Confirm & Record Attendance'}
-                  </Button>
                 </div>
               </Alert>
             )}
@@ -357,7 +401,7 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
                         </option>
                         {employees.map((emp) => (
                           <option key={emp._id} value={emp._id}>
-                            {emp.firstName} {emp.lastName} {emp.employeeCode ? `(${emp.employeeCode})` : ''} - {emp.designation || 'Staff'}
+                            {formatEmployeeOptionLabel(emp)}
                           </option>
                         ))}
                       </Form.Select>
@@ -451,25 +495,8 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
               </>
             )}
 
-            {!showConfirmation && !conflictData && (
-              <div className="d-flex justify-content-end gap-2 mt-4 pt-2 border-top">
-                <Button variant="secondary" size="sm" onClick={onHide} disabled={submitting}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  type="submit"
-                  disabled={submitting || !selectedUserId || !selectedBranchId}
-                  className="px-3"
-                >
-                  Review & Save Attendance
-                </Button>
-              </div>
-            )}
-          </Form>
+          </div>
         )}
-      </Modal.Body>
     </Modal>
   );
 }

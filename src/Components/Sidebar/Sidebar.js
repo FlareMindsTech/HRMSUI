@@ -127,12 +127,12 @@ const NAV_SECTIONS = {
       {
         header: 'WORKFORCE',
         items: [
-          { name: 'Members & Staff', path: '/people', icon: MdPeople },
-          { name: 'HR Onboarding', path: '/hr-onboarding', icon: MdPersonAdd },
           { name: 'Role Management', path: '/roles', icon: MdAdminPanelSettings },
-          { name: 'Password Reset Governance', path: '/password-governance', icon: MdVpnKey },
+          { name: 'HR Onboarding', path: '/hr-onboarding', icon: MdPersonAdd },
+          { name: 'Members & Staff', path: '/people', icon: MdPeople },
           { name: 'Teams', path: '/people/teams', icon: MdGroups },
           { name: 'Reporting Hierarchy', path: '/people/hierarchy', icon: MdAccountTree },
+          { name: 'Password Reset Governance', path: '/password-governance', icon: MdVpnKey },
         ],
       },
       {

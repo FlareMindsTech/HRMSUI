@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import Button from "../../Components/Common/Button";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
-import { Row, Col, Card, Nav, Tab, Modal, Form } from "react-bootstrap";
+import { Row, Col, Card, Nav, Tab, Form } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   MdReceiptLong,
   MdAddCircle,

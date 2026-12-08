@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../../Components/Common/Button";
-import { Container, Modal, Dropdown, Badge } from "react-bootstrap";
+import { Container, Dropdown, Badge } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   FaCheckCircle,
   FaExclamationTriangle,

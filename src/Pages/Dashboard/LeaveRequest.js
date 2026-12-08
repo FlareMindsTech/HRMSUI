@@ -9,10 +9,10 @@ import {
   Card,
   Form,
   Table,
-  Modal,
   Tab,
   Badge,
 } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   FaCalendarAlt, FaClock, FaCheckCircle,
   FaTimesCircle, FaPlus, FaBan, FaHistory, FaUserCheck, FaExclamationTriangle, FaUsers, FaUndo, FaSitemap

@@ -44,6 +44,7 @@ import { selectAuthUser, useHasPermission, selectIsSystemAdmin } from '../../red
 import { useBranch } from '../../context/BranchContext';
 import { useSearchParams } from 'react-router-dom';
 import FeedbackAlert from "../Common/FeedbackAlert";
+import { formatEmployeeOptionLabel } from "../../utils/employeeDisplay";
 import EmptyState from "../Common/EmptyState";
 import DataTable from "../Common/DataTable";
 import ConfirmModal from "../Common/ConfirmModal";
@@ -971,7 +972,7 @@ function DepartmentsSection({
                     <option value="">-- Select Head of Department --</option>
                     {employees.map((emp) => (
                       <option key={emp._id} value={emp._id}>
-                        {emp.firstName} {emp.lastName} ({emp.employeeCode})
+                        {formatEmployeeOptionLabel(emp)}
                       </option>
                     ))}
                   </Form.Select>

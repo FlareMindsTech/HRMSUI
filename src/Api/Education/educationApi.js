@@ -14,27 +14,11 @@ import { apiFetch, apiError, buildQuery } from "../../config/api";
 export const getEducationByUserId = async (userId) => {
   if (!userId) return null;
   try {
-    const endpoints = [
-      `/education/${userId}`,
-      `/education/user/${userId}`,
-      `/education/getEducationByUserId/${userId}`,
-      `/education/getByUser/${userId}`,
-      `/education/employee/${userId}`,
-      `/education/get/${userId}`,
-      `/education/getEducation/${userId}`,
-    ];
-
-    for (const ep of endpoints) {
-      try {
-        const res = await apiFetch(ep, { method: "GET" });
-        if (res.ok && res.data) {
-          const payload = res.data.data || res.data.education || res.data.educationRecord || res.data;
-          if (payload && (typeof payload === "object" && Object.keys(payload).length > 0)) {
-            return payload;
-          }
-        }
-      } catch (err) {
-        // try next endpoint
+    const res = await apiFetch(`/education/${userId}`, { method: "GET" });
+    if (res.ok && res.data) {
+      const payload = res.data.data || res.data.education || res.data.educationRecord || res.data;
+      if (payload && typeof payload === "object" && Object.keys(payload).length > 0) {
+        return payload;
       }
     }
   } catch (error) {

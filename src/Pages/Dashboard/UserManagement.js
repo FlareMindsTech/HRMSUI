@@ -9,10 +9,10 @@ import {
   Card,
   Table,
   Badge,
-  Modal,
   Form,
   InputGroup,
 } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   FaUserShield,
   FaPlus,
@@ -92,6 +92,7 @@ import {
   scopeCatalogKeys,
   isFoundingOwner,
 } from "../../utils/roleModalAccess";
+import { getEmployeeRoleMeta } from "../../utils/employeeDisplay";
 import "./UserManagement.css";
 
 function UserManagement({ initialTab = "users" }) {
@@ -1219,7 +1220,7 @@ function UserManagement({ initialTab = "users" }) {
             <Button
               variant="primary"
               className="user-mgmt-create-btn d-inline-flex align-items-center gap-2 px-3 py-2 rounded-pill shadow-sm fw-semibold text-nowrap"
-              onClick={handleOpenCreateRoleModal}
+              onClick={() => navigate('/roles/create')}
             >
               <FaPlus size={11} /> Create Custom Role
             </Button>
@@ -1696,6 +1697,7 @@ function UserManagement({ initialTab = "users" }) {
                       (isOrgWide || branchObj?.branchType === "HEAD_OFFICE" ? "HQ" : "");
                     const branchBadgeLabel = pBranchCode ? `${pBranchName} · ${pBranchCode}` : pBranchName;
                     const fullName = `${u.firstName || ""} ${u.lastName || ""}`.trim() || "Employee";
+                    const roleMeta = getEmployeeRoleMeta(u);
 
                     return (
                       <tr key={u._id || u.id} className="user-mgmt-row">
@@ -1714,6 +1716,9 @@ function UserManagement({ initialTab = "users" }) {
                                 {u.employeeCode && (
                                   <span className="user-mgmt-emp-code">{u.employeeCode}</span>
                                 )}
+                                <span className={`employee-role-badge employee-role-badge--${roleMeta.tier}`}>
+                                  {roleMeta.label}
+                                </span>
                               </div>
                               <div className="user-mgmt-emp-email" title={u.email}>{u.email || "—"}</div>
                             </div>
@@ -1955,7 +1960,7 @@ function UserManagement({ initialTab = "users" }) {
                                 variant="outline"
                                 size="sm"
                                 className="rounded-pill px-2.5 py-1 micro-text text-nowrap d-inline-flex align-items-center gap-1"
-                                onClick={() => handleOpenEditRoleModal(role)}
+                                onClick={() => navigate(`/roles/edit/${role._id || role.id}`)}
                               >
                                 <FaEdit size={11} /> Edit Access
                               </Button>
@@ -2014,7 +2019,7 @@ function UserManagement({ initialTab = "users" }) {
             <div className="table-responsive">
               {resetLoading ? (
                 <div className="py-4 text-center">
-                  <LoadingSpinner variant="table" />
+                  <LoadingSpinner variant="inline" color="success" size="sm" />
                 </div>
               ) : resetApprovals.length === 0 ? (
                 <div className="text-center py-4 text-muted small">
@@ -2120,7 +2125,7 @@ function UserManagement({ initialTab = "users" }) {
             <div className="table-responsive">
               {resetLoading ? (
                 <div className="py-4 text-center">
-                  <LoadingSpinner variant="table" />
+                  <LoadingSpinner variant="inline" color="success" size="sm" />
                 </div>
               ) : resetRules.length === 0 ? (
                 <div className="text-center py-4 text-muted small">

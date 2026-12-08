@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import Button from "../Common/Button";
-import { Card, Row, Col, Badge, Modal } from "react-bootstrap";
+import { Card, Row, Col, Badge } from "react-bootstrap";
+import { AppModal as Modal } from "../Common/AppModal";
 import {
   FaFolderOpen,
   FaFilePdf,

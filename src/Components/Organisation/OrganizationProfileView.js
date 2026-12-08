@@ -193,18 +193,25 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
     });
   }, []);
 
+  const canViewOrgStructure = Boolean(
+    isOwner ||
+      (hasPermission && (hasPermission("organization.view") || hasPermission("org.structure.view")))
+  );
+
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
       await dispatch(fetchOrgResource({ key: "profile" })).catch(() => null);
-      await dispatch(fetchOrgResource({ key: "structure" })).catch(() => null);
+      if (canViewOrgStructure) {
+        await dispatch(fetchOrgResource({ key: "structure" })).catch(() => null);
+      }
     } catch (err) {
       setError(err.message || "Failed to load organization profile");
     } finally {
       setLoading(false);
     }
-  }, [dispatch]);
+  }, [dispatch, canViewOrgStructure]);
 
   // Sync local view state from shared profile/structure, preserving the
   // legacy priority (fetched profile → branch context).

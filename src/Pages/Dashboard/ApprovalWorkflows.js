@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Button from "../../Components/Common/Button";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
-import { Container, Row, Col, Card, Nav, Tab, Modal, Form } from "react-bootstrap";
+import { Row, Col, Card, Nav, Tab, Form } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   MdAccountTree,
   MdPendingActions,
@@ -24,6 +25,7 @@ import {
   processApprovalAction
 } from '../../services/approvalWorkflowService';
 import { fetchAllRoles } from '../../services/rbacService';
+import { fetchBranchesDropdown } from '../../services/organizationService';
 import './ApprovalWorkflows.css';
 
 const WORKFLOW_MODULES = [
@@ -33,14 +35,95 @@ const WORKFLOW_MODULES = [
   { value: 'OFFBOARDING', label: 'Offboarding Clearances' },
 ];
 
+const APPROVER_TYPE_OPTIONS = [
+  { value: 'ROLE', label: 'Role-Based' },
+  { value: 'REPORTING_MANAGER', label: 'Reporting Manager' },
+];
+
+const createLevel = (level, overrides = {}) => ({
+  level,
+  name: `Level ${level}`,
+  approverType: 'ROLE',
+  roleId: '',
+  requiredRole: '',
+  roleName: '',
+  minimumPriority: 3,
+  isMandatory: true,
+  ...overrides,
+});
+
+const formatDateValue = (value) => {
+  if (!value) return 'N/A';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'N/A' : parsed.toLocaleDateString();
+};
+
+function ReferenceDetails({ request }) {
+  const data = request?.referenceData;
+  if (!data) {
+    return <span className="text-muted extra-small">No document details</span>;
+  }
+
+  if (request.module === 'LEAVE') {
+    return (
+      <div className="extra-small">
+        <div className="fw-semibold">{data.leaveTypeId?.name || data.leaveType || 'Leave'}</div>
+        <div>{formatDateValue(data.startDate)} → {formatDateValue(data.endDate)} ({data.totalDays || 0} day(s))</div>
+        {data.reason && <div className="text-muted">{data.reason}</div>}
+      </div>
+    );
+  }
+
+  if (request.module === 'REIMBURSEMENT') {
+    return (
+      <div className="extra-small">
+        <div className="fw-semibold">{data.category || 'Reimbursement'} · ₹{Number(data.amount || 0).toLocaleString('en-IN')}</div>
+        <div>Expense date: {formatDateValue(data.expenseDate)}</div>
+        {data.description && <div className="text-muted">{data.description}</div>}
+      </div>
+    );
+  }
+
+  if (request.module === 'RESIGNATION') {
+    return (
+      <div className="extra-small">
+        <div className="fw-semibold">Last working day: {formatDateValue(data.requestedLastWorkingDate)}</div>
+        {data.reason && <div className="text-muted">Reason: {data.reason}</div>}
+      </div>
+    );
+  }
+
+  if (request.module === 'OFFBOARDING') {
+    const clearances = Array.isArray(data.clearances) ? data.clearances : [];
+    const cleared = clearances.filter((c) => c.isCleared).length;
+    return (
+      <div className="extra-small">
+        <div className="fw-semibold">{data.exitType || 'Offboarding'} · LWD {formatDateValue(data.lastWorkingDay)}</div>
+        <div>Clearances: {cleared}/{clearances.length} completed</div>
+      </div>
+    );
+  }
+
+  return <span className="text-muted extra-small">No document details</span>;
+}
+
 function ApprovalWorkflows() {
   const currentUser = useSelector(selectAuthUser);
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
   const hasPermission = useHasPermission();
   const userRole = currentUser?.roleCode || currentUser?.role?.roleCode || '';
+  const isOwner =
+    currentUser?.priority === 1 ||
+    userRole === 'OWNER' ||
+    isSystemAdmin;
+  const assignedBranchIds = useMemo(() => ([
+    ...(currentUser?.branchId ? [String(currentUser.branchId?._id || currentUser.branchId)] : []),
+    ...(Array.isArray(currentUser?.assignedBranchIds)
+      ? currentUser.assignedBranchIds.map((b) => String(b?._id || b))
+      : []),
+  ].filter(Boolean)), [currentUser?.branchId, currentUser?.assignedBranchIds]);
   // Backend gates: workflows/pending need approval.read, process-action needs
-  // approval.process, configure needs isAdmin. Role-code fallback kept for
-  // pre-seed backends without the APPROVAL module.
+  // approval.process, configure requires owner/admin + approval.configure.
   const canRead = hasPermission('approval.read') || hasPermission('approval.process') || isSystemAdmin || ['OWNER', 'ADMIN', 'HR_MANAGER', 'HR', 'PROJECT_MANAGER'].includes(userRole);
   const canProcess = hasPermission('approval.process') || isSystemAdmin || ['OWNER', 'ADMIN', 'HR_MANAGER', 'HR'].includes(userRole);
   const canConfigure = isSystemAdmin || ['OWNER', 'ADMIN'].includes(userRole) || hasPermission('approval.configure');
@@ -49,8 +132,21 @@ function ApprovalWorkflows() {
   const [activeTab, setActiveTab] = useState(isAdmin ? 'workflows' : 'pending-approvals');
   const [workflows, setWorkflows] = useState([]);
   const [pendingRequests, setPendingRequests] = useState([]);
+  const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(false);
   const [alert, setAlert] = useState(null);
+
+  // Available branches: Owners see every branch, Branch Admins only their assigned branches.
+  const availableBranches = useMemo(() => {
+    if (isOwner) return branches;
+    const allowed = new Set(assignedBranchIds);
+    return branches.filter((b) => allowed.has(String(b?._id || b?.id)));
+  }, [branches, assignedBranchIds, isOwner]);
+
+  const defaultBranchId = useCallback(() => {
+    if (isOwner) return '';
+    return assignedBranchIds[0] || '';
+  }, [isOwner, assignedBranchIds]);
 
   // Available roles for config
   const [roles, setRoles] = useState([]);
@@ -59,13 +155,12 @@ function ApprovalWorkflows() {
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [configForm, setConfigForm] = useState({
     module: 'LEAVE',
+    branchId: '',
     title: '',
     description: '',
     allowSelfApproval: false,
     isActive: true,
-    approvalLevels: [
-      { level: 1, name: 'Level 1', roleId: '', requiredRole: '', roleName: '', minimumPriority: 3, isMandatory: true }
-    ],
+    approvalLevels: [createLevel(1)],
   });
 
   // Action Modal
@@ -112,6 +207,11 @@ function ApprovalWorkflows() {
           setRoles(list);
         })
         .catch(() => {});
+      fetchBranchesDropdown()
+        .then((list) => {
+          setBranches(Array.isArray(list) ? list : list?.data || []);
+        })
+        .catch(() => setBranches([]));
     }
   }, [loadData, isAdmin]);
 
@@ -125,23 +225,56 @@ function ApprovalWorkflows() {
       setAlert({ type: 'warning', message: 'Module and title are required.' });
       return;
     }
+    if (!isOwner && !configForm.branchId) {
+      setAlert({ type: 'warning', message: 'Select one of your assigned branches for this workflow.' });
+      return;
+    }
+
+    const levels = configForm.approvalLevels || [];
+    for (let i = 0; i < levels.length; i++) {
+      const lvl = levels[i];
+      const stage = lvl.level || i + 1;
+      const isReportingManager = lvl.approverType === 'REPORTING_MANAGER';
+      const resolvedRoleId = lvl.requiredRole?._id || lvl.requiredRole || lvl.roleId || '';
+      if (!isReportingManager && !resolvedRoleId) {
+        setAlert({
+          type: 'warning',
+          message: `Select a role for level ${stage}, or switch that level to Reporting Manager.`,
+        });
+        return;
+      }
+      if (Number(lvl.minimumPriority) < 1 || Number(lvl.minimumPriority) > 10) {
+        setAlert({
+          type: 'warning',
+          message: `Minimum priority for level ${stage} must be between 1 and 10.`,
+        });
+        return;
+      }
+    }
+
     try {
-      const sanitizedLevels = (configForm.approvalLevels || []).map((lvl, index) => {
+      const sanitizedLevels = levels.map((lvl, index) => {
         const lvlNum = lvl.level || index + 1;
+        const isReportingManager = lvl.approverType === 'REPORTING_MANAGER';
         const resolvedRoleId = lvl.requiredRole?._id || lvl.requiredRole || lvl.roleId || '';
         const matchedRole = roles.find((r) => String(r._id || r.id) === String(resolvedRoleId));
         const roleTitle = lvl.roleName || matchedRole?.roleName || matchedRole?.name || '';
-        const rolePriority = matchedRole?.priority !== undefined ? Number(matchedRole.priority) : 3;
+        const rolePriority = isReportingManager
+          ? 4
+          : matchedRole?.priority !== undefined
+          ? Number(matchedRole.priority)
+          : 3;
         let minPriority = Number(lvl.minimumPriority) || rolePriority;
-        if (resolvedRoleId && minPriority < rolePriority) {
+        if (!isReportingManager && resolvedRoleId && minPriority < rolePriority) {
           minPriority = rolePriority;
         }
         return {
           level: lvlNum,
-          name: lvl.name || roleTitle || `Level ${lvlNum}`,
-          roleId: resolvedRoleId || undefined,
-          requiredRole: resolvedRoleId || undefined,
-          roleName: roleTitle || `Level ${lvlNum} Authority`,
+          name: lvl.name || (isReportingManager ? 'Reporting Manager Approval' : roleTitle) || `Level ${lvlNum}`,
+          approverType: isReportingManager ? 'REPORTING_MANAGER' : 'ROLE',
+          roleId: isReportingManager ? undefined : resolvedRoleId || undefined,
+          requiredRole: isReportingManager ? null : resolvedRoleId || undefined,
+          roleName: isReportingManager ? 'Reporting Manager' : (roleTitle || `Level ${lvlNum} Authority`),
           minimumPriority: minPriority,
           isMandatory: lvl.isMandatory !== undefined ? Boolean(lvl.isMandatory) : true,
         };
@@ -149,6 +282,7 @@ function ApprovalWorkflows() {
 
       const payload = {
         ...configForm,
+        branchId: configForm.branchId || null,
         approvalLevels: sanitizedLevels,
       };
 
@@ -190,15 +324,7 @@ function ApprovalWorkflows() {
         ...prev,
         approvalLevels: [
           ...(prev.approvalLevels || []),
-          {
-            level: nextLvl,
-            name: `Level ${nextLvl}`,
-            roleId: '',
-            requiredRole: '',
-            roleName: '',
-            minimumPriority: 3,
-            isMandatory: true,
-          },
+          createLevel(nextLvl),
         ],
       };
     });
@@ -225,6 +351,21 @@ function ApprovalWorkflows() {
       render: (row) => <span className="workflow-module-badge">{row.module}</span>,
     },
     {
+      key: 'branch',
+      header: 'Branch',
+      render: (row) => {
+        const branchObj = typeof row.branchId === 'object' && row.branchId !== null ? row.branchId : null;
+        if (!row.branchId) {
+          return <span className="badge bg-secondary">All Branches (Org Default)</span>;
+        }
+        return (
+          <span className="badge bg-light text-dark border">
+            {branchObj?.branchName || branchObj?.branchCode || 'Assigned Branch'}
+          </span>
+        );
+      },
+    },
+    {
       key: 'title',
       header: 'Workflow Name',
       render: (row) => (
@@ -240,10 +381,13 @@ function ApprovalWorkflows() {
       render: (row) => (
         <div>
           {row.approvalLevels?.map((l) => {
+            const isReportingManager = l.approverType === 'REPORTING_MANAGER';
             const roleObj = typeof l.requiredRole === 'object' && l.requiredRole !== null ? l.requiredRole : null;
             const roleIdStr = roleObj?._id || l.requiredRole || l.roleId;
             const matchedRole = roleObj || roles.find((r) => String(r._id || r.id) === String(roleIdStr));
-            const displayRole = roleObj?.roleName || matchedRole?.roleName || l.roleName || (l.minimumPriority ? `Priority ≤ ${l.minimumPriority}` : '');
+            const displayRole = isReportingManager
+              ? 'Reporting Manager'
+              : roleObj?.roleName || matchedRole?.roleName || l.roleName || (l.minimumPriority ? `Priority ≤ ${l.minimumPriority}` : '');
             return (
               <span key={l.level} className="badge bg-light text-dark border me-1">
                 L{l.level}: {displayRole} (P≤{l.minimumPriority})
@@ -266,13 +410,23 @@ function ApprovalWorkflows() {
     {
       key: 'actions',
       header: 'Actions',
-      render: (row) => (
+      render: (row) => {
+        const isOrgDefault = !row.branchId;
+        if (isOrgDefault && !isOwner) {
+          return <span className="text-muted extra-small">Owner-managed</span>;
+        }
+        return (
         <Button
           size="sm"
           variant="outline"
           onClick={() => {
             setConfigForm({
               module: row.module,
+              branchId: row.branchId?._id
+                ? String(row.branchId._id)
+                : row.branchId
+                ? String(row.branchId)
+                : '',
               title: row.title,
               description: row.description || '',
               allowSelfApproval: Boolean(row.allowSelfApproval),
@@ -291,6 +445,7 @@ function ApprovalWorkflows() {
                       ...lvl,
                       level: lvl.level || idx + 1,
                       name: lvl.name || roleTitle || `Level ${lvl.level || idx + 1}`,
+                      approverType: lvl.approverType === 'REPORTING_MANAGER' ? 'REPORTING_MANAGER' : 'ROLE',
                       roleId: resolvedRoleId,
                       requiredRole: resolvedRoleId,
                       roleName: roleTitle,
@@ -298,14 +453,15 @@ function ApprovalWorkflows() {
                       isMandatory: lvl.isMandatory !== undefined ? lvl.isMandatory : true,
                     };
                   })
-                : [{ level: 1, name: 'Level 1', roleId: '', requiredRole: '', roleName: '', minimumPriority: 3, isMandatory: true }],
+                : [createLevel(1)],
             });
             setShowConfigModal(true);
           }}
         >
           Edit
         </Button>
-      ),
+        );
+      },
     },
   ];
 
@@ -326,6 +482,11 @@ function ApprovalWorkflows() {
           <small className="text-muted">{row.requester?.employeeCode || row.requester?.email || ''}</small>
         </div>
       ),
+    },
+    {
+      key: 'reference',
+      header: 'Request Details',
+      render: (row) => <ReferenceDetails request={row} />,
     },
     {
       key: 'currentLevel',
@@ -381,11 +542,12 @@ function ApprovalWorkflows() {
                 onClick={() => {
                   setConfigForm({
                     module: 'LEAVE',
+                    branchId: defaultBranchId(),
                     title: '',
                     description: '',
                     allowSelfApproval: false,
                     isActive: true,
-                    approvalLevels: [{ level: 1, name: 'Level 1', roleId: '', requiredRole: '', roleName: '', minimumPriority: 3, isMandatory: true }],
+                    approvalLevels: [createLevel(1)],
                   });
                   setShowConfigModal(true);
                 }}
@@ -481,6 +643,27 @@ function ApprovalWorkflows() {
               </Row>
 
               <Form.Group className="mb-3">
+                <Form.Label>Branch Scope <span className="text-danger">*</span></Form.Label>
+                <Form.Select
+                  value={configForm.branchId || ''}
+                  onChange={(e) => setConfigForm({ ...configForm, branchId: e.target.value })}
+                >
+                  {isOwner && <option value="">All Branches (Organization Default)</option>}
+                  {!isOwner && !configForm.branchId && <option value="">Select your branch...</option>}
+                  {availableBranches.map((b) => (
+                    <option key={b._id || b.id} value={b._id || b.id}>
+                      {b.branchName || b.name || b.branchCode || 'Branch'}
+                    </option>
+                  ))}
+                </Form.Select>
+                <small className="text-muted" style={{ fontSize: '0.75rem' }}>
+                  {isOwner
+                    ? 'Organization-default workflows apply to every branch without an override.'
+                    : 'Branch admins can only configure workflows for their assigned branches.'}
+                </small>
+              </Form.Group>
+
+              <Form.Group className="mb-3">
                 <Form.Label>Description</Form.Label>
                 <Form.Control
                   type="text"
@@ -497,65 +680,98 @@ function ApprovalWorkflows() {
                 </Button>
               </div>
 
-              {configForm.approvalLevels.map((lvl, index) => (
+              {configForm.approvalLevels.map((lvl, index) => {
+                const isReportingManager = lvl.approverType === 'REPORTING_MANAGER';
+                return (
                 <div key={index} className="workflow-level-item">
                   <Row className="align-items-center g-2">
                     <Col md={2}>
                       <strong>Level {lvl.level}</strong>
                     </Col>
-                    <Col md={4}>
+                    <Col md={3}>
                       <Form.Select
-                        value={lvl.roleId || (lvl.requiredRole?._id ? String(lvl.requiredRole._id) : (lvl.requiredRole ? String(lvl.requiredRole) : ''))}
+                        value={isReportingManager ? 'REPORTING_MANAGER' : 'ROLE'}
                         onChange={(e) => {
-                          const selectedVal = e.target.value;
-                          const selected = roles.find((r) => String(r._id || r.id) === String(selectedVal));
                           const updated = [...configForm.approvalLevels];
-                          const roleTitle = selected?.roleName || selected?.name || '';
-                          const rolePriority = selected?.priority !== undefined ? Number(selected.priority) : (updated[index].minimumPriority ?? 3);
+                          const nextType = e.target.value;
                           updated[index] = {
                             ...updated[index],
-                            roleId: selectedVal,
-                            requiredRole: selectedVal,
-                            roleName: roleTitle || 'Authority Role',
-                            name: roleTitle || updated[index].name || `Level ${updated[index].level || index + 1}`,
-                            minimumPriority: rolePriority,
+                            approverType: nextType,
+                            minimumPriority:
+                              nextType === 'REPORTING_MANAGER'
+                                ? Number(updated[index].minimumPriority) || 4
+                                : Number(updated[index].minimumPriority) || 3,
                           };
                           setConfigForm({ ...configForm, approvalLevels: updated });
                         }}
                       >
-                        <option value="">Select Role / Authority...</option>
-                        {roles.map((r) => (
-                          <option key={r._id || r.id} value={r._id || r.id}>
-                            {r.roleName || r.name} (Priority: {r.priority ?? 'N/A'})
-                          </option>
+                        {APPROVER_TYPE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
                         ))}
                       </Form.Select>
                     </Col>
-                    <Col md={3}>
-                      <Form.Control
-                        type="number"
-                        min="1"
-                        max="10"
-                        placeholder="Min Priority"
-                        value={lvl.minimumPriority}
-                        onChange={(e) => {
-                          const updated = [...configForm.approvalLevels];
-                          updated[index] = { ...updated[index], minimumPriority: Number(e.target.value) };
-                          setConfigForm({ ...configForm, approvalLevels: updated });
-                        }}
-                      />
-                      <small className="text-muted" style={{ fontSize: '0.75rem' }}>Max priority allowed</small>
-                    </Col>
-                    <Col md={3} className="text-end">
-                      {configForm.approvalLevels.length > 1 && (
-                        <Button size="sm" variant="danger" onClick={() => removeLevel(index)}>
-                          Remove
-                        </Button>
+                    <Col md={4}>
+                      {isReportingManager ? (
+                        <Form.Control
+                          value="Requester's Reporting Manager (direct manager)"
+                          disabled
+                          readOnly
+                        />
+                      ) : (
+                        <Form.Select
+                          value={lvl.roleId || (lvl.requiredRole?._id ? String(lvl.requiredRole._id) : (lvl.requiredRole ? String(lvl.requiredRole) : ''))}
+                          onChange={(e) => {
+                            const selectedVal = e.target.value;
+                            const selected = roles.find((r) => String(r._id || r.id) === String(selectedVal));
+                            const updated = [...configForm.approvalLevels];
+                            const roleTitle = selected?.roleName || selected?.name || '';
+                            const rolePriority = selected?.priority !== undefined ? Number(selected.priority) : (updated[index].minimumPriority ?? 3);
+                            updated[index] = {
+                              ...updated[index],
+                              roleId: selectedVal,
+                              requiredRole: selectedVal,
+                              roleName: roleTitle || 'Authority Role',
+                              name: roleTitle || updated[index].name || `Level ${updated[index].level || index + 1}`,
+                              minimumPriority: rolePriority,
+                            };
+                            setConfigForm({ ...configForm, approvalLevels: updated });
+                          }}
+                        >
+                          <option value="">Select Role / Authority...</option>
+                          {roles.map((r) => (
+                            <option key={r._id || r.id} value={r._id || r.id}>
+                              {r.roleName || r.name} (Priority: {r.priority ?? 'N/A'})
+                            </option>
+                          ))}
+                        </Form.Select>
                       )}
+                    </Col>
+                    <Col md={3}>
+                      <div className="d-flex gap-2 align-items-center">
+                        <Form.Control
+                          type="number"
+                          min="1"
+                          max="10"
+                          placeholder="Min Priority"
+                          value={lvl.minimumPriority}
+                          onChange={(e) => {
+                            const updated = [...configForm.approvalLevels];
+                            updated[index] = { ...updated[index], minimumPriority: Number(e.target.value) };
+                            setConfigForm({ ...configForm, approvalLevels: updated });
+                          }}
+                        />
+                        {configForm.approvalLevels.length > 1 && (
+                          <Button size="sm" variant="danger" onClick={() => removeLevel(index)}>
+                            Remove
+                          </Button>
+                        )}
+                      </div>
+                      <small className="text-muted" style={{ fontSize: '0.75rem' }}>Max priority allowed</small>
                     </Col>
                   </Row>
                 </div>
-              ))}
+                );
+              })}
 
               <Row className="mt-3">
                 <Col md={6}>

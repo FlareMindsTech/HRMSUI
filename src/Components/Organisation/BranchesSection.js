@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Button from "../Common/Button";
+import { AppModal as Modal } from "../Common/AppModal";
 import {
   Table,
   Badge,
-  Modal,
   Form,
   Row,
   Col,
@@ -72,6 +72,12 @@ import PaginationBar from "../Common/PaginationBar";
 import FeedbackAlert from "../Common/FeedbackAlert";
 import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
+import {
+  extractUniqueEmployeeRoles,
+  formatEmployeeOptionLabel,
+  getEmployeeRoleMeta,
+  matchesEmployeeSearchAndRole,
+} from "../../utils/employeeDisplay";
 import "../../Pages/Dashboard/HrOnboarding.css";
 import "./BranchesSection.css";
 import "./navigation/OrgWorkspaceNav.css";
@@ -175,6 +181,7 @@ export default function BranchesSection({
   const [assignAsPrimary, setAssignAsPrimary] = useState(true);
   const [memberSearch, setMemberSearch] = useState("");
   const [memberAssignFilter, setMemberAssignFilter] = useState("all"); // 'all' | 'other' | 'current' | 'unassigned'
+  const [memberAssignRoleFilter, setMemberAssignRoleFilter] = useState("all");
   const [assignLoading, setAssignLoading] = useState(false);
   const [assignModalError, setAssignModalError] = useState("");
   const [assignModalSuccess, setAssignModalSuccess] = useState("");
@@ -182,6 +189,7 @@ export default function BranchesSection({
   // Branch Members Tab Search & Filters
   const [branchMemberSearch, setBranchMemberSearch] = useState("");
   const [branchMemberDeptFilter, setBranchMemberDeptFilter] = useState("");
+  const [branchMemberRoleFilter, setBranchMemberRoleFilter] = useState("all");
 
   // Remove Member Confirm Modal State
   const [showRemoveMemberModal, setShowRemoveMemberModal] = useState(false);
@@ -821,6 +829,7 @@ export default function BranchesSection({
   const handleOpenAssignModal = (branch) => {
     setSelectedBranchForMembers(branch);
     setMemberSearch("");
+    setMemberAssignRoleFilter("all");
     setAssignModalError("");
     setAssignModalSuccess("");
     setAssignAsPrimary(true);
@@ -1175,7 +1184,7 @@ export default function BranchesSection({
                   <option value="">Select Branch Manager / Head</option>
                   {employees.map((e) => (
                     <option key={String(e._id || e.id)} value={String(e._id || e.id)}>
-                      {e.fullName || `${e.firstName} ${e.lastName || ""}`.trim()}
+                      {formatEmployeeOptionLabel(e)}
                     </option>
                   ))}
                 </select>
@@ -2229,14 +2238,14 @@ export default function BranchesSection({
                   departmentCounts[dept] = (departmentCounts[dept] || 0) + 1;
                 });
                 const departmentList = Object.keys(departmentCounts).sort();
+                const branchRoleOptions = extractUniqueEmployeeRoles(branchMembers);
 
                 const filteredBranchMembers = branchMembers.filter((m) => {
-                  const q = (branchMemberSearch || "").toLowerCase();
-                  const matchSearch = !q ||
-                    (m.fullName && m.fullName.toLowerCase().includes(q)) ||
-                    (m.email && m.email.toLowerCase().includes(q)) ||
-                    (m.employeeCode && m.employeeCode.toLowerCase().includes(q)) ||
-                    (m.designation && m.designation.toLowerCase().includes(q));
+                  const matchSearch = matchesEmployeeSearchAndRole(
+                    m,
+                    branchMemberSearch,
+                    branchMemberRoleFilter
+                  );
                   const matchDept = !branchMemberDeptFilter || m.department === branchMemberDeptFilter;
                   return matchSearch && matchDept;
                 });
@@ -2280,7 +2289,7 @@ export default function BranchesSection({
                           <input
                             type="text"
                             className="branches-search-input"
-                            placeholder="Search member by name, email, code, or designation..."
+                            placeholder="Search member by name, email, code, designation, or role..."
                             value={branchMemberSearch}
                             onChange={(e) => setBranchMemberSearch(e.target.value)}
                           />
@@ -2310,7 +2319,19 @@ export default function BranchesSection({
                             ))}
                           </select>
 
-                          {(branchMemberSearch || branchMemberDeptFilter) && (
+                          <select
+                            className="branches-filter-select"
+                            value={branchMemberRoleFilter}
+                            aria-label="Filter branch members by role"
+                            onChange={(e) => setBranchMemberRoleFilter(e.target.value)}
+                          >
+                            <option value="all">All Roles</option>
+                            {branchRoleOptions.map((role) => (
+                              <option key={role.value} value={role.value}>{role.label}</option>
+                            ))}
+                          </select>
+
+                          {(branchMemberSearch || branchMemberDeptFilter || branchMemberRoleFilter !== "all") && (
                             <>
                               <span className="branch-dept-count-pill active" style={{ fontSize: "11.5px" }}>
                                 Showing {filteredBranchMembers.length} of {branchMembers.length}
@@ -2322,6 +2343,7 @@ export default function BranchesSection({
                                 onClick={() => {
                                   setBranchMemberSearch("");
                                   setBranchMemberDeptFilter("");
+                                  setBranchMemberRoleFilter("all");
                                 }}
                               >
                                 Clear Filters
@@ -2397,6 +2419,7 @@ export default function BranchesSection({
                                       onClick={() => {
                                         setBranchMemberSearch("");
                                         setBranchMemberDeptFilter("");
+                                        setBranchMemberRoleFilter("all");
                                       }}
                                     >
                                       Reset Filters
@@ -2408,6 +2431,7 @@ export default function BranchesSection({
                               filteredBranchMembers.map((m) => {
                                 const empId = m._id || m.id;
                                 const initials = m.fullName ? m.fullName.split(" ").map((n) => n[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() : "EM";
+                                const roleMeta = getEmployeeRoleMeta(m);
                                 return (
                                   <tr key={empId}>
                                     <td>
@@ -2452,6 +2476,9 @@ export default function BranchesSection({
                                         }}
                                       >
                                         {m.employeeCode || "—"}
+                                      </span>
+                                      <span className={`employee-role-badge employee-role-badge--${roleMeta.tier}`}>
+                                        {roleMeta.label}
                                       </span>
                                     </td>
                                     <td>
@@ -2711,6 +2738,8 @@ export default function BranchesSection({
 
             {(() => {
               const targetBId = String(selectedBranchForMembers?._id || selectedBranchForMembers?.id || "");
+              const assignableEmployees = onboardedStaff.filter((emp) => !isExcludedOwnerAccount(emp));
+              const assignRoleOptions = extractUniqueEmployeeRoles(assignableEmployees);
               const filteredStaffList = onboardedStaff.filter((emp) => {
                 if (isExcludedOwnerAccount(emp)) return false;
                 const empBId = String(emp.primaryBranchId || "");
@@ -2720,12 +2749,11 @@ export default function BranchesSection({
                 // Exclude other branch members from this branch's modal
                 if (!isCurrent && !isUnassigned) return false;
 
-                const q = (memberSearch || "").toLowerCase();
-                const matchSearch = !q ||
-                  (emp.fullName && emp.fullName.toLowerCase().includes(q)) ||
-                  (emp.email && emp.email.toLowerCase().includes(q)) ||
-                  (emp.employeeCode && emp.employeeCode.toLowerCase().includes(q)) ||
-                  (emp.department && emp.department.toLowerCase().includes(q));
+                const matchSearch = matchesEmployeeSearchAndRole(
+                  emp,
+                  memberSearch,
+                  memberAssignRoleFilter
+                );
                 if (!matchSearch) return false;
 
                 if (memberAssignFilter === "current") return isCurrent;
@@ -2743,7 +2771,7 @@ export default function BranchesSection({
                       <input
                         type="text"
                         className="branches-search-input"
-                        placeholder="Search staff by name, email, code, or department..."
+                        placeholder="Search staff by name, email, code, designation, department, or role..."
                         value={memberSearch}
                         onChange={(e) => setMemberSearch(e.target.value)}
                       />
@@ -2769,6 +2797,18 @@ export default function BranchesSection({
                         <option value="all">All Available Personnel</option>
                         <option value="current">Current Branch Members</option>
                         <option value="unassigned">Unassigned Employees Only</option>
+                      </select>
+
+                      <select
+                        className="branches-filter-select"
+                        value={memberAssignRoleFilter}
+                        aria-label="Filter available employees by role"
+                        onChange={(e) => setMemberAssignRoleFilter(e.target.value)}
+                      >
+                        <option value="all">All Roles</option>
+                        {assignRoleOptions.map((role) => (
+                          <option key={role.value} value={role.value}>{role.label}</option>
+                        ))}
                       </select>
 
                       <button
@@ -2843,6 +2883,7 @@ export default function BranchesSection({
                           filteredStaffList.map((emp) => {
                             const empId = String(emp._id || emp.id);
                             const isChecked = selectedMemberIds.has(empId);
+                            const roleMeta = getEmployeeRoleMeta(emp);
                             const empBId = String(emp.primaryBranchId || "");
                             const isCurrent = empBId && empBId === targetBId;
                             const initials = emp.fullName
@@ -2895,17 +2936,8 @@ export default function BranchesSection({
                                             {emp.employeeCode}
                                           </span>
                                         )}
-                                        <span
-                                          className="badge rounded-pill"
-                                          style={{
-                                            fontSize: "10px",
-                                            padding: "2px 7px",
-                                            backgroundColor: "rgba(99, 102, 241, 0.1)",
-                                            color: "#4338ca",
-                                            border: "1px solid rgba(99, 102, 241, 0.25)",
-                                          }}
-                                        >
-                                          {emp.roleName || emp.roleCode || "Employee"}
+                                        <span className={`employee-role-badge employee-role-badge--${roleMeta.tier}`}>
+                                          {roleMeta.label}
                                         </span>
                                       </div>
                                       <div className="extra-small text-muted text-truncate" style={{ marginTop: "1px" }}>
@@ -3866,6 +3898,8 @@ export default function BranchesSection({
 
           {(() => {
             const targetBId = String(selectedBranchForMembers?._id || selectedBranchForMembers?.id || "");
+            const assignableEmployees = onboardedStaff.filter((emp) => !isExcludedOwnerAccount(emp));
+            const assignRoleOptions = extractUniqueEmployeeRoles(assignableEmployees);
             const filteredStaffList = onboardedStaff.filter((emp) => {
               if (isExcludedOwnerAccount(emp)) return false;
               const empBId = String(emp.primaryBranchId || "");
@@ -3875,12 +3909,11 @@ export default function BranchesSection({
               // Exclude other branch members from this branch's modal
               if (!isCurrent && !isUnassigned) return false;
 
-              const q = (memberSearch || "").toLowerCase();
-              const matchSearch = !q ||
-                (emp.fullName && emp.fullName.toLowerCase().includes(q)) ||
-                (emp.email && emp.email.toLowerCase().includes(q)) ||
-                (emp.employeeCode && emp.employeeCode.toLowerCase().includes(q)) ||
-                (emp.department && emp.department.toLowerCase().includes(q));
+              const matchSearch = matchesEmployeeSearchAndRole(
+                emp,
+                memberSearch,
+                memberAssignRoleFilter
+              );
               if (!matchSearch) return false;
 
               if (memberAssignFilter === "current") return isCurrent;
@@ -3898,7 +3931,7 @@ export default function BranchesSection({
                     <input
                       type="text"
                       className="branches-search-input"
-                      placeholder="Search staff by name, email, code, or department..."
+                      placeholder="Search staff by name, email, code, designation, department, or role..."
                       value={memberSearch}
                       onChange={(e) => setMemberSearch(e.target.value)}
                     />
@@ -3924,6 +3957,18 @@ export default function BranchesSection({
                       <option value="all">All Available Personnel</option>
                       <option value="current">Current Branch Members</option>
                       <option value="unassigned">Unassigned Employees Only</option>
+                    </select>
+
+                    <select
+                      className="branches-filter-select"
+                      value={memberAssignRoleFilter}
+                      aria-label="Filter available employees by role"
+                      onChange={(e) => setMemberAssignRoleFilter(e.target.value)}
+                    >
+                      <option value="all">All Roles</option>
+                      {assignRoleOptions.map((role) => (
+                        <option key={role.value} value={role.value}>{role.label}</option>
+                      ))}
                     </select>
 
                     <button
@@ -3998,6 +4043,7 @@ export default function BranchesSection({
                         filteredStaffList.map((emp) => {
                           const empId = String(emp._id || emp.id);
                           const isChecked = selectedMemberIds.has(empId);
+                          const roleMeta = getEmployeeRoleMeta(emp);
                           const empBId = String(emp.primaryBranchId || "");
                           const isCurrent = empBId && empBId === targetBId;
                           const initials = emp.fullName
@@ -4050,17 +4096,8 @@ export default function BranchesSection({
                                           {emp.employeeCode}
                                         </span>
                                       )}
-                                      <span
-                                        className="badge rounded-pill"
-                                        style={{
-                                          fontSize: "10px",
-                                          padding: "2px 7px",
-                                          backgroundColor: "rgba(99, 102, 241, 0.1)",
-                                          color: "#4338ca",
-                                          border: "1px solid rgba(99, 102, 241, 0.25)",
-                                        }}
-                                      >
-                                        {emp.roleName || emp.roleCode || "Employee"}
+                                      <span className={`employee-role-badge employee-role-badge--${roleMeta.tier}`}>
+                                        {roleMeta.label}
                                       </span>
                                     </div>
                                     <div className="extra-small text-muted text-truncate" style={{ marginTop: "1px" }}>

@@ -214,10 +214,45 @@
   cursor: pointer;
 }
 
-.rep-btn-ghost:hover {
+.rep-btn-ghost:hover:not(:disabled) {
   background: #f8fafc;
   border-color: #cbd5e1;
   color: #0f172a;
+}
+
+.rep-btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── Line Assignments Table Person Cell & Avatar ── */
+.rep-table-person-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rep-table-avatar {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 12px;
+  background: #F1F5F9;
+  color: #334155;
+  border: 1px solid #E2E8F0;
+}
+
+.rep-table-avatar.is-manager {
+  background: var(--color-brand);
+  color: #FFFFFF;
+  border-color: var(--color-brand);
 }
 
 /* ── Tree Canvas Container ── */
@@ -761,7 +796,7 @@
   border-radius: 10px;
   border: none;
   background: var(--color-brand);
-  color: var(--theme-nav-bg, #1E293B);
+  color: #FFFFFF !important;
   font-size: 13.5px;
   font-weight: 700;
   display: inline-flex;

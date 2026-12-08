@@ -719,26 +719,6 @@
   background: rgba(28, 96, 55, 0.04);
 }
 
-/* ── Modal Custom Styling ── */
-.tasks-modal .modal-content {
-  border-radius: 18px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.12);
-  font-family: var(--tasks-font);
-}
-
-.tasks-modal-header {
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  padding: 16px 20px;
-}
-
-.tasks-modal-title {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--tasks-text-main);
-  margin: 0;
-}
-
 /* Prefers-reduced-motion: clean accessibility fallback */
 @media (prefers-reduced-motion: reduce) {
   .tasks-card,

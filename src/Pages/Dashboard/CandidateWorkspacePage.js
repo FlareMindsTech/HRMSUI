@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useSelector, useDispatch } from "react-redux";
 import {
@@ -7,11 +7,13 @@ import {
   Card,
   Form,
   InputGroup,
-  Modal,
 } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   FaArrowLeft,
+  FaCheck,
   FaCheckCircle,
+  FaCheckDouble,
   FaExclamationTriangle,
   FaEdit,
   FaPlay,
@@ -34,12 +36,13 @@ import {
   FaEyeSlash,
   FaSyncAlt,
   FaLock,
+  FaUpload,
 } from "react-icons/fa";
 import PageShell from "../../Components/Common/PageShell";
 import Button from "../../Components/Common/Button";
 import LoadingSpinner from "../../Components/Common/LoadingSpinner";
 import { toast } from "../../Components/Common/StateToast";
-import { resolveMediaUrl } from "../../config/brand";
+import { API_BASE_URL, authHeaders } from "../../config/api";
 import {
   selectAuthUser,
   useHasPermission,
@@ -58,6 +61,9 @@ import {
   completeOnboarding,
   activateEmployee,
   provisionOnboardingAccount,
+  fetchOnboardingPolicy,
+  uploadSystemDocument,
+  resolveBackendFileUrl,
 } from "../../Api/Hr/hr";
 import { provisionUserAccount } from "../../services/rbacService";
 import "./CandidateWorkspacePage.css";
@@ -81,6 +87,26 @@ const maskAccount = (num) => {
   const s = String(num).trim();
   if (s.length <= 4) return s;
   return `${"•".repeat(Math.max(4, s.length - 4))}${s.slice(-4)}`;
+};
+
+const isCloudStorageUrl = (url = "") =>
+  /^https?:\/\/[^/]*(b-cdn\.net|storage\.bunnycdn\.com|cloudinary\.com)/i.test(String(url));
+
+const fetchProtectedPreviewBlob = async (fileUrl) => {
+  if (!fileUrl) return "";
+  try {
+    const endpoint = `${API_BASE_URL || ""}/document/view-file?url=${encodeURIComponent(fileUrl)}`;
+    const res = await fetch(endpoint, {
+      method: "GET",
+      headers: authHeaders("/document/view-file"),
+    });
+    if (!res.ok) return "";
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) return "";
+    return URL.createObjectURL(blob);
+  } catch {
+    return "";
+  }
 };
 
 function KVItem({ label, value, full = false }) {
@@ -130,9 +156,8 @@ function CandidateWorkspacePage() {
   const [activationErrors, setActivationErrors] = useState([]);
 
   // Checklist state
-  const [checklistBusyKey, setChecklistBusyKey] = useState("");
   const [customChecklistLabel, setCustomChecklistLabel] = useState("");
-  const [addingChecklistItem, setAddingChecklistItem] = useState(false);
+  const checklistSeqRef = useRef({ global: 0, byKey: {} });
 
   // Provision login modal state
   const [showProvisionModal, setShowProvisionModal] = useState(false);
@@ -143,6 +168,16 @@ function CandidateWorkspacePage() {
     isActive: true,
   });
   const [provisioning, setProvisioning] = useState(false);
+  const [uploadingProofType, setUploadingProofType] = useState("");
+  const [previewDoc, setPreviewDoc] = useState(null);
+  const [previewBlobUrl, setPreviewBlobUrl] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewLoadError, setPreviewLoadError] = useState(false);
+  const [previewTriedProxy, setPreviewTriedProxy] = useState(false);
+  const [resolvedAvatarSrc, setResolvedAvatarSrc] = useState("");
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [avatarTriedProxy, setAvatarTriedProxy] = useState(false);
+  const proofFileInputsRef = useRef({});
 
   const loadWorkspace = useCallback(async ({ silent = false } = {}) => {
     if (!id) return;
@@ -153,6 +188,20 @@ function CandidateWorkspacePage() {
       const data = res?.data?.data || res?.data || res || null;
       if (!data) {
         throw new Error("Candidate workspace record not found.");
+      }
+      const hasEmbeddedReqs =
+        (Array.isArray(data?.policy?.documentRequirements) && data.policy.documentRequirements.length > 0) ||
+        (Array.isArray(data?.documentRequirements) && data.documentRequirements.length > 0);
+      if (!hasEmbeddedReqs) {
+        const policyRes = await fetchOnboardingPolicy().catch(() => null);
+        if (policyRes?.documentRequirements?.length) {
+          data.documentRequirements = policyRes.documentRequirements;
+          data.policy = {
+            ...(data.policy || {}),
+            ...(policyRes.policy || {}),
+            documentRequirements: policyRes.documentRequirements,
+          };
+        }
       }
       setCandidate(data);
     } catch (err) {
@@ -182,9 +231,150 @@ function CandidateWorkspacePage() {
     return `${first} ${last}`.trim() || candidate?.name || "Candidate";
   }, [profile.personal, emp, candidate?.name]);
 
-  const avatarSrc = resolveMediaUrl(
-    profile.personal?.avatarUrl || emp.avatarUrl || emp.profilePicUrl || emp.profilePic || ""
+  const avatarSrc = resolveBackendFileUrl(
+    profile.personal?.avatarUrl ||
+      profile.personal?.avatar ||
+      profile.personal?.profilePhoto ||
+      candidate?.employee?.profilePhoto ||
+      candidate?.employee?.avatarUrl ||
+      emp.avatarUrl ||
+      emp.profilePicUrl ||
+      emp.profilePic ||
+      (Array.isArray(candidate?.documents)
+        ? candidate.documents.find((d) =>
+            ["PROFILE_PICTURE", "PROFILE_IMAGE", "AVATAR"].includes(
+              String(d?.documentType || "").toUpperCase()
+            )
+          )?.fileUrl
+        : "") ||
+      ""
   );
+
+  useEffect(() => {
+    setResolvedAvatarSrc(avatarSrc);
+    setAvatarFailed(false);
+    setAvatarTriedProxy(false);
+  }, [avatarSrc]);
+
+  useEffect(() => {
+    return () => {
+      if (resolvedAvatarSrc && resolvedAvatarSrc.startsWith("blob:")) {
+        try {
+          URL.revokeObjectURL(resolvedAvatarSrc);
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [resolvedAvatarSrc]);
+
+  const handleAvatarError = useCallback(async () => {
+    if (!avatarTriedProxy && isCloudStorageUrl(avatarSrc)) {
+      setAvatarTriedProxy(true);
+      const blobUrl = await fetchProtectedPreviewBlob(avatarSrc);
+      if (blobUrl) {
+        setResolvedAvatarSrc(blobUrl);
+        return;
+      }
+    }
+    setAvatarFailed(true);
+  }, [avatarSrc, avatarTriedProxy]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let createdBlob = "";
+
+    setPreviewLoadError(false);
+    setPreviewTriedProxy(false);
+    setPreviewLoading(false);
+    setPreviewBlobUrl((prev) => {
+      if (prev && prev.startsWith("blob:")) {
+        try {
+          URL.revokeObjectURL(prev);
+        } catch {
+          // ignore
+        }
+      }
+      return "";
+    });
+
+    if (!previewDoc) return undefined;
+
+    const directUrl = resolveBackendFileUrl(
+      previewDoc.url || previewDoc.fileUrl || previewDoc.path
+    );
+    const lowerHint = `${directUrl} ${previewDoc.fileName || ""} ${previewDoc.mimeType || ""}`.toLowerCase();
+    const isPdfDoc =
+      /\.pdf(\?|#|$)/i.test(directUrl) ||
+      /\.pdf$/i.test(previewDoc.fileName || "") ||
+      lowerHint.includes("application/pdf");
+
+    if (directUrl && isPdfDoc && isCloudStorageUrl(directUrl)) {
+      setPreviewLoading(true);
+      setPreviewTriedProxy(true);
+      (async () => {
+        let blobUrl = "";
+        try {
+          const directRes = await fetch(directUrl, { mode: "cors" });
+          if (directRes.ok) {
+            const b = await directRes.blob();
+            if (b && b.size > 0) blobUrl = URL.createObjectURL(b);
+          }
+        } catch {
+          // try backend proxy next
+        }
+        if (!blobUrl) {
+          blobUrl = await fetchProtectedPreviewBlob(directUrl);
+        }
+        if (cancelled) {
+          if (blobUrl) {
+            try {
+              URL.revokeObjectURL(blobUrl);
+            } catch {
+              // ignore
+            }
+          }
+          return;
+        }
+        if (blobUrl) {
+          createdBlob = blobUrl;
+          setPreviewBlobUrl(blobUrl);
+        } else {
+          setPreviewLoadError(true);
+        }
+        setPreviewLoading(false);
+      })();
+    }
+
+    return () => {
+      cancelled = true;
+      if (createdBlob && createdBlob.startsWith("blob:")) {
+        try {
+          URL.revokeObjectURL(createdBlob);
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [previewDoc]);
+
+  const handlePreviewImageError = useCallback(async () => {
+    if (!previewDoc) return;
+    const directUrl = resolveBackendFileUrl(
+      previewDoc.url || previewDoc.fileUrl || previewDoc.path
+    );
+    if (!previewTriedProxy && isCloudStorageUrl(directUrl)) {
+      setPreviewTriedProxy(true);
+      setPreviewLoading(true);
+      const blobUrl = await fetchProtectedPreviewBlob(directUrl);
+      setPreviewLoading(false);
+      if (blobUrl) {
+        setPreviewBlobUrl(blobUrl);
+        return;
+      }
+    }
+    setPreviewLoadError(true);
+  }, [previewDoc, previewTriedProxy]);
 
   const initials = useMemo(() => {
     const parts = fullName.split(" ").filter(Boolean);
@@ -288,8 +478,8 @@ function CandidateWorkspacePage() {
     const items = [];
     const seenUrls = new Set();
 
-    const pushDoc = (label, fileName, url, status = "UPLOADED", docId = null) => {
-      const resolved = resolveMediaUrl(url);
+    const pushDoc = (label, fileName, rawUrl, status = "UPLOADED", docId = null, documentType = "", mimeType = "") => {
+      const resolved = resolveBackendFileUrl(rawUrl);
       if (!resolved || seenUrls.has(resolved)) return;
       seenUrls.add(resolved);
       items.push({
@@ -298,40 +488,79 @@ function CandidateWorkspacePage() {
         fileName: fileName || label || "Attachment",
         url: resolved,
         status,
+        documentType: String(documentType || label || "").toUpperCase().trim(),
+        mimeType: mimeType || "",
       });
     };
 
     (Array.isArray(candidate?.documents) ? candidate.documents : []).forEach((d) => {
-      pushDoc(d.documentType, d.originalFileName, d.fileUrl, d.verificationStatus || "PENDING_VERIFICATION", d._id);
+      pushDoc(d.documentType, d.originalFileName, d.fileUrl || d.url || d.path, d.verificationStatus || "PENDING_VERIFICATION", d._id, d.documentType, d.mimeType);
     });
 
     (Array.isArray(profile.documents) ? profile.documents : []).forEach((d) => {
-      pushDoc(d.documentType, d.originalFileName, d.fileUrl, d.verificationStatus || "PENDING_VERIFICATION", d._id);
+      pushDoc(d.documentType, d.originalFileName, d.fileUrl || d.url || d.path, d.verificationStatus || "PENDING_VERIFICATION", d._id, d.documentType, d.mimeType);
     });
 
     const legacyAtts =
       candidate?.legacyDocument?.attachments || profile.legacyDocument?.attachments || [];
     legacyAtts.forEach((a) => {
-      pushDoc(a.title || a.documentType, a.fileName || a.title, a.fileUrl, a.verificationStatus || "UPLOADED", a._id);
+      pushDoc(a.title || a.documentType, a.fileName || a.title, a.fileUrl, a.verificationStatus || "UPLOADED", a._id, a.documentType || a.title);
     });
 
     const edu = profile.education || {};
-    pushDoc("SSLC Marksheet", "SSLC Document", edu.sslcDocumentUrl || edu.sslcDoc || edu.sslcCertificate);
-    pushDoc("HSC Marksheet", "HSC Document", edu.hscDocumentUrl || edu.hscDoc || edu.hscCertificate);
-    pushDoc("ITI Certificate", "ITI Document", edu.itiDocumentUrl);
-    pushDoc("Diploma Certificate", "Diploma Document", edu.diplomaDocumentUrl);
-    pushDoc("UG Certificate", "UG Document", edu.ugDocumentUrl || edu.ugDoc || edu.ugCertificate);
-    pushDoc("PG Certificate", "PG Document", edu.pgDocumentUrl || edu.pgDoc || edu.pgCertificate);
-    pushDoc("PhD Certificate", "PhD Document", edu.phdDocumentUrl || edu.phdDoc || edu.phdCertificate);
+    pushDoc("SSLC Marksheet", "SSLC Document", edu.sslcDocumentUrl || edu.sslcDoc || edu.sslcCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
+    pushDoc("HSC Marksheet", "HSC Document", edu.hscDocumentUrl || edu.hscDoc || edu.hscCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
+    pushDoc("ITI Certificate", "ITI Document", edu.itiDocumentUrl, "UPLOADED", null, "EDUCATION_CERTIFICATE");
+    pushDoc("Diploma Certificate", "Diploma Document", edu.diplomaDocumentUrl, "UPLOADED", null, "EDUCATION_CERTIFICATE");
+    pushDoc("UG Certificate", "UG Document", edu.ugDocumentUrl || edu.ugDoc || edu.ugCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
+    pushDoc("PG Certificate", "PG Document", edu.pgDocumentUrl || edu.pgDoc || edu.pgCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
+    pushDoc("PhD Certificate", "PhD Document", edu.phdDocumentUrl || edu.phdDoc || edu.phdCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
 
     const bank = profile.bankStatutory?.bankDetails || emp.bankDetails || {};
-    pushDoc("Bank Passbook / Proof", bank.passbookFileName || "Bank Passbook", bank.passbookUrl);
+    pushDoc("Bank Passbook / Proof", bank.passbookFileName || "Bank Passbook", bank.passbookUrl, "UPLOADED", null, "BANK_PASSBOOK");
 
     const cc = profile.currentCompany || {};
-    pushDoc(cc.documentType || "Employment Document", "Employment Document", cc.documentUrl);
+    pushDoc(cc.documentType || "Employment Document", "Employment Document", cc.documentUrl, "UPLOADED", null, cc.documentType || "OFFER_LETTER");
 
     return items;
   }, [candidate?.documents, candidate?.legacyDocument, profile, emp.bankDetails]);
+
+  const configuredProofRequirements = useMemo(() => {
+    const raw =
+      validation.policy?.documentRequirements ||
+      candidate?.policy?.documentRequirements ||
+      candidate?.documentRequirements ||
+      [];
+    return Array.isArray(raw) ? raw.filter((r) => r && r.isActive !== false) : [];
+  }, [validation.policy?.documentRequirements, candidate?.policy?.documentRequirements, candidate?.documentRequirements]);
+
+  const matchProofDocument = useCallback((reqDoc) => {
+    const reqType = String(reqDoc?.documentType || "").toUpperCase().trim();
+    const reqTitleSlug = String(reqDoc?.title || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+    const aliasGroups = [
+      ["BANK_PROOF", "BANK_PASSBOOK", "PASSBOOK", "CANCELLED_CHEQUE", "BANK_STATEMENT", "BANK_DETAILS"],
+      ["GOVERNMENT_ID", "AADHAAR", "AADHAAR_CARD", "PASSPORT", "DRIVING_LICENSE", "VOTER_ID", "ID_PROOF"],
+      ["PAN_CARD", "PAN", "PAN_PROOF"],
+      ["OFFER_LETTER", "SIGNED_OFFER_LETTER", "APPOINTMENT_LETTER", "EMPLOYMENT_AGREEMENT"],
+      ["EDUCATION_CERTIFICATE", "DEGREE_CERTIFICATE", "MARKSHEET", "SSLC", "HSC", "UG", "PG"],
+      ["EXPERIENCE_LETTER", "RELIEVING_LETTER", "PAYSLIP", "PREVIOUS_EMPLOYMENT"],
+    ];
+    const matched = allDocuments.filter((doc) => {
+      const docType = String(doc.documentType || doc.label || "").toUpperCase().trim();
+      if (!docType) return false;
+      if (docType === reqType) return true;
+      if (reqTitleSlug && (docType === reqTitleSlug || docType.includes(reqType) || reqType.includes(docType))) {
+        return true;
+      }
+      return aliasGroups.some((grp) => grp.includes(reqType) && grp.includes(docType));
+    });
+    return (
+      matched.find((d) => d.status === "VERIFIED") ||
+      matched.find((d) => d.status !== "REJECTED") ||
+      matched[0] ||
+      null
+    );
+  }, [allDocuments]);
 
   const targetBackendId = candidate?._id || candidate?.userId || emp._id || id;
   const editQueryId = candidate?._id || emp._id || id;
@@ -340,6 +569,32 @@ function CandidateWorkspacePage() {
     dispatch(fetchPipeline({ limit: 100, force: true })).catch(() => null);
     dispatch(fetchDirectory({ force: true })).catch(() => null);
   }, [dispatch]);
+
+  const handleProofFileUpload = async (reqDoc, file) => {
+    if (!file || !reqDoc) return;
+    const docKey = String(reqDoc.documentType || "").toUpperCase().trim();
+    const targetEmpId = emp?._id || candidate?.userId || candidate?.employeeId?._id || candidate?.employeeId || targetBackendId;
+    setUploadingProofType(docKey);
+    try {
+      await uploadSystemDocument({
+        file,
+        employeeId: targetEmpId,
+        entityId: candidate?._id || targetEmpId,
+        module: "ONBOARDING",
+        entityType: "Onboarding",
+        documentType: docKey,
+        title: reqDoc.title || docKey,
+      });
+      toast.success("Proof uploaded", `${reqDoc.title || docKey} uploaded successfully.`);
+      await validateOnboarding(targetBackendId).catch(() => null);
+      await loadWorkspace({ silent: true });
+      refreshGlobalCaches();
+    } catch (err) {
+      toast.error("Upload failed", err?.message || "Could not upload proof file.");
+    } finally {
+      setUploadingProofType("");
+    }
+  };
 
   // ── Stage 1: Run Compliance Validation ──
   const handleRunValidation = async () => {
@@ -472,20 +727,133 @@ function CandidateWorkspacePage() {
     }
   };
 
-  // ── Tab 3: Interactive HR Checklist Handlers ──
+  // ── Tab 3: Interactive HR Checklist Handlers (0ms Optimistic + Silent Sync) ──
   const handleToggleChecklistItem = async (item) => {
-    if (!targetBackendId || !canUpdateOnboarding || checklistBusyKey) return;
-    setChecklistBusyKey(item.key);
+    const key = item?.key;
+    if (!targetBackendId || !canUpdateOnboarding || !key || String(key).startsWith("custom_temp_")) return;
+
+    const seqMap = checklistSeqRef.current;
+    const nextItemSeq = (seqMap.byKey[key] || 0) + 1;
+    seqMap.byKey[key] = nextItemSeq;
+    const bulkSeqAtStart = seqMap.global;
+
+    const prevSnapshot = {
+      completed: Boolean(item.completed),
+      completedAt: item.completedAt || null,
+      completedBy: item.completedBy || null,
+    };
+    const nextCompleted = !prevSnapshot.completed;
+    const optimisticCompletedAt = nextCompleted ? new Date().toISOString() : null;
+    const optimisticCompletedBy = nextCompleted
+      ? (currentUser?.id ? String(currentUser.id) : (currentUser?.email || "HR"))
+      : null;
+
+    // Immediate optimistic update (0ms) — Stage 2 activation gate updates synchronously
+    setCandidate((prev) => {
+      if (!prev) return prev;
+      const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
+      return {
+        ...prev,
+        hrChecklist: list.map((entry) =>
+          entry.key === key
+            ? {
+                ...entry,
+                completed: nextCompleted,
+                completedAt: optimisticCompletedAt,
+                completedBy: optimisticCompletedBy,
+              }
+            : entry
+        ),
+      };
+    });
+
     try {
       const updatedList = await updateOnboardingChecklist(targetBackendId, {
-        key: item.key,
-        completed: !item.completed,
+        key,
+        completed: nextCompleted,
       });
-      setCandidate((prev) => (prev ? { ...prev, hrChecklist: updatedList } : prev));
+      if (seqMap.byKey[key] !== nextItemSeq || seqMap.global !== bulkSeqAtStart) return;
+      if (Array.isArray(updatedList)) {
+        const serverItem = updatedList.find((entry) => entry.key === key);
+        if (serverItem) {
+          setCandidate((prev) => {
+            if (!prev) return prev;
+            const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
+            return {
+              ...prev,
+              hrChecklist: list.map((entry) => (entry.key === key ? serverItem : entry)),
+            };
+          });
+        }
+      }
     } catch (err) {
+      if (seqMap.byKey[key] === nextItemSeq && seqMap.global === bulkSeqAtStart) {
+        setCandidate((prev) => {
+          if (!prev) return prev;
+          const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
+          return {
+            ...prev,
+            hrChecklist: list.map((entry) =>
+              entry.key === key ? { ...entry, ...prevSnapshot } : entry
+            ),
+          };
+        });
+      }
       toast.error("Checklist update failed", err?.message || "Could not update checklist item.");
-    } finally {
-      setChecklistBusyKey("");
+    }
+  };
+
+  const handleBulkChecklistVerify = async (targetCompleted) => {
+    if (!targetBackendId || !canUpdateOnboarding || isEmpActive || checklist.length === 0) return;
+
+    const seqMap = checklistSeqRef.current;
+    seqMap.global += 1;
+    const opSeq = seqMap.global;
+    const prevListSnapshot = checklist.map((entry) => ({ ...entry }));
+    const nowIso = new Date().toISOString();
+    const actor = currentUser?.id ? String(currentUser.id) : (currentUser?.email || "HR");
+
+    setCandidate((prev) => {
+      if (!prev) return prev;
+      const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
+      return {
+        ...prev,
+        hrChecklist: list.map((entry) => ({
+          ...entry,
+          completed: targetCompleted,
+          completedAt: targetCompleted
+            ? (entry.completed && entry.completedAt ? entry.completedAt : nowIso)
+            : null,
+          completedBy: targetCompleted ? (entry.completedBy || actor) : null,
+        })),
+      };
+    });
+
+    try {
+      const updatedList = await updateOnboardingChecklist(targetBackendId, {
+        action: targetCompleted ? "verify_all" : "uncheck_all",
+      });
+      if (seqMap.global !== opSeq) return;
+      if (Array.isArray(updatedList)) {
+        setCandidate((prev) => {
+          if (!prev) return prev;
+          const pendingTemps = (Array.isArray(prev.hrChecklist) ? prev.hrChecklist : []).filter((x) =>
+            String(x.key || "").startsWith("custom_temp_")
+          );
+          return {
+            ...prev,
+            hrChecklist: [...updatedList, ...pendingTemps],
+          };
+        });
+      }
+    } catch (err) {
+      if (seqMap.global === opSeq) {
+        setCandidate((prev) => (prev ? { ...prev, hrChecklist: prevListSnapshot } : prev));
+      }
+      toast.error(
+        targetCompleted ? "Verify All failed" : "Reset failed",
+        err?.message || "Could not update verification checklist."
+      );
     }
   };
 
@@ -493,34 +861,89 @@ function CandidateWorkspacePage() {
     e.preventDefault();
     const clean = customChecklistLabel.trim();
     if (!clean || !targetBackendId || !canUpdateOnboarding) return;
-    setAddingChecklistItem(true);
+
+    const tempKey = `custom_temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticItem = {
+      key: tempKey,
+      label: clean,
+      completed: false,
+      completedBy: null,
+      completedAt: null,
+      isCustom: true,
+    };
+
+    setCustomChecklistLabel("");
+    setCandidate((prev) => {
+      if (!prev) return prev;
+      const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
+      return { ...prev, hrChecklist: [...list, optimisticItem] };
+    });
+
     try {
       const updatedList = await updateOnboardingChecklist(targetBackendId, {
         action: "add",
         label: clean,
       });
-      setCandidate((prev) => (prev ? { ...prev, hrChecklist: updatedList } : prev));
-      setCustomChecklistLabel("");
+      if (Array.isArray(updatedList)) {
+        setCandidate((prev) => {
+          if (!prev) return prev;
+          const currentList = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
+          const knownKeys = new Set(currentList.map((i) => i.key));
+          const createdServerItem =
+            updatedList.find((i) => !knownKeys.has(i.key) && i.label === clean) ||
+            updatedList.find((i) => !knownKeys.has(i.key)) ||
+            updatedList[updatedList.length - 1];
+          if (!createdServerItem) return prev;
+          return {
+            ...prev,
+            hrChecklist: currentList.map((entry) =>
+              entry.key === tempKey ? createdServerItem : entry
+            ),
+          };
+        });
+      }
     } catch (err) {
+      setCandidate((prev) => {
+        if (!prev) return prev;
+        const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
+        return { ...prev, hrChecklist: list.filter((entry) => entry.key !== tempKey) };
+      });
+      setCustomChecklistLabel((curr) => (curr ? curr : clean));
       toast.error("Could not add item", err?.message || "Failed to add verification item.");
-    } finally {
-      setAddingChecklistItem(false);
     }
   };
 
   const handleRemoveChecklistItem = async (item) => {
-    if (!item?.isCustom || !targetBackendId || !canUpdateOnboarding || checklistBusyKey) return;
-    setChecklistBusyKey(item.key);
+    const key = item?.key;
+    if (!item?.isCustom || !key || !targetBackendId || !canUpdateOnboarding || String(key).startsWith("custom_temp_")) {
+      return;
+    }
+
+    const removedIndex = checklist.findIndex((entry) => entry.key === key);
+    const removedSnapshot = { ...item };
+
+    setCandidate((prev) => {
+      if (!prev) return prev;
+      const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
+      return { ...prev, hrChecklist: list.filter((entry) => entry.key !== key) };
+    });
+
     try {
-      const updatedList = await updateOnboardingChecklist(targetBackendId, {
+      await updateOnboardingChecklist(targetBackendId, {
         action: "remove",
-        key: item.key,
+        key,
       });
-      setCandidate((prev) => (prev ? { ...prev, hrChecklist: updatedList } : prev));
     } catch (err) {
+      setCandidate((prev) => {
+        if (!prev) return prev;
+        const list = Array.isArray(prev.hrChecklist) ? [...prev.hrChecklist] : [];
+        if (!list.some((entry) => entry.key === key)) {
+          const insertAt = removedIndex >= 0 && removedIndex <= list.length ? removedIndex : list.length;
+          list.splice(insertAt, 0, removedSnapshot);
+        }
+        return { ...prev, hrChecklist: list };
+      });
       toast.error("Remove failed", err?.message || "Could not remove custom item.");
-    } finally {
-      setChecklistBusyKey("");
     }
   };
 
@@ -611,8 +1034,13 @@ function CandidateWorkspacePage() {
         {/* ── 1. Top Workspace Header ── */}
         <div className="cws-header-card">
           <div className="cws-identity">
-            {avatarSrc ? (
-              <img src={avatarSrc} alt={fullName} className="cws-avatar" />
+            {resolvedAvatarSrc && !avatarFailed ? (
+              <img
+                src={resolvedAvatarSrc}
+                alt={fullName}
+                className="cws-avatar"
+                onError={handleAvatarError}
+              />
             ) : (
               <div className="cws-avatar">{initials}</div>
             )}
@@ -1183,6 +1611,112 @@ function CandidateWorkspacePage() {
               </div>
             </div>
 
+            {/* Middle: Required & Configured Proof Checklist */}
+            <div className="cws-section-card">
+              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                  <h5 className="fw-bold mb-0 text-dark" style={{ fontSize: "15px" }}>
+                    Required &amp; Configured Proof Checklist
+                  </h5>
+                  <span className="extra-small text-muted">
+                    Organization document requirements enforced before onboarding completion
+                  </span>
+                </div>
+                <Badge bg="light" text="dark" className="border rounded-pill px-2.5 py-1 extra-small">
+                  {configuredProofRequirements.filter((r) => Boolean(matchProofDocument(r))).length} / {configuredProofRequirements.length} Uploaded
+                </Badge>
+              </div>
+
+              {configuredProofRequirements.length === 0 ? (
+                <div className="text-center py-3 bg-light rounded-3 border extra-small text-muted">
+                  No custom proof requirements configured in company policy.
+                </div>
+              ) : (
+                <div className="d-flex flex-column gap-2">
+                  {configuredProofRequirements.map((reqDoc) => {
+                    const docKey = String(reqDoc.documentType || "").toUpperCase().trim();
+                    const matchedDoc = matchProofDocument(reqDoc);
+                    const isBusy = uploadingProofType === docKey;
+                    const statusLabel = !matchedDoc
+                      ? "Missing"
+                      : matchedDoc.status === "VERIFIED"
+                        ? "Verified"
+                        : matchedDoc.status === "REJECTED"
+                          ? "Rejected"
+                          : "Pending Verification";
+                    const statusClass = !matchedDoc
+                      ? reqDoc.isRequired ? "is-warning" : "is-neutral"
+                      : matchedDoc.status === "VERIFIED"
+                        ? "is-success"
+                        : matchedDoc.status === "REJECTED"
+                          ? "is-danger"
+                          : "is-neutral";
+                    return (
+                      <div key={reqDoc._id || docKey} className="cws-doc-row">
+                        <div className="d-flex align-items-center gap-3 min-w-0">
+                          <span className="cws-domain-icon"><FaFileAlt /></span>
+                          <div className="min-w-0">
+                            <div className="d-flex align-items-center gap-2 flex-wrap">
+                              <span className="fw-semibold small text-dark">{reqDoc.title || docKey}</span>
+                              <span className={`cws-req-badge ${reqDoc.isRequired ? "is-mandatory" : "is-optional"}`}>
+                                {reqDoc.isRequired ? "MANDATORY" : "OPTIONAL"}
+                              </span>
+                            </div>
+                            <div className="extra-small text-muted text-truncate">
+                              {matchedDoc ? matchedDoc.fileName : "No file uploaded for this requirement yet"}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="d-flex align-items-center gap-2 flex-shrink-0 flex-wrap">
+                          <span className={`cws-status-pill ${statusClass}`} style={{ padding: "2px 9px", fontSize: "11px" }}>
+                            {statusLabel}
+                          </span>
+                          {matchedDoc && (
+                            <Button
+                              variant="outline-secondary"
+                              size="sm"
+                              style={{ height: "30px", fontSize: "12px" }}
+                              onClick={() => setPreviewDoc(matchedDoc)}
+                            >
+                              <FaExternalLinkAlt size={10} /> Preview
+                            </Button>
+                          )}
+                          {canUpdateOnboarding && (
+                            <>
+                              <input
+                                type="file"
+                                accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
+                                style={{ display: "none" }}
+                                ref={(el) => {
+                                  if (el) proofFileInputsRef.current[docKey] = el;
+                                }}
+                                onChange={(e) => {
+                                  const pickedFile = e.target.files?.[0];
+                                  e.target.value = "";
+                                  if (pickedFile) handleProofFileUpload(reqDoc, pickedFile);
+                                }}
+                              />
+                              <Button
+                                variant={matchedDoc ? "outline" : "primary"}
+                                size="sm"
+                                style={{ height: "30px", fontSize: "12px" }}
+                                disabled={isBusy}
+                                onClick={() => proofFileInputsRef.current[docKey]?.click()}
+                              >
+                                <FaUpload size={10} />
+                                {isBusy ? "Uploading..." : matchedDoc ? "Replace File" : "Upload Proof"}
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* Bottom: Uploaded Documents */}
             <div className="cws-section-card">
               <div className="d-flex justify-content-between align-items-center mb-3">
@@ -1229,15 +1763,14 @@ function CandidateWorkspacePage() {
                         >
                           {doc.status}
                         </Badge>
-                        <a
-                          href={doc.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
+                        <Button
+                          variant="outline-secondary"
+                          size="sm"
                           style={{ height: "30px", fontSize: "12px" }}
+                          onClick={() => setPreviewDoc(doc)}
                         >
                           <FaExternalLinkAlt size={10} /> Preview
-                        </a>
+                        </Button>
                       </div>
                     </div>
                   ))}
@@ -1259,54 +1792,114 @@ function CandidateWorkspacePage() {
                   Track internal HR sign-offs and custom verification items ({checklistCompletedCount} of {checklist.length} completed)
                 </span>
               </div>
-              <span className={`cws-status-pill ${checklist.length > 0 && checklistCompletedCount === checklist.length ? "is-success" : "is-neutral"}`}>
-                {checklistCompletedCount}/{checklist.length} Verified
-              </span>
+              <div className="d-flex flex-wrap align-items-center gap-2">
+                <span className={`cws-status-pill ${checklist.length > 0 && checklistCompletedCount === checklist.length ? "is-success" : "is-neutral"}`}>
+                  {checklistCompletedCount}/{checklist.length} Verified
+                </span>
+                {canUpdateOnboarding && checklist.length > 0 && (
+                  checklistPendingCount > 0 ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="cws-stage-btn cws-verify-all-btn"
+                      disabled={isEmpActive}
+                      onClick={() => handleBulkChecklistVerify(true)}
+                      title={
+                        isEmpActive
+                          ? "Checklist locked once employee is active"
+                          : "Verify all pending HR checklist items"
+                      }
+                    >
+                      <FaCheckDouble size={11} /> Verify All
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="cws-stage-btn cws-uncheck-all-btn"
+                      disabled={isEmpActive}
+                      onClick={() => handleBulkChecklistVerify(false)}
+                      title={
+                        isEmpActive
+                          ? "Checklist locked once employee is active"
+                          : "Reset all checklist verifications"
+                      }
+                    >
+                      Uncheck All
+                    </Button>
+                  )
+                )}
+              </div>
             </div>
 
-            <div className="d-flex flex-column gap-2 mb-3">
+            <div className="cws-checklist-grid mb-3">
               {checklist.map((item) => {
-                const isBusy = checklistBusyKey === item.key;
-                const checkboxId = `cws-chk-${item.key}`;
+                const isDone = Boolean(item.completed);
+                const isTemp = String(item.key || "").startsWith("custom_temp_");
+                const isInteractive = Boolean(canUpdateOnboarding && !isTemp);
+                const verifiedDateLabel = formatDate(item.completedAt);
                 return (
                   <div
                     key={item.key}
-                    className={`cws-checklist-row ${item.completed ? "is-done" : ""}`}
+                    role={canUpdateOnboarding ? "button" : undefined}
+                    tabIndex={isInteractive ? 0 : -1}
+                    aria-pressed={canUpdateOnboarding ? isDone : undefined}
+                    aria-disabled={!isInteractive ? true : undefined}
+                    className={`cws-checklist-card ${isDone ? "is-verified" : "is-pending"} ${isInteractive ? "is-clickable" : "is-readonly"}`}
+                    onClick={() => {
+                      if (isInteractive) handleToggleChecklistItem(item);
+                    }}
+                    onKeyDown={(e) => {
+                      if (!isInteractive) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleToggleChecklistItem(item);
+                      }
+                    }}
                   >
-                    <div className="d-flex align-items-start gap-3 min-w-0">
-                      <Form.Check
-                        type="checkbox"
-                        id={checkboxId}
-                        checked={Boolean(item.completed)}
-                        disabled={!canUpdateOnboarding || Boolean(checklistBusyKey)}
-                        onChange={() => handleToggleChecklistItem(item)}
-                        className="mt-1"
-                      />
-                      <div className="min-w-0">
-                        <label htmlFor={checkboxId} className="cws-checklist-label mb-0">
-                          {item.label}
-                        </label>
+                    <div className="cws-checklist-card-main">
+                      <span
+                        className={`cws-checklist-indicator ${isDone ? "is-verified" : "is-pending"}`}
+                        aria-hidden="true"
+                      >
+                        {isDone && <FaCheck size={10} />}
+                      </span>
+                      <div className="min-w-0 flex-grow-1">
+                        <div className="cws-checklist-title">{item.label}</div>
                         <div className="cws-checklist-meta">
-                          {item.isCustom ? "Custom item" : "Core HR check"}
-                          {item.completed && item.completedAt && (
-                            <> · Verified {formatDate(item.completedAt)}</>
-                          )}
+                          {isDone
+                            ? verifiedDateLabel
+                              ? `Verified ${verifiedDateLabel}`
+                              : item.isCustom
+                                ? "Custom check · Verified"
+                                : "Core HR check · Verified"
+                            : item.isCustom
+                              ? "Custom check"
+                              : "Core HR check"}
                         </div>
                       </div>
                     </div>
 
-                    {item.isCustom && canUpdateOnboarding && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={isBusy}
-                        onClick={() => handleRemoveChecklistItem(item)}
-                        title="Remove custom verification item"
-                        className="text-danger p-1"
-                      >
-                        <FaTrash size={12} />
-                      </Button>
-                    )}
+                    <div className="cws-checklist-card-actions">
+                      <span className={`cws-checklist-badge ${isDone ? "is-verified" : "is-pending"}`}>
+                        {isDone ? "Verified" : "Pending"}
+                      </span>
+                      {item.isCustom && canUpdateOnboarding && !isTemp && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveChecklistItem(item);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          title="Remove custom verification item"
+                          aria-label={`Remove ${item.label}`}
+                          className="cws-checklist-remove-btn"
+                        >
+                          <FaTrash size={12} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -1314,23 +1907,23 @@ function CandidateWorkspacePage() {
 
             {/* Inline Add Custom Verification Item */}
             {canUpdateOnboarding && (
-              <Form onSubmit={handleAddChecklistItem} className="pt-2 border-top">
-                <InputGroup size="sm">
+              <Form onSubmit={handleAddChecklistItem} className="cws-checklist-add-form pt-3 border-top">
+                <InputGroup size="sm" className="cws-checklist-add-group">
                   <Form.Control
                     type="text"
                     placeholder="Add custom verification item..."
                     value={customChecklistLabel}
                     onChange={(e) => setCustomChecklistLabel(e.target.value)}
-                    disabled={addingChecklistItem}
+                    className="cws-checklist-add-input"
                   />
                   <Button
                     type="submit"
                     variant="primary"
                     size="sm"
-                    disabled={addingChecklistItem || !customChecklistLabel.trim()}
-                    className="cws-stage-btn"
+                    disabled={!customChecklistLabel.trim()}
+                    className="cws-stage-btn cws-checklist-add-btn"
                   >
-                    <FaPlus size={11} /> {addingChecklistItem ? "Adding..." : "Add"}
+                    <FaPlus size={11} /> Add
                   </Button>
                 </InputGroup>
               </Form>
@@ -1417,6 +2010,122 @@ function CandidateWorkspacePage() {
             </Button>
           </Modal.Footer>
         </Form>
+      </Modal>
+
+      {/* Unified Document Preview Modal */}
+      <Modal
+        show={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        size="lg"
+        title={previewDoc?.label || previewDoc?.documentType || "Document Preview"}
+        subtitle={previewDoc?.fileName || ""}
+        footer={
+          previewDoc ? (
+            <div className="d-flex align-items-center justify-content-end gap-2 w-100">
+              <Button variant="outline" size="sm" onClick={() => setPreviewDoc(null)}>
+                Close
+              </Button>
+              <a
+                href={resolveBackendFileUrl(previewDoc.url || previewDoc.fileUrl || previewDoc.path)}
+                target="_blank"
+                rel="noopener noreferrer"
+                download={previewDoc.fileName || "document"}
+                className="btn btn-primary btn-sm d-inline-flex align-items-center gap-1.5"
+              >
+                <FaExternalLinkAlt size={11} /> Open in New Tab / Download
+              </a>
+            </div>
+          ) : null
+        }
+      >
+        {previewDoc && (() => {
+          const directUrl = resolveBackendFileUrl(previewDoc.url || previewDoc.fileUrl || previewDoc.path);
+          const displayUrl = previewBlobUrl || directUrl;
+          const lowerHint = `${directUrl} ${previewDoc.fileName || ""} ${previewDoc.mimeType || ""}`.toLowerCase();
+          const isImageFile =
+            /\.(png|jpe?g|webp|gif)(\?|#|$)/i.test(directUrl) ||
+            /\.(png|jpe?g|webp|gif)$/i.test(previewDoc.fileName || "") ||
+            String(previewDoc.mimeType || "").toLowerCase().startsWith("image/");
+          const isPdfFile =
+            /\.pdf(\?|#|$)/i.test(directUrl) ||
+            /\.pdf$/i.test(previewDoc.fileName || "") ||
+            lowerHint.includes("application/pdf");
+
+          if (!directUrl) {
+            return (
+              <div className="text-center py-5 text-muted small">
+                Document URL is unavailable for preview.
+              </div>
+            );
+          }
+
+          if (previewLoading) {
+            return (
+              <div className="text-center py-5">
+                <LoadingSpinner color="primary" />
+                <div className="extra-small text-muted mt-2">Loading document preview...</div>
+              </div>
+            );
+          }
+
+          if (previewLoadError) {
+            return (
+              <div className="text-center py-4 bg-light rounded-3 border">
+                <FaExclamationTriangle size={26} className="text-warning mb-2" />
+                <div className="small fw-semibold text-dark mb-1">
+                  Unable to load file preview
+                </div>
+                <div className="extra-small text-muted px-3">
+                  This file may have been removed prior to cloud storage migration or is unavailable at its storage URL.
+                  You can use <strong>Replace File</strong> in the checklist or click{" "}
+                  <strong>Open in New Tab / Download</strong> below.
+                </div>
+              </div>
+            );
+          }
+
+          if (isImageFile) {
+            return (
+              <div className="text-center bg-light rounded-3 p-2">
+                <img
+                  src={displayUrl}
+                  alt={previewDoc.fileName || "Document preview"}
+                  onError={handlePreviewImageError}
+                  style={{
+                    maxWidth: "100%",
+                    maxHeight: "70vh",
+                    objectFit: "contain",
+                    display: "block",
+                    margin: "0 auto",
+                    borderRadius: "8px",
+                  }}
+                />
+              </div>
+            );
+          }
+
+          if (isPdfFile) {
+            return (
+              <iframe
+                src={displayUrl}
+                title={previewDoc.fileName || "PDF Preview"}
+                style={{ width: "100%", height: "70vh", border: 0, borderRadius: "8px" }}
+              />
+            );
+          }
+
+          return (
+            <div className="text-center py-4 bg-light rounded-3 border">
+              <FaFileAlt size={28} className="text-muted mb-2 opacity-75" />
+              <div className="small fw-semibold text-dark mb-1">
+                Inline preview is not available for this file format.
+              </div>
+              <div className="extra-small text-muted">
+                Use Open in New Tab / Download below to inspect {previewDoc.fileName || "the document"}.
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </PageShell>
   );

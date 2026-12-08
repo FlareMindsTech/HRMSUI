@@ -766,9 +766,21 @@ h1, h2, h3, h4, h5, h6,
   color: var(--ink-muted) !important;
 }
 
-/* 4. Modal Close Button Removed */
+/* 4. Modal Header & Close Button Alignment */
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+}
+
 .modal-header .btn-close {
-  display: none !important;
+  position: static;
+  top: auto;
+  right: auto;
+  transform: none;
+  margin: 0 0 0 auto;
+  flex-shrink: 0;
 }
 
 /* 4. Primary Metric Card in Project Management and Other Dashboards */

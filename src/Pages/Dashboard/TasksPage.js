@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Modal, Form, Button } from 'react-bootstrap';
+import { Form, Button } from 'react-bootstrap';
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   FiPlus,
   FiFlag,
@@ -30,6 +31,7 @@ import LoadingSpinner from '../../Components/Common/LoadingSpinner';
 import ConfirmModal from '../../Components/Common/ConfirmModal';
 import PageShell from '../../Components/Common/PageShell';
 import PageHeader from '../../Components/Common/PageHeader';
+import { formatEmployeeOptionLabel } from '../../utils/employeeDisplay';
 import './tasks.css';
 
 // Avatar color map based on initial characters
@@ -370,17 +372,11 @@ function NewTaskModal({ show, onHide, projects, users, onCreate }) {
   };
 
   return (
-    <Modal show={show} onHide={onHide} centered className="tasks-modal">
+    <Modal show={show} onHide={onHide} centered>
       <Form onSubmit={handleSubmit}>
-        <div className="tasks-modal-header d-flex align-items-center justify-content-between">
-          <h5 className="tasks-modal-title">Create New Task</h5>
-          <button
-            type="button"
-            className="btn-close"
-            onClick={onHide}
-            aria-label="Close"
-          />
-        </div>
+        <Modal.Header>
+          <Modal.Title>Create New Task</Modal.Title>
+        </Modal.Header>
 
         <Modal.Body className="p-3">
           <Form.Group className="mb-3">
@@ -464,7 +460,7 @@ function NewTaskModal({ show, onHide, projects, users, onCreate }) {
                   <option value="">Unassigned</option>
                   {users.map((u) => (
                     <option key={u._id} value={u._id}>
-                      {u.firstName || ''} {u.lastName || ''} ({u.email})
+                      {formatEmployeeOptionLabel(u)}
                     </option>
                   ))}
                 </Form.Select>

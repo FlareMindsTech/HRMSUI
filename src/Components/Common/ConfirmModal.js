@@ -1,15 +1,11 @@
 import React from "react";
-import { Modal } from "react-bootstrap";
+import AppModal from "./AppModal";
 import Button from "./Button";
 
 /**
  * ConfirmModal — shared delete/cancel confirmation dialog.
  *
- * Rules:
- * - Width: 480px default (.modal-ui-confirm)
- * - Header (danger/warning title + close), body, fixed footer
- * - Footer with [Cancel secondary] on left of [Confirm danger-filled] on the right
- * - Tokens only (no hex, no !important)
+ * Confirmation dialogs use the shared compact AppModal layout.
  */
 function ConfirmModal({
   show,
@@ -28,45 +24,40 @@ function ConfirmModal({
   dialogClassName = "",
   titleClassName = "text-danger d-flex align-items-center gap-2",
 }) {
-  const modalDialogClassName = ["modal-ui-confirm", dialogClassName].filter(Boolean).join(" ");
-
   // Normalise confirmVariant: if caller passes "danger", use "danger-filled" for delete confirm dialog
   const resolvedConfirmVariant = confirmVariant === "danger" ? "danger-filled" : confirmVariant;
 
   return (
-    <Modal
+    <AppModal
       show={show}
       onHide={onClose}
+      size="sm"
       centered={centered}
       backdrop={backdrop}
       keyboard={keyboard}
-      dialogClassName={modalDialogClassName}
+      dialogClassName={dialogClassName}
+      title={<span className={titleClassName}>{title}</span>}
+      footer={
+        <>
+          <Button
+            variant={cancelVariant}
+            onClick={onClose}
+            disabled={loading}
+          >
+            {cancelLabel}
+          </Button>
+          <Button
+            variant={resolvedConfirmVariant}
+            onClick={onConfirm}
+            loading={loading}
+          >
+            {confirmLabel}
+          </Button>
+        </>
+      }
     >
-      <Modal.Header closeButton>
-        <Modal.Title className={titleClassName}>
-          {title}
-        </Modal.Title>
-      </Modal.Header>
-      <Modal.Body className="py-4">
-        {message}
-      </Modal.Body>
-      <Modal.Footer>
-        <Button
-          variant={cancelVariant}
-          onClick={onClose}
-          disabled={loading}
-        >
-          {cancelLabel}
-        </Button>
-        <Button
-          variant={resolvedConfirmVariant}
-          onClick={onConfirm}
-          loading={loading}
-        >
-          {confirmLabel}
-        </Button>
-      </Modal.Footer>
-    </Modal>
+      {message}
+    </AppModal>
   );
 }
 

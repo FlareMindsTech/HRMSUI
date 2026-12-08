@@ -10,12 +10,12 @@ import {
   Form,
   Badge,
   Table,
-  Modal,
   Dropdown,
   Nav,
   Tab,
   InputGroup,
 } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   FaPlus,
   FaEllipsisV, FaEdit, FaTrash, FaArrowLeft, FaTimes, FaExclamationTriangle,
@@ -67,6 +67,12 @@ import DataTable from '../../Components/Common/DataTable';
 import FeedbackAlert from '../../Components/Common/FeedbackAlert';
 import { toast } from '../../Components/Common/StateToast';
 import ConfirmModal from '../../Components/Common/ConfirmModal';
+import {
+  extractUniqueEmployeeRoles,
+  formatEmployeeOptionLabel,
+  getEmployeeRoleMeta,
+  matchesEmployeeSearchAndRole,
+} from '../../utils/employeeDisplay';
 import './ProjectManagement.css';
 
 // ============================================================
@@ -237,6 +243,7 @@ function ProjectManagement() {
   const [submittingTimeLog, setSubmittingTimeLog] = useState(false);
   const [showMemberModal, setShowMemberModal] = useState(false);
   const [memberRoleFilter, setMemberRoleFilter] = useState('all');
+  const [memberSearch, setMemberSearch] = useState('');
 
   // Task Completion Modal
   const [showCompletionModal, setShowCompletionModal] = useState(false);
@@ -1036,6 +1043,7 @@ function ProjectManagement() {
   const openAddMember = () => {
     setMemberForm(emptyMemberForm);
     setMemberRoleFilter('all');
+    setMemberSearch('');
     fetchCompanyUsers();
     setShowMemberModal(true);
   };
@@ -1167,15 +1175,10 @@ function ProjectManagement() {
 
   const memberIds = new Set(projectMembers.map(m => m._id));
   const availableUsers = companyUsers.filter(u => !memberIds.has(u._id));
-  const availableRoles = Array.from(
-    new Set(availableUsers.map(u => u.role?.roleName || u.roleCode || 'Other').filter(Boolean))
-  ).sort();
-
-  const filteredAvailableUsers = availableUsers.filter(u => {
-    if (memberRoleFilter === 'all') return true;
-    const r = u.role?.roleName || u.roleCode || 'Other';
-    return r === memberRoleFilter;
-  });
+  const availableRoles = extractUniqueEmployeeRoles(availableUsers);
+  const filteredAvailableUsers = availableUsers.filter((user) =>
+    matchesEmployeeSearchAndRole(user, memberSearch, memberRoleFilter)
+  );
 
   const filteredTasks = tasks.filter(t => {
     const sid = getId(t.sprintId);
@@ -1714,7 +1717,10 @@ function ProjectManagement() {
                           { bg: '#F3E8FF', color: '#9333EA' },
                         ];
                         const ac = avatarColors[i % avatarColors.length];
-                        const roleLabel = member.designation || member.department?.name || member.role?.name || member.roleCode || 'Team Member';
+                        const roleMeta = getEmployeeRoleMeta(member);
+                        const designation = typeof member.designation === 'object'
+                          ? member.designation.designationName || member.designation.name
+                          : member.designation;
                         const status = member.status || (member.isActive ? 'Active' : 'Active');
 
                         return (
@@ -1725,7 +1731,12 @@ function ProjectManagement() {
                               </div>
                               <div className="min-w-0">
                                 <p className="pm-collab-name text-truncate">{getDisplayName(member)}</p>
-                                <p className="pm-collab-task text-truncate">{roleLabel}</p>
+                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                  <span className={`employee-role-badge employee-role-badge--${roleMeta.tier}`}>
+                                    {roleMeta.label}
+                                  </span>
+                                  {designation && <span className="pm-collab-task text-truncate">{designation}</span>}
+                                </div>
                               </div>
                             </div>
                             <span className={`pm-collab-badge ${status === 'Active' ? 'pm-badge-completed' : 'pm-badge-progress'
@@ -2030,7 +2041,7 @@ function ProjectManagement() {
                                   <option value="all">All Assignees</option>
                                   <option value="me">Assigned to Me</option>
                                   {projectMembers.map(m => (
-                                    <option key={m._id} value={m._id}>{getDisplayName(m)}</option>
+                                    <option key={m._id} value={m._id}>{formatEmployeeOptionLabel(m)}</option>
                                   ))}
                                 </Form.Select>
                               </Col>
@@ -2281,7 +2292,7 @@ function ProjectManagement() {
                                 >
                                   <option value="all">All Members</option>
                                   {projectMembers.map(m => (
-                                    <option key={m._id} value={m._id}>{getDisplayName(m)}</option>
+                                    <option key={m._id} value={m._id}>{formatEmployeeOptionLabel(m)}</option>
                                   ))}
                                 </Form.Select>
                               )}
@@ -2794,7 +2805,7 @@ function ProjectManagement() {
                       <optgroup key={roleName} label={roleName.toUpperCase()}>
                         {pms.map(pm => (
                           <option key={pm._id} value={pm._id}>
-                            {pm.firstName} {pm.lastName} ({pm.employeeCode || pm.email})
+                            {formatEmployeeOptionLabel(pm)}
                           </option>
                         ))}
                       </optgroup>
@@ -2945,7 +2956,7 @@ function ProjectManagement() {
                     <optgroup key={roleLabel} label={`— ${roleLabel} (${members.length}) —`}>
                       {members.map(m => (
                         <option key={m._id} value={m._id}>
-                          {getDisplayName(m)} {m.employeeCode ? `(${m.employeeCode})` : ''}
+                          {formatEmployeeOptionLabel(m)}
                         </option>
                       ))}
                     </optgroup>
@@ -3019,14 +3030,27 @@ function ProjectManagement() {
                   >
                     <option value="all">All Roles ({availableUsers.length} available users)</option>
                     {availableRoles.map(role => {
-                      const count = availableUsers.filter(u => (u.role?.roleName || u.roleCode || 'Other') === role).length;
+                    const count = availableUsers.filter((user) =>
+                      matchesEmployeeSearchAndRole(user, '', role.value)
+                    ).length;
                       return (
-                        <option key={role} value={role}>
-                          {role.toUpperCase()} ({count} users)
+                      <option key={role.value} value={role.value}>
+                        {role.label} ({count} users)
                         </option>
                       );
                     })}
                   </Form.Select>
+                </Form.Group>
+
+                <Form.Group className="mb-2">
+                  <Form.Label className="small fw-bold">Search Employees</Form.Label>
+                  <Form.Control
+                    type="search"
+                    className="shadow-none"
+                    placeholder="Search name, code, role, or designation..."
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                  />
                 </Form.Group>
 
                 <Form.Group className="mb-2">
@@ -3049,7 +3073,7 @@ function ProjectManagement() {
                         <optgroup key={roleTitle} label={`— ${roleTitle} (${users.length}) —`}>
                           {users.map(u => (
                             <option key={u._id} value={u._id}>
-                              {u.firstName} {u.lastName} {u.employeeCode ? `(${u.employeeCode})` : (u.email ? `(${u.email})` : '')}
+                              {formatEmployeeOptionLabel(u)}
                             </option>
                           ))}
                         </optgroup>

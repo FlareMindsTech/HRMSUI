@@ -11,11 +11,11 @@ import {
   ProgressBar,
   Badge,
   Table,
-  Modal,
   InputGroup,
   Image,
   Dropdown,
 } from "react-bootstrap";
+import { AppModal as Modal } from "../../Components/Common/AppModal";
 import LoadingSpinner from "../../Components/Common/LoadingSpinner";
 import { toast } from "../../Components/Common/StateToast";
 import SearchInput from "../../Components/Common/SearchInput";
@@ -64,6 +64,7 @@ import {
   FaClipboardCheck,
 } from "react-icons/fa";
 import { createEducation, getEducationByUserId, updateEducation } from "../../Api/Education/educationApi";
+import { formatEmployeeOptionLabel } from "../../utils/employeeDisplay";
 import EducationSummary from "../../Components/Education/EducationSummary";
 import SSLCSection from "../../Components/Education/SSLCSection";
 import DocumentUploadBox from "../../Components/Education/DocumentUploadBox";
@@ -112,6 +113,8 @@ import {
   DEFAULT_ONBOARDING_POLICY,
   fetchOnboardingPolicy,
   updateOnboardingPolicy,
+  uploadSystemDocument,
+  resolveBackendFileUrl,
 } from "../../Api/Hr/hr";
 import {
   fetchRoleAccessConfig,
@@ -148,7 +151,7 @@ import {
   selectAllEmployees,
 } from '../../redux/slices/directorySlice';
 import { useBranch } from "../../context/BranchContext";
-import { API_BASE_URL } from "../../config/api";
+import { API_BASE_URL, authHeaders } from "../../config/api";
 import "./HrOnboarding.css";
 
 // Read-only roles (e.g. Chairman) must not see any mutation affordance on the
@@ -756,6 +759,8 @@ const INITIAL_ONBOARDING_FORM_DATA = {
   esiNo: "",
   passbookFile: null,
   passbookFileName: "",
+  customProofFiles: {},
+  existingDocuments: [],
   familyContacts: [
     { name: "", relationship: "Father", phone: "", email: "", occupation: "" },
   ],
@@ -987,7 +992,10 @@ function HrOnboarding() {
         },
       };
       const loadedDocs = Array.isArray(res?.documentRequirements) ? res.documentRequirements : [];
-      setOrgPolicy(loadedPolicy);
+      setOrgPolicy({
+        ...loadedPolicy,
+        documentRequirements: loadedDocs,
+      });
       setOrgDocRequirements(loadedDocs);
       setPolicyForm({
         sectionRules: loadedPolicy.sectionRules,
@@ -1507,10 +1515,7 @@ function HrOnboarding() {
     if (typeof urlOrFile === "string" && urlOrFile.trim()) {
       let u = urlOrFile.trim().replace(/\\/g, "/");
       if (u) {
-        if (!u.startsWith("http://") && !u.startsWith("https://") && !u.startsWith("blob:") && !u.startsWith("data:")) {
-          const backendBase = API_BASE_URL.replace(/\/api\/?$/, "");
-          u = `${backendBase}/${u.replace(/^\/+/, "")}`;
-        }
+        u = resolveBackendFileUrl(u) || u;
         // Remove invalid fl_inline from Cloudinary raw/upload paths if present
         u = u.replace(/\/raw\/upload\/fl_inline\//g, "/raw/upload/");
         
@@ -1539,11 +1544,22 @@ function HrOnboarding() {
       loading: !!rawRemoteUrl,
     });
 
-    // Try converting remote URL to inline Blob to ensure embedded PDF view without browser download prompts
+    // Try converting remote URL to inline Blob (falling back to authenticated backend stream for Bunny/Cloudinary URLs)
     if (rawRemoteUrl && !previewUrl.startsWith("blob:")) {
       try {
-        const response = await fetch(rawRemoteUrl, { mode: "cors" });
-        if (response.ok) {
+        let response = await fetch(rawRemoteUrl, { mode: "cors" }).catch(() => null);
+        if (
+          (!response || !response.ok) &&
+          /^https?:\/\/[^/]*(b-cdn\.net|storage\.bunnycdn\.com|cloudinary\.com)/i.test(rawRemoteUrl) &&
+          !rawRemoteUrl.includes("/document/view-file")
+        ) {
+          const proxyUrl = `${API_BASE_URL || ""}/document/view-file?url=${encodeURIComponent(rawRemoteUrl)}`;
+          response = await fetch(proxyUrl, {
+            method: "GET",
+            headers: authHeaders("/document/view-file"),
+          }).catch(() => null);
+        }
+        if (response && response.ok) {
           const blobData = await response.blob();
           const lowerName = (finalTitle + " " + rawRemoteUrl).toLowerCase();
           const isImg = lowerName.includes(".png") || lowerName.includes(".jpg") || lowerName.includes(".jpeg") || lowerName.includes(".webp") || blobData.type?.startsWith("image/");
@@ -2344,11 +2360,57 @@ function HrOnboarding() {
   const [branchDepartments, setBranchDepartments] = useState([]);
   const [branchDesignations, setBranchDesignations] = useState([]);
   const [loadingBranchMasters, setLoadingBranchMasters] = useState(false);
+  const [loadedBranchMastersId, setLoadedBranchMastersId] = useState("");
+  const [branchDeptMismatchWarning, setBranchDeptMismatchWarning] = useState("");
 
-  const activeOnboardingBranchId = useMemo(
-    () => (isOwnerUser ? (formData.primaryBranchId || creatorBranchId || "") : (creatorBranchId || "")),
-    [isOwnerUser, formData.primaryBranchId, creatorBranchId]
-  );
+  const userAssignedBranchId =
+    currentUser?.primaryBranchId?._id ||
+    currentUser?.primaryBranchId ||
+    currentUser?.branchId?._id ||
+    currentUser?.branchId ||
+    creatorBranchId ||
+    "";
+
+  const effectiveBranchId = useMemo(() => {
+    if (isOwnerUser) {
+      return String(
+        formData.primaryBranchId ||
+          formData.branchId ||
+          queryBranchId ||
+          creatorBranchId ||
+          ""
+      );
+    }
+    return String(
+      formData.branchId ||
+        formData.primaryBranchId ||
+        userAssignedBranchId ||
+        ""
+    );
+  }, [
+    isOwnerUser,
+    formData.primaryBranchId,
+    formData.branchId,
+    queryBranchId,
+    creatorBranchId,
+    userAssignedBranchId,
+  ]);
+
+  const activeOnboardingBranchId = effectiveBranchId;
+
+  const matchesTargetBranch = useCallback((resource, targetBranchId) => {
+    if (!targetBranchId) return true;
+    const targetStr = String(targetBranchId);
+    const singleBranch = resource?.branchId?._id || resource?.branchId || "";
+    const multiBranches = Array.isArray(resource?.branchIds)
+      ? resource.branchIds.map((b) => String(b?._id || b)).filter(Boolean)
+      : [];
+    if (!singleBranch && multiBranches.length === 0) return true; // org-wide
+    return (
+      (singleBranch && String(singleBranch) === targetStr) ||
+      multiBranches.includes(targetStr)
+    );
+  }, []);
 
   // Filter designations by selected department if applicable (works for both global and branch lists)
   const getFilteredDesignations = useCallback((selectedDeptName, deptSource = orgDepartments, desigSource = orgDesignations) => {
@@ -2372,10 +2434,16 @@ function HrOnboarding() {
     [getFilteredDesignations, branchDepartments, branchDesignations]
   );
 
+  const stepDepartments = useMemo(
+    () => branchDepartments.filter((d) => matchesTargetBranch(d, effectiveBranchId)),
+    [branchDepartments, matchesTargetBranch, effectiveBranchId]
+  );
+
   useEffect(() => {
     if (!activeOnboardingBranchId) {
       setBranchDepartments([]);
       setBranchDesignations([]);
+      setLoadedBranchMastersId("");
       return;
     }
 
@@ -2396,32 +2464,40 @@ function HrOnboarding() {
 
         if (!isCurrent) return;
 
-        const targetBranchStr = String(activeOnboardingBranchId);
-        const deptList = toArray(deptRes?.data || deptRes).filter((d) => {
-          const itemBranchId = d?.branchId?._id || d?.branchId;
-          return (!itemBranchId || String(itemBranchId) === targetBranchStr) && d?.status !== "INACTIVE";
-        });
-        const desigList = toArray(desigRes?.data || desigRes).filter((des) => {
-          const itemBranchId = des?.branchId?._id || des?.branchId;
-          return (!itemBranchId || String(itemBranchId) === targetBranchStr) && des?.status !== "INACTIVE";
-        });
+        const deptList = toArray(deptRes?.data || deptRes).filter(
+          (d) => matchesTargetBranch(d, activeOnboardingBranchId) && d?.status !== "INACTIVE"
+        );
+        const desigList = toArray(desigRes?.data || desigRes).filter(
+          (des) => matchesTargetBranch(des, activeOnboardingBranchId) && des?.status !== "INACTIVE"
+        );
 
         setBranchDepartments(deptList);
         setBranchDesignations(desigList);
+        setLoadedBranchMastersId(String(activeOnboardingBranchId));
 
-        // Clear any stale department/designation from another branch
+        // Reconcile stale department/designation with loaded branch catalog
         setFormData((prev) => {
           const hasDeptSelection = Boolean(prev.departmentId || prev.department);
           const hasDesigSelection = Boolean(prev.designationId || prev.designation);
           if (!hasDeptSelection && !hasDesigSelection) return prev;
 
-          const matchedDept = deptList.find(
-            (d) =>
-              (prev.departmentId && String(d._id) === String(prev.departmentId)) ||
-              (prev.department && (d.departmentName || d.name) === prev.department)
-          );
+          const matchedDeptById = prev.departmentId
+            ? deptList.find((d) => String(d._id) === String(prev.departmentId))
+            : null;
+          const prevDeptLower = String(prev.department || "").trim().toLowerCase();
+          const matchedDept =
+            matchedDeptById ||
+            (prevDeptLower
+              ? deptList.find((d) => String(d.departmentName || d.name || "").trim().toLowerCase() === prevDeptLower)
+              : null);
           const nextDeptId = matchedDept?._id || "";
           const nextDeptName = matchedDept ? (matchedDept.departmentName || matchedDept.name || "") : "";
+
+          if (prev.departmentId && !matchedDept) {
+            setBranchDeptMismatchWarning("Please select a department available in this branch");
+          } else if (matchedDept) {
+            setBranchDeptMismatchWarning("");
+          }
 
           const eligibleDesigs = matchedDept
             ? desigList.filter((des) => {
@@ -2483,7 +2559,76 @@ function HrOnboarding() {
     return () => {
       isCurrent = false;
     };
-  }, [activeOnboardingBranchId]);
+  }, [activeOnboardingBranchId, editingOnboardingId, matchesTargetBranch]);
+
+  useEffect(() => {
+    if (
+      loadingBranchMasters ||
+      !effectiveBranchId ||
+      loadedBranchMastersId !== String(effectiveBranchId)
+    ) {
+      return;
+    }
+    if (!formData.departmentId && !formData.department) {
+      return;
+    }
+
+    const byId = formData.departmentId
+      ? stepDepartments.find((d) => String(d._id) === String(formData.departmentId))
+      : null;
+
+    if (byId) {
+      setBranchDeptMismatchWarning("");
+      return;
+    }
+
+    const deptNameLower = String(formData.department || "").trim().toLowerCase();
+    const byName = deptNameLower
+      ? stepDepartments.find(
+          (d) => String(d.departmentName || d.name || "").trim().toLowerCase() === deptNameLower
+        )
+      : null;
+
+    if (byName) {
+      const resolvedId = byName._id || "";
+      const resolvedName = byName.departmentName || byName.name || formData.department || "";
+      setBranchDeptMismatchWarning("");
+      setFormData((prev) => ({
+        ...prev,
+        departmentId: resolvedId,
+        department: resolvedName,
+        professional: Array.isArray(prev.professional)
+          ? prev.professional.map((p, idx) =>
+              idx === 0 ? { ...p, departmentId: resolvedId, department: resolvedName } : p
+            )
+          : prev.professional,
+      }));
+      return;
+    }
+
+    setBranchDeptMismatchWarning("Please select a department available in this branch");
+    setFormData((prev) => ({
+      ...prev,
+      departmentId: "",
+      department: "",
+      designationId: "",
+      designation: "",
+      professional: Array.isArray(prev.professional)
+        ? prev.professional.map((p, idx) =>
+            idx === 0
+              ? { ...p, departmentId: "", department: "", designationId: "", designation: "" }
+              : p
+          )
+        : prev.professional,
+    }));
+  }, [
+    loadingBranchMasters,
+    effectiveBranchId,
+    loadedBranchMastersId,
+    stepDepartments,
+    formData.departmentId,
+    formData.department,
+  ]);
 
   // ── Selected Candidate derived fields for clean modal header & actions ──
   const targetEmp = useMemo(() => {
@@ -2754,9 +2899,12 @@ function HrOnboarding() {
       const emp = onbRecord?.employeeId || onbRecord?.employee || onbRecord?.user || profile?.personal || {};
       const candidateUserId = emp._id || onbRecord?.employeeId?._id || onbRecord?.userId || "";
 
-      // Also try to load education record for clean mapping if not already in profile
+      // Skip extra network probes when GET /api/onboarding/:id already included profileDetails.education
+      const hasFetchedEducationFromProfile =
+        Boolean(onbRecord?.profileDetails && Object.prototype.hasOwnProperty.call(onbRecord.profileDetails, "education")) ||
+        Boolean(existingProfile && Object.prototype.hasOwnProperty.call(existingProfile, "education"));
       let dbEdu = profile?.educationRecord || null;
-      if (!dbEdu && candidateUserId) {
+      if (!dbEdu && !hasFetchedEducationFromProfile && candidateUserId) {
         try {
           dbEdu = await getEducationByUserId(candidateUserId);
         } catch (e) { }
@@ -2899,6 +3047,96 @@ function HrOnboarding() {
           }))
         : INITIAL_ONBOARDING_FORM_DATA.familyContacts;
 
+      const docsList = [
+        ...(Array.isArray(onbRecord?.documents) ? onbRecord.documents : []),
+        ...(Array.isArray(profile?.documents) ? profile.documents : []),
+      ];
+      const profilePhotoDoc = docsList.find((d) =>
+        ["PROFILE_PICTURE", "PROFILE_IMAGE", "AVATAR"].includes(
+          String(d?.documentType || "").toUpperCase()
+        )
+      );
+      const rawEditAvatar =
+        profile?.personal?.avatarUrl ||
+        profile?.personal?.avatar ||
+        profile?.personal?.profilePhoto ||
+        onbRecord?.employee?.profilePhoto ||
+        onbRecord?.employee?.avatarUrl ||
+        emp.avatarUrl ||
+        emp.profilePicUrl ||
+        emp.avatar ||
+        profile?.avatar ||
+        profilePhotoDoc?.fileUrl ||
+        "";
+      const resolvedEditAvatar = resolveBackendFileUrl(rawEditAvatar);
+
+      const resolvedEditPrimaryBranchId =
+        emp.branchId?._id ||
+        emp.branchId ||
+        emp.primaryBranchId?._id ||
+        emp.primaryBranchId ||
+        onbRecord?.branchId?._id ||
+        onbRecord?.branchId ||
+        creatorBranchId ||
+        null;
+
+      const rawEditDeptObj =
+        (emp.departmentId && typeof emp.departmentId === "object" ? emp.departmentId : null) ||
+        (onbRecord?.departmentId && typeof onbRecord.departmentId === "object" ? onbRecord.departmentId : null);
+      const rawEditDeptId = rawEditDeptObj?._id || emp.departmentId || profile?.departmentId || onbRecord?.departmentId || "";
+      const deptCatalogMatch = (orgDepartments || []).find((d) => String(d._id) === String(rawEditDeptId));
+      const deptKnownBranchId =
+        rawEditDeptObj?.branchId?._id ||
+        rawEditDeptObj?.branchId ||
+        deptCatalogMatch?.branchId?._id ||
+        deptCatalogMatch?.branchId ||
+        null;
+      const isCrossBranchDept = Boolean(
+        resolvedEditPrimaryBranchId &&
+          deptKnownBranchId &&
+          String(deptKnownBranchId) !== String(resolvedEditPrimaryBranchId)
+      );
+
+      const safeEditDeptId = isCrossBranchDept ? "" : rawEditDeptId;
+      const safeEditDeptName = isCrossBranchDept
+        ? ""
+        : (profile?.personal?.department || emp.department || profile?.department || onbRecord?.department || "");
+
+      const rawEditDesigObj =
+        (emp.designationId && typeof emp.designationId === "object" ? emp.designationId : null) ||
+        (onbRecord?.designationId && typeof onbRecord.designationId === "object" ? onbRecord.designationId : null);
+      const rawEditDesigId = rawEditDesigObj?._id || emp.designationId || profile?.designationId || onbRecord?.designationId || "";
+      const desigCatalogMatch = (orgDesignations || []).find((des) => String(des._id) === String(rawEditDesigId));
+      const desigKnownBranchId =
+        rawEditDesigObj?.branchId?._id ||
+        rawEditDesigObj?.branchId ||
+        desigCatalogMatch?.branchId?._id ||
+        desigCatalogMatch?.branchId ||
+        null;
+      const isCrossBranchDesig = Boolean(
+        isCrossBranchDept ||
+          (resolvedEditPrimaryBranchId &&
+            desigKnownBranchId &&
+            String(desigKnownBranchId) !== String(resolvedEditPrimaryBranchId))
+      );
+
+      const safeEditDesigId = isCrossBranchDesig ? "" : rawEditDesigId;
+      const safeEditDesigName = isCrossBranchDesig
+        ? ""
+        : (profile?.personal?.designation || emp.designation || profile?.designation || onbRecord?.designation || "");
+
+      const safeMappedProf = mappedProf.map((p, pIdx) =>
+        pIdx === 0
+          ? {
+              ...p,
+              departmentId: safeEditDeptId || null,
+              department: safeEditDeptName,
+              designationId: safeEditDesigId || null,
+              designation: safeEditDesigName,
+            }
+          : p
+      );
+
       const mappedForm = {
         ...INITIAL_ONBOARDING_FORM_DATA,
         firstName: profile?.personal?.firstName || emp.firstName || profile?.firstName || onbRecord?.firstName || "",
@@ -2914,24 +3152,17 @@ function HrOnboarding() {
         countryCode: parsedPhone?.country?.dialCode || "+91",
         countryIso2: parsedPhone?.country?.iso2 || "IN",
         bloodGroup: profile?.personal?.bloodGroup || emp.bloodGroup || profile?.bloodGroup || onbRecord?.bloodGroup || "",
-        primaryBranchId:
-          emp.branchId?._id ||
-          emp.branchId ||
-          emp.primaryBranchId?._id ||
-          emp.primaryBranchId ||
-          onbRecord?.branchId?._id ||
-          onbRecord?.branchId ||
-          creatorBranchId ||
-          null,
+        branchId: resolvedEditPrimaryBranchId,
+        primaryBranchId: resolvedEditPrimaryBranchId,
         branchIds: Array.isArray(emp.assignedBranchIds) && emp.assignedBranchIds.length > 0
           ? emp.assignedBranchIds.map((b) => b?._id || b).filter(Boolean)
           : (emp.branchId?._id || emp.branchId || onbRecord?.branchId)
           ? [emp.branchId?._id || emp.branchId || onbRecord?.branchId]
           : [],
-        departmentId: emp.departmentId?._id || emp.departmentId || profile?.departmentId || onbRecord?.departmentId || "",
-        designationId: emp.designationId?._id || emp.designationId || profile?.designationId || onbRecord?.designationId || "",
-        department: profile?.personal?.department || emp.department || profile?.department || onbRecord?.department || "",
-        designation: profile?.personal?.designation || emp.designation || profile?.designation || onbRecord?.designation || "",
+        departmentId: safeEditDeptId,
+        designationId: safeEditDesigId,
+        department: safeEditDeptName,
+        designation: safeEditDesigName,
         joiningDate: candidateJoiningDate ? new Date(candidateJoiningDate).toISOString().split("T")[0] : "",
         employmentType: emp.employmentType || profile?.employmentType || onbRecord?.employmentType || "FULL_TIME",
         compensationType: isCandidateUnpaid ? "UNPAID" : (candidateComp.compensationType || profile?.compensationType || emp.compensationType || "SALARY"),
@@ -2943,8 +3174,10 @@ function HrOnboarding() {
         isFresher: Boolean(profile?.isFresher || emp.isFresher || onbRecord?.isFresher),
         isUnpaid: isCandidateUnpaid,
         profilePicFile: null,
-        profilePicPreview: profile?.personal?.avatar || emp.avatar || emp.avatarUrl || profile?.avatar || "",
-        profilePicUrl: profile?.personal?.avatar || emp.avatar || emp.avatarUrl || profile?.avatar || "",
+        profilePicPreview: resolvedEditAvatar,
+        profilePicUrl: resolvedEditAvatar,
+        existingDocuments: docsList,
+        customProofFiles: {},
 
         // Compensation
         compensation: {
@@ -2963,7 +3196,7 @@ function HrOnboarding() {
         },
 
         // Professional
-        professional: mappedProf,
+        professional: safeMappedProf,
 
         // Education Qualifications (All Sections)
         sslcSchoolName: dbEdu?.sslcSchoolName || "",
@@ -3109,6 +3342,7 @@ function HrOnboarding() {
           JSON.stringify({ email: candInitialEmail, mobileNo: candInitialMobile })
         );
       } catch (e) { }
+      setBranchDeptMismatchWarning("");
       setFormErrors({});
       setErrorMsg("");
       setActiveFormTab(initialTab || "personal");
@@ -3359,9 +3593,7 @@ function HrOnboarding() {
         const editIfscValue = (formData.ifsc || "").trim().toUpperCase();
         const editBankName = (formData.bankName || "").trim() || deriveBankNameFromIfsc(editIfscValue) || (editIfscValue ? `${editIfscValue.slice(0, 4)} Bank` : "Primary Bank");
         const editAccountHolder = `${formData.firstName || ""} ${formData.lastName || ""}`.trim();
-        const editBranchId = isOwnerUser
-          ? (formData.primaryBranchId || queryBranchId || creatorBranchId || null)
-          : creatorBranchId;
+        const editBranchId = effectiveBranchId || null;
 
         // 1. Unified Update via PUT /api/onboarding/:id across all 9 steps (never duplicates User)
         const updatedRecord = await updateOnboarding(editingOnboardingId, {
@@ -3530,6 +3762,30 @@ function HrOnboarding() {
         }
         if (formData.profilePicFile instanceof File) {
           await uploadCandidateProfilePic(savedResolvedOid, formData.profilePicFile).catch((e) => console.warn("Profile pic upload notice:", e.message));
+        }
+
+        // Upload any newly selected custom required/optional proof files
+        const editCustomProofEntries = Object.entries(formData.customProofFiles || {}).filter(
+          ([, f]) => f instanceof File || f instanceof Blob
+        );
+        if (editCustomProofEntries.length > 0) {
+          const allProofRules = orgPolicy?.documentRequirements || orgDocRequirements || [];
+          await Promise.all(
+            editCustomProofEntries.map(([docTypeKey, proofFile]) => {
+              const matchedRule = allProofRules.find(
+                (r) => String(r?.documentType || "").toUpperCase().trim() === docTypeKey
+              );
+              return uploadSystemDocument({
+                file: proofFile,
+                employeeId: resolvedCandidateUserId || savedResolvedOid,
+                entityId: savedResolvedOid,
+                module: "ONBOARDING",
+                entityType: "Onboarding",
+                documentType: docTypeKey,
+                title: matchedRule?.title || docTypeKey,
+              }).catch((e) => console.warn(`Proof upload notice (${docTypeKey}):`, e.message));
+            })
+          );
         }
 
         setSuccessMsg(`Candidate onboarding updated successfully for ${formData.firstName} ${formData.lastName}!`);
@@ -3744,9 +4000,7 @@ function HrOnboarding() {
         : [];
 
       // 1. Initiate candidate onboarding directly via /onboarding/initiate
-      const assignedBranchId = isOwnerUser
-        ? (formData.primaryBranchId || queryBranchId || creatorBranchId || null)
-        : creatorBranchId;
+      const assignedBranchId = effectiveBranchId || null;
       const res = await initiateOnboarding({
         firstName: candidateFirstName,
         middleName: formData.middleName?.trim() || null,
@@ -3987,6 +4241,30 @@ function HrOnboarding() {
         // Upload Bank Passbook / Cheque
         if (formData.passbookFile) {
           uploadPromises.push(uploadBankPassbook(onboardingId, formData.passbookFile).catch((e) => console.warn("Bank passbook upload:", e.message)));
+        }
+
+        // Upload custom configured proof requirements selected during onboarding wizard
+        const createCustomProofEntries = Object.entries(formData.customProofFiles || {}).filter(
+          ([, f]) => f instanceof File || f instanceof Blob
+        );
+        if (createCustomProofEntries.length > 0) {
+          const allProofRules = orgPolicy?.documentRequirements || orgDocRequirements || [];
+          createCustomProofEntries.forEach(([docTypeKey, proofFile]) => {
+            const matchedRule = allProofRules.find(
+              (r) => String(r?.documentType || "").toUpperCase().trim() === docTypeKey
+            );
+            uploadPromises.push(
+              uploadSystemDocument({
+                file: proofFile,
+                employeeId: targetUserId || onboardingId,
+                entityId: onboardingId,
+                module: "ONBOARDING",
+                entityType: "Onboarding",
+                documentType: docTypeKey,
+                title: matchedRule?.title || docTypeKey,
+              }).catch((e) => console.warn(`Proof upload (${docTypeKey}):`, e.message))
+            );
+          });
         }
 
         // 4. Also persist full education record with files to Education schema
@@ -4515,6 +4793,8 @@ function HrOnboarding() {
       esiNo: "",
       passbookFile: null,
       passbookFileName: "",
+      customProofFiles: {},
+      existingDocuments: [],
       familyContacts: [
         { name: "", relationship: "Father", phone: "", email: "", occupation: "" },
       ],
@@ -4525,39 +4805,60 @@ function HrOnboarding() {
     setViewTab("onboard");
   };
 
-  const attachedDocsCount = [
-    // Profile Picture
-    Boolean(formData.profilePicFile || formData.profilePicPreview || formData.profilePicUrl),
-    // Professional / Company Offer Letter
-    ...(Array.isArray(formData.professional)
-      ? formData.professional.map((p) => Boolean(p.docFile || p.docUrl || p.documentFile || p.documentUrl))
-      : [Boolean(formData.professionalDocFile)]),
-    // Education Qualifications Certificates (All 7 sections)
-    Boolean(formData.sslcDocumentFile || formData.sslcDocumentUrl || formData.sslcDocument || formData.sslcDocumentName),
-    Boolean(formData.hscDocumentFile || formData.hscDocumentUrl || formData.hscDocument || formData.hscDocumentName),
-    Boolean(formData.itiDocumentFile || formData.itiDocumentUrl || formData.itiDocument || formData.itiDocumentName),
-    Boolean(formData.diplomaDocumentFile || formData.diplomaDocumentUrl || formData.diplomaDocument || formData.diplomaDocumentName),
-    Boolean(formData.ugDocumentFile || formData.ugDocumentUrl || formData.ugDocument || formData.ugDocumentName),
-    Boolean(formData.pgDocumentFile || formData.pgDocumentUrl || formData.pgDocument || formData.pgDocumentName),
-    Boolean(formData.phdDocumentFile || formData.phdDocumentUrl || formData.phdDocument || formData.phdDocumentName),
-    // Additional items in education array if present
-    ...(Array.isArray(formData.education)
-      ? formData.education.map((e) => Boolean(e.certificateFile || e.certificateUrl || e.certificateDoc || e.docFile))
-      : []),
-    // Past Experience Letters & Payslips (if not fresher)
-    ...(!isFresher && Array.isArray(formData.experience)
-      ? formData.experience.flatMap((e) => [
-        Boolean(e.experienceDocFile || e.experienceDocUrl || e.docFile || e.docUrl),
-        Boolean(e.payslipFile || e.payslipDocUrl),
-        Boolean(e.relievingDocFile || e.relievingDocUrl),
-      ])
-      : []),
-    // Bank Passbook & Statutory IDs
-    Boolean(formData.passbookFile || formData.passbookUrl || formData.bankDetails?.passbookFile || formData.bankDetails?.passbookUrl),
-    Boolean(formData.aadharDocFile || formData.aadharDocUrl || formData.statutoryDetails?.aadhaarDocFile),
-    Boolean(formData.panDocFile || formData.panDocUrl || formData.statutoryDetails?.panDocFile),
-    Boolean(formData.uanDocFile || formData.uanDocUrl || formData.statutoryDetails?.uanDocFile),
-  ].filter(Boolean).length;
+  const attachedDocsCount = (() => {
+    const seen = new Set();
+    const markDoc = (val, key) => {
+      if (!val) return;
+      if (val instanceof File || val instanceof Blob) {
+        seen.add(`file:${key}:${val.name}:${val.size}`);
+        return;
+      }
+      if (typeof val === "string" && val.trim()) {
+        seen.add(`url:${resolveBackendFileUrl(val) || val.trim()}`);
+      }
+    };
+
+    markDoc(formData.profilePicFile || formData.profilePicPreview || formData.profilePicUrl, "profilePic");
+    if (Array.isArray(formData.professional)) {
+      formData.professional.forEach((p, idx) =>
+        markDoc(p.docFile || p.docUrl || p.documentFile || p.documentUrl, `prof_${idx}`)
+      );
+    } else {
+      markDoc(formData.professionalDocFile, "prof");
+    }
+
+    [
+      ["sslc", formData.sslcDocumentFile || formData.sslcDocumentUrl || formData.sslcDocument],
+      ["hsc", formData.hscDocumentFile || formData.hscDocumentUrl || formData.hscDocument],
+      ["iti", formData.itiDocumentFile || formData.itiDocumentUrl || formData.itiDocument],
+      ["diploma", formData.diplomaDocumentFile || formData.diplomaDocumentUrl || formData.diplomaDocument],
+      ["ug", formData.ugDocumentFile || formData.ugDocumentUrl || formData.ugDocument],
+      ["pg", formData.pgDocumentFile || formData.pgDocumentUrl || formData.pgDocument],
+      ["phd", formData.phdDocumentFile || formData.phdDocumentUrl || formData.phdDocument],
+      ["passbook", formData.passbookFile || formData.passbookUrl || formData.bankDetails?.passbookFile || formData.bankDetails?.passbookUrl],
+      ["aadhar", formData.aadharDocFile || formData.aadharDocUrl || formData.statutoryDetails?.aadhaarDocFile],
+      ["pan", formData.panDocFile || formData.panDocUrl || formData.statutoryDetails?.panDocFile],
+      ["uan", formData.uanDocFile || formData.uanDocUrl || formData.statutoryDetails?.uanDocFile],
+    ].forEach(([key, val]) => markDoc(val, key));
+
+    if (Array.isArray(formData.education)) {
+      formData.education.forEach((e, idx) =>
+        markDoc(e.certificateFile || e.certificateUrl || e.certificateDoc || e.docFile, `edu_${idx}`)
+      );
+    }
+    if (!isFresher && Array.isArray(formData.experience)) {
+      formData.experience.forEach((e, idx) => {
+        markDoc(e.experienceDocFile || e.experienceDocUrl || e.docFile || e.docUrl, `exp_${idx}`);
+        markDoc(e.payslipFile || e.payslipDocUrl, `payslip_${idx}`);
+        markDoc(e.relievingDocFile || e.relievingDocUrl, `rel_${idx}`);
+      });
+    }
+    Object.entries(formData.customProofFiles || {}).forEach(([k, f]) => markDoc(f, `custom_${k}`));
+    (Array.isArray(formData.existingDocuments) ? formData.existingDocuments : []).forEach((d, idx) =>
+      markDoc(d?.fileUrl || d?.url || d?.path, `existing_${d?._id || d?.documentType || idx}`)
+    );
+    return seen.size;
+  })();
 
   const totalSections = Object.keys(sectionStatus).length;
   const completedSections = Object.values(sectionStatus).filter(Boolean).length;
@@ -5394,9 +5695,36 @@ function HrOnboarding() {
                                 roundedCircle
                                 alt="Candidate photo preview"
                                 className="w-100 h-100 object-fit-cover rounded-circle"
-                                onError={(e) => {
-                                  e.target.onerror = null;
-                                  e.target.style.display = "none";
+                                onError={async (e) => {
+                                  const imgEl = e.currentTarget;
+                                  const origSrc = formData.profilePicPreview || formData.avatar || "";
+                                  if (
+                                    !imgEl.dataset.proxied &&
+                                    /^https?:\/\/[^/]*(b-cdn\.net|storage\.bunnycdn\.com|cloudinary\.com)/i.test(origSrc) &&
+                                    !origSrc.includes("/document/view-file")
+                                  ) {
+                                    imgEl.dataset.proxied = "1";
+                                    try {
+                                      const res = await fetch(
+                                        `${API_BASE_URL || ""}/document/view-file?url=${encodeURIComponent(origSrc)}`,
+                                        { headers: authHeaders("/document/view-file") }
+                                      );
+                                      if (res.ok) {
+                                        const b = await res.blob();
+                                        if (b && b.size > 0) {
+                                          imgEl.src = URL.createObjectURL(b);
+                                          return;
+                                        }
+                                      }
+                                    } catch {
+                                      // fall through to placeholder reset
+                                    }
+                                  }
+                                  imgEl.onerror = null;
+                                  setFormData((prev) => ({
+                                    ...prev,
+                                    profilePicPreview: "",
+                                  }));
                                 }}
                               />
                             ) : (
@@ -5751,18 +6079,18 @@ function HrOnboarding() {
                     </div>
 
                     {formData.professional.slice(0, 1).map((prof, idx) => {
-                      const matchedDeptOption = branchDepartments.find(
+                      const matchedDeptOption = stepDepartments.find(
                         (d) =>
                           (formData.departmentId && String(d._id) === String(formData.departmentId)) ||
-                          (formData.department && (d.departmentName || d.name) === formData.department)
+                          (!formData.departmentId && formData.department && (d.departmentName || d.name) === formData.department)
                       );
                       const branchFilteredDesignations = getFilteredBranchDesignations(
                         matchedDeptOption?._id || formData.departmentId || formData.department
-                      );
+                      ).filter((des) => matchesTargetBranch(des, effectiveBranchId));
                       const matchedDesigOption = branchFilteredDesignations.find(
                         (des) =>
                           (formData.designationId && String(des._id) === String(formData.designationId)) ||
-                          (formData.designation && (des.designationName || des.name) === formData.designation)
+                          (!formData.designationId && formData.designation && (des.designationName || des.name) === formData.designation)
                       );
                       const branchReportingManagers = (employees || []).filter((emp) => {
                         if (emp?.isOwner) return true;
@@ -5815,6 +6143,7 @@ function HrOnboarding() {
                                     value={formData.primaryBranchId || creatorBranchId || ""}
                                     onChange={(e) => {
                                       const nextBranchId = e.target.value;
+                                      setBranchDeptMismatchWarning("");
                                       setFormData((prev) => {
                                         const arr = [...(prev.professional || [])];
                                         if (arr[idx]) {
@@ -5828,6 +6157,7 @@ function HrOnboarding() {
                                         }
                                         return {
                                           ...prev,
+                                          branchId: nextBranchId,
                                           primaryBranchId: nextBranchId,
                                           branchIds: nextBranchId ? [nextBranchId] : [],
                                           department: "",
@@ -5887,19 +6217,21 @@ function HrOnboarding() {
                                 <Form.Select
                                   size="sm"
                                   value={matchedDeptOption?._id || ""}
-                                  disabled={loadingBranchMasters || branchDepartments.length === 0}
+                                  disabled={loadingBranchMasters || stepDepartments.length === 0}
                                   isInvalid={Boolean(formErrors.department || formErrors[`prof_department_${idx}`])}
                                   onChange={(e) => {
                                     const selectedId = e.target.value;
-                                    const selectedDept = branchDepartments.find((d) => String(d._id) === String(selectedId));
+                                    setBranchDeptMismatchWarning("");
+                                    const selectedDept = stepDepartments.find((d) => String(d._id) === String(selectedId));
                                     const deptName = selectedDept ? (selectedDept.departmentName || selectedDept.name || "") : "";
                                     const deptId = selectedDept?._id || "";
                                     setFormData((prev) => {
-                                      const eligibleDesigs = selectedId ? getFilteredBranchDesignations(selectedId) : branchDesignations;
+                                      const eligibleDesigs = (selectedId ? getFilteredBranchDesignations(selectedId) : branchDesignations)
+                                        .filter((des) => matchesTargetBranch(des, effectiveBranchId));
                                       const keepDesig = eligibleDesigs.some(
                                         (des) =>
                                           (prev.designationId && String(des._id) === String(prev.designationId)) ||
-                                          (prev.designation && (des.designationName || des.name) === prev.designation)
+                                          (!prev.designationId && prev.designation && (des.designationName || des.name) === prev.designation)
                                       );
                                       const nextDesigId = keepDesig ? prev.designationId : "";
                                       const nextDesigName = keepDesig ? prev.designation : "";
@@ -5934,11 +6266,11 @@ function HrOnboarding() {
                                   <option value="">
                                     {loadingBranchMasters
                                       ? "Loading departments..."
-                                      : branchDepartments.length === 0
+                                      : stepDepartments.length === 0
                                       ? "No departments configured"
                                       : "Select Department"}
                                   </option>
-                                  {branchDepartments.map((dept) => {
+                                  {stepDepartments.map((dept) => {
                                     const deptName = dept.departmentName || dept.name;
                                     return (
                                       <option key={dept._id} value={dept._id}>
@@ -5948,9 +6280,14 @@ function HrOnboarding() {
                                     );
                                   })}
                                 </Form.Select>
-                                {!loadingBranchMasters && activeOnboardingBranchId && branchDepartments.length === 0 && (
+                                {!loadingBranchMasters && activeOnboardingBranchId && stepDepartments.length === 0 && (
                                   <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
                                     No departments configured for this branch yet — add them under Organization -&gt; Departments
+                                  </Form.Text>
+                                )}
+                                {branchDeptMismatchWarning && !formErrors.department && !formErrors[`prof_department_${idx}`] && (
+                                  <Form.Text className="text-warning d-block mt-1 fw-medium" style={{ fontSize: "11px" }}>
+                                    {branchDeptMismatchWarning}
                                   </Form.Text>
                                 )}
                                 {(formErrors.department || formErrors[`prof_department_${idx}`]) && (
@@ -6146,12 +6483,9 @@ function HrOnboarding() {
                                 >
                                   <option value="">Select Reporting Manager</option>
                                   {branchReportingManagers.map((emp) => {
-                                    const empDesig = typeof emp.designation === "object" && emp.designation !== null
-                                      ? (emp.designation.designationName || emp.designation.title || emp.designation.name || "Employee")
-                                      : (emp.designation || "Employee");
                                     return (
                                       <option key={emp._id || emp.id} value={emp._id || emp.id}>
-                                        {emp.firstName} {emp.lastName} ({emp.employeeCode || empDesig})
+                                        {formatEmployeeOptionLabel(emp)}
                                       </option>
                                     );
                                   })}
@@ -8528,6 +8862,133 @@ function HrOnboarding() {
                         )}
                       </Card.Body>
                     </Card>
+
+                    {/* Section 10: Company Required & Optional Proofs */}
+                    {(() => {
+                      const configuredReqs = (
+                        orgPolicy?.documentRequirements?.length
+                          ? orgPolicy.documentRequirements
+                          : orgDocRequirements
+                      ) || [];
+                      const existingDocs = Array.isArray(formData.existingDocuments)
+                        ? formData.existingDocuments
+                        : [];
+
+                      return (
+                        <Card className="border shadow-xs rounded-4 mb-4 bg-white overflow-hidden" style={{ borderColor: "var(--ink-border, #E2E8F0)" }}>
+                          <Card.Header className="bg-light py-2.5 px-3.5 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div className="d-flex align-items-center gap-2">
+                              <FaFileAlt className="text-secondary" />
+                              <span className="fw-bold small text-dark">Company Required &amp; Optional Proofs</span>
+                              <Badge bg="light" text="dark" className="border rounded-pill extra-small">
+                                {configuredReqs.length} Configured Rule{configuredReqs.length !== 1 ? "s" : ""}
+                              </Badge>
+                            </div>
+                            <span className="extra-small text-muted">
+                              Upload custom proof documents required by company onboarding policy
+                            </span>
+                          </Card.Header>
+                          <Card.Body className="p-3">
+                            {configuredReqs.length === 0 ? (
+                              <div className="text-center py-3 bg-light rounded-3 border extra-small text-muted">
+                                No custom proof rules configured under Company Onboarding Validation &amp; Proof Rules.
+                              </div>
+                            ) : (
+                              <div className="d-flex flex-column gap-2.5">
+                                {configuredReqs.map((reqDoc) => {
+                                  const docKey = String(reqDoc.documentType || "").toUpperCase().trim();
+                                  const pendingFile = formData.customProofFiles?.[docKey] || null;
+                                  const existingMatch = existingDocs.find((d) => {
+                                    const dType = String(d?.documentType || "").toUpperCase().trim();
+                                    return dType === docKey || dType.includes(docKey) || docKey.includes(dType);
+                                  });
+                                  const statusBadge = pendingFile
+                                    ? { label: `Selected: ${pendingFile.name}`, bg: "info-subtle", cls: "text-info border-info-subtle" }
+                                    : existingMatch
+                                      ? existingMatch.verificationStatus === "VERIFIED"
+                                        ? { label: "Verified", bg: "success-subtle", cls: "text-success border-success-subtle" }
+                                        : existingMatch.verificationStatus === "REJECTED"
+                                          ? { label: "Rejected", bg: "danger-subtle", cls: "text-danger border-danger-subtle" }
+                                          : { label: "Uploaded (Pending Verification)", bg: "warning-subtle", cls: "text-warning-emphasis border-warning-subtle" }
+                                      : { label: "Not Uploaded", bg: "secondary-subtle", cls: "text-secondary border-secondary-subtle" };
+
+                                  return (
+                                    <div
+                                      key={reqDoc._id || docKey}
+                                      className="p-2.5 rounded-3 border bg-light d-flex flex-wrap align-items-center justify-content-between gap-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="d-flex align-items-center gap-2 flex-wrap">
+                                          <span className="fw-bold small text-dark">{reqDoc.title || docKey}</span>
+                                          <Badge
+                                            bg={reqDoc.isRequired ? "danger-subtle" : "secondary-subtle"}
+                                            className={`${reqDoc.isRequired ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
+                                          >
+                                            {reqDoc.isRequired ? "Mandatory" : "Optional"}
+                                          </Badge>
+                                          <Badge bg={statusBadge.bg} className={`${statusBadge.cls} border extra-small rounded-pill`}>
+                                            {statusBadge.label}
+                                          </Badge>
+                                        </div>
+                                        {existingMatch && !pendingFile && (
+                                          <div className="extra-small text-muted mt-0.5 text-truncate">
+                                            Existing file: {existingMatch.originalFileName || existingMatch.fileName || docKey}
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                                        {(pendingFile || existingMatch?.fileUrl) && (
+                                          <Button
+                                            variant="outline-secondary"
+                                            size="sm"
+                                            className="py-1 px-2.5 extra-small rounded-pill"
+                                            onClick={() =>
+                                              handleOpenDocPreview(
+                                                pendingFile || existingMatch.fileUrl,
+                                                reqDoc.title || docKey
+                                              )
+                                            }
+                                          >
+                                            <FaEye size={10} className="me-1" /> Preview
+                                          </Button>
+                                        )}
+                                        <label
+                                          htmlFor={`custom-proof-upload-${docKey}`}
+                                          className="btn btn-sm btn-outline-primary rounded-pill extra-small px-3 py-1 mb-0 cursor-pointer"
+                                        >
+                                          <FaFileUpload size={10} className="me-1" />
+                                          {pendingFile || existingMatch ? "Replace File" : "Upload File"}
+                                        </label>
+                                        <input
+                                          id={`custom-proof-upload-${docKey}`}
+                                          type="file"
+                                          accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
+                                          style={{ display: "none" }}
+                                          onChange={(e) => {
+                                            const picked = e.target.files?.[0];
+                                            e.target.value = "";
+                                            if (picked) {
+                                              setFormData((prev) => ({
+                                                ...prev,
+                                                customProofFiles: {
+                                                  ...(prev.customProofFiles || {}),
+                                                  [docKey]: picked,
+                                                },
+                                              }));
+                                            }
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </Card.Body>
+                        </Card>
+                      );
+                    })()}
                   </div>
                 )}
 

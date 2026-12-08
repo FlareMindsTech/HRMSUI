@@ -318,7 +318,7 @@ export const fetchAllUsers = async () => {
  * display the correct CRUD checkboxes for both seeded and custom roles.
  */
 export const getRoleCatalog = async () => {
-  const res = await apiFetch("/api/roles/catalog", { method: "GET" });
+  const res = await apiFetch("/role/catalog", { method: "GET" });
   if (!res.ok) {
     throw apiError(res, "Failed to load role catalog");
   }

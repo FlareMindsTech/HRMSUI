@@ -546,8 +546,8 @@ export const deleteDesignation = async (id) => {
 
 // ─── 5. TEAMS ─────────────────────────────────────────────────────
 
-export const fetchTeams = async (params = {}) => {
-  const res = await apiFetch(`/teams${buildQuery(params)}`, { method: "GET" });
+export const fetchTeams = async (params = {}, options = {}) => {
+  const res = await apiFetch(`/teams${buildQuery(params)}`, { method: "GET", ...options });
   if (!res.ok) throw apiError(res, "Failed to fetch teams");
   return res.data;
 };
@@ -579,6 +579,15 @@ export const updateTeam = async (id, payload) => {
     body: JSON.stringify(payload),
   });
   if (!res.ok) throw apiError(res, "Failed to update team");
+  return res.data;
+};
+
+export const updateTeamMembers = async (id, memberIds) => {
+  const res = await apiFetch(`/teams/${id}/members`, {
+    method: "PUT",
+    body: JSON.stringify({ memberIds }),
+  });
+  if (!res.ok) throw apiError(res, "Failed to update team members");
   return res.data;
 };
 
@@ -1028,12 +1037,14 @@ export const fetchOnboardedEmployees = async (params = {}) => {
     const name = u.fullName || u.name || [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email || "Employee";
     const status = (u.onboardingStatus || (u.isActive ? "COMPLETED" : "PENDING")).toUpperCase();
 
-    const roleCodeRaw = String(u.roleCode || u.role?.roleCode || (typeof u.role === "string" ? u.role : "") || "").toUpperCase();
+    const rawRoleCode =
+      typeof u.role === "string" && !/^[a-f\d]{24}$/i.test(u.role) ? u.role : "";
+    const roleCodeRaw = String(u.roleCode || u.role?.roleCode || rawRoleCode || "").toUpperCase();
     const roleName =
       u.roleName ||
       u.role?.roleName ||
       (roleCodeRaw === "OWNER" ? "Owner (Super Admin)" : roleCodeRaw) ||
-      "Employee";
+      "";
     const isOwner = Boolean(
       u.isOwner === true ||
       roleCodeRaw === "OWNER" ||
@@ -1061,9 +1072,11 @@ export const fetchOnboardedEmployees = async (params = {}) => {
       isOnboarded: status === "COMPLETED" || status === "APPROVED" || status === "ACTIVE" || u.isOnboarded === true || u.hasCompletedOnboarding === true,
       isActive: u.isActive !== false && u.status !== "INACTIVE" && u.status !== "BLOCKED",
       isOwner,
-      roleCode: roleCodeRaw || "EMPLOYEE",
+      roleCode: roleCodeRaw,
       roleName,
       priority: u.priority ?? u.role?.priority ?? null,
+      roleId: u.role?._id || (u.role ? String(u.role) : null),
+      role: u.role && typeof u.role === "object" ? u.role : null,
       avatar: u.profileImage || u.avatar || "",
     };
   });

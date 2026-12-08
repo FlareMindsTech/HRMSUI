@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import Button from "../Common/Button";
-import { Modal, Form, Row, Col } from "react-bootstrap";
+import { Form, Row, Col } from "react-bootstrap";
+import { AppModal as Modal } from "../Common/AppModal";
 import { FaFileUpload, FaCloudUploadAlt, FaFilePdf, FaFileImage } from "react-icons/fa";
 import FeedbackAlert from "../Common/FeedbackAlert";
 

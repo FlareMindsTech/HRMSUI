@@ -11,6 +11,7 @@ import {
   FaEdit,
   FaShieldAlt,
 } from "react-icons/fa";
+import { formatEmployeeOptionLabel } from "../../utils/employeeDisplay";
 
 const DocumentHeader = ({
   employees,
@@ -94,7 +95,7 @@ const DocumentHeader = ({
                   >
                     {employees.map((emp) => (
                       <option key={emp._id || emp.id} value={emp._id || emp.id}>
-                        {emp.firstName} {emp.lastName} {emp.employeeCode ? `(${emp.employeeCode})` : ""}
+                        {formatEmployeeOptionLabel(emp)}
                       </option>
                     ))}
                   </Form.Select>

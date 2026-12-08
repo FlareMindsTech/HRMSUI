@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Button from "../Common/Button";
 import PageHeader from "../Common/PageHeader";
+import { AppModal as Modal } from "../Common/AppModal";
 import {
   Row,
   Col,
-  Modal,
   Form,
   Spinner,
   Nav,
@@ -240,6 +240,14 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
   }, [triggerEditModal, hasOrgData, activeOrg, onEditModalHandled, populateFormWithOrg]);
 
 
+  const canReadOrgStructure = Boolean(
+    user?.roleCode === "OWNER" ||
+      user?.priority === 1 ||
+      user?.isOwner ||
+      hasPermission("organization.view") ||
+      hasPermission("org.structure.view")
+  );
+
   const loadData = useCallback(async () => {
     try {
       if (!organization && !initialOrgData) setLoading(true);
@@ -248,20 +256,22 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
         console.warn("fetchMyOrganization error:", err);
         return null;
       });
-      await dispatch(fetchOrgResource({ key: "structure" })).catch((err) => {
-        console.warn("fetchOrganizationStructure error:", err);
-        return null;
-      });
-      await dispatch(fetchOrgResource({ key: "reportingTree" })).catch((err) => {
-        console.warn("fetchReportingTree error:", err);
-        return null;
-      });
+      if (canReadOrgStructure) {
+        await dispatch(fetchOrgResource({ key: "structure" })).catch((err) => {
+          console.warn("fetchOrganizationStructure error:", err);
+          return null;
+        });
+        await dispatch(fetchOrgResource({ key: "reportingTree" })).catch((err) => {
+          console.warn("fetchReportingTree error:", err);
+          return null;
+        });
+      }
     } catch (err) {
       setError(err.message || "Failed to load organization profile");
     } finally {
       setLoading(false);
     }
-  }, [dispatch, organization, initialOrgData]);
+  }, [dispatch, organization, initialOrgData, canReadOrgStructure]);
 
   // Resolve local view state from shared resources, preserving the legacy
   // priority: fetched profile → structure.organization → structure.org →
@@ -421,7 +431,15 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
       branches: (Array.isArray(branches) && branches.length > 0) ? branches.length : (activeOrg?.stats?.branchCount ?? structureData?.branches?.length ?? (hasOrgData ? 1 : 0)),
       departments: activeOrg?.stats?.departmentCount ?? structureData?.departments?.length ?? (hasOrgData ? 1 : 0),
       employees: activeOrg?.stats?.employeeCount ?? (hasOrgData ? 1 : 0),
-      teams: activeOrg?.stats?.teamCount ?? structureData?.teams?.length ?? (hasOrgData ? 1 : 0),
+      teams:
+        activeOrg?.stats?.teamCount ??
+        structureData?.teamCount ??
+        (Array.isArray(structureData?.departments)
+          ? structureData.departments.reduce(
+              (total, dept) => total + (Array.isArray(dept.teams) ? dept.teams.length : 0),
+              0
+            )
+          : 0),
       locations: activeOrg?.stats?.locationCount ?? structureData?.locations?.length ?? (hasOrgData ? 1 : 0),
       shifts: activeOrg?.stats?.shiftCount ?? (hasOrgData ? 1 : 0),
     };
