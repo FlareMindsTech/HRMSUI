@@ -16,6 +16,62 @@ import "./Signup.css";
  * later binds this authenticated account as the permanent founding OWNER and
  * never asks for a password again.
  */
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+const FULL_NAME_REGEX = /^(?=.*[a-zA-Z\u00C0-\u024F])[a-zA-Z\u00C0-\u024F\s.'-]+$/;
+
+const validateSignupField = (key, value, formState = {}) => {
+  const raw = String(value ?? "");
+  const trimmed = raw.trim();
+
+  if (key === "fullName") {
+    if (!trimmed) return "Full name is required (e.g. John Doe)";
+    if (trimmed.length < 2) return "Full name must be at least 2 characters";
+    if (!FULL_NAME_REGEX.test(trimmed)) return "Enter a valid full name using letters (e.g. John Doe)";
+    return "";
+  }
+
+  if (key === "email") {
+    if (!trimmed) return "Email address is required (e.g. name@company.com)";
+    if (trimmed.includes("..") || !EMAIL_REGEX.test(trimmed)) {
+      return "Enter a valid email address (e.g. name@company.com)";
+    }
+    return "";
+  }
+
+  if (key === "phoneNumber") {
+    if (!trimmed) return "Phone number is required (e.g. +91 9876543210)";
+    if (!/^\+?[\d\s()-]+$/.test(trimmed)) {
+      return "Use digits only (optional +, spaces, or -), e.g. +91 9876543210";
+    }
+    const digits = trimmed.replace(/\D/g, "");
+    if (digits.length < 10 || digits.length > 15) {
+      return "Enter a valid 10-digit phone number (e.g. +91 9876543210)";
+    }
+    if (/^(\d)\1{9,}$/.test(digits)) {
+      return "Enter a valid phone number";
+    }
+    return "";
+  }
+
+  if (key === "password") {
+    if (!raw) return "Password is required (min 6 characters)";
+    if (raw.length < 6 || raw.length > 64) {
+      return "Password must be between 6 and 64 characters";
+    }
+    return "";
+  }
+
+  if (key === "confirmPassword") {
+    if (!raw) return "Confirm password is required";
+    if (raw !== (formState.password || "")) {
+      return "Passwords do not match";
+    }
+    return "";
+  }
+
+  return "";
+};
+
 export default function Signup() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -23,6 +79,7 @@ export default function Signup() {
 
   const [form, setForm] = useState({ fullName: "", email: "", phoneNumber: "", password: "", confirmPassword: "" });
   const [errors, setErrors] = useState({});
+  const [touched, setTouched] = useState({});
   const [focused, setFocused] = useState("fullName");
   const [autoFocusDone, setAutoFocusDone] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
@@ -39,29 +96,57 @@ export default function Signup() {
     if (generalError) toast.error("Registration failed", generalError);
   }, [generalError]);
 
-  const blurField = () => {
+  const blurField = (key) => {
     setFocused(null);
     setAutoFocusDone(false);
+    if (!key) return;
+    setTouched((prev) => ({ ...prev, [key]: true }));
+    const fieldError = validateSignupField(key, form[key], form);
+    setErrors((prev) => ({ ...prev, [key]: fieldError }));
   };
 
   const updateField = (key, value) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
-    if (errors[key]) setErrors((prev) => ({ ...prev, [key]: "" }));
+    const nextForm = { ...form, [key]: value };
+    setForm(nextForm);
+    const immediateInvalidPhone =
+      key === "phoneNumber" &&
+      Boolean(value) &&
+      (!/^\+?[\d\s()-]*$/.test(value) || value.replace(/\D/g, "").length > 15);
+    if (immediateInvalidPhone) {
+      setTouched((prev) => ({ ...prev, phoneNumber: true }));
+    }
+    setErrors((prev) => {
+      const next = { ...prev };
+      if (touched[key] || prev[key] || immediateInvalidPhone) {
+        next[key] = validateSignupField(key, value, nextForm);
+      }
+      if (key === "password" && (touched.confirmPassword || prev.confirmPassword || nextForm.confirmPassword)) {
+        next.confirmPassword = validateSignupField("confirmPassword", nextForm.confirmPassword, nextForm);
+      }
+      return next;
+    });
   };
 
   const validate = () => {
+    const allKeys = ["fullName", "email", "phoneNumber", "password", "confirmPassword"];
     const next = {};
-    if (!form.fullName.trim()) next.fullName = "Full name is required";
-    if (!form.email.trim()) next.email = "Email address is required";
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) next.email = "Enter a valid email address";
-    if (!form.phoneNumber.trim()) next.phoneNumber = "Phone number is required";
-    else if (!/^\+?[0-9\s-]{7,15}$/.test(form.phoneNumber.trim())) next.phoneNumber = "Enter a valid phone number";
-    if (!form.password) next.password = "Password is required";
-    else if (form.password.length < 6 || form.password.length > 64) next.password = "Password must be between 6 and 64 characters";
-    if (!form.confirmPassword) next.confirmPassword = "Confirm password is required";
-    else if (form.password !== form.confirmPassword) next.confirmPassword = "Passwords do not match";
+    const allTouched = {};
+    allKeys.forEach((key) => {
+      allTouched[key] = true;
+      const err = validateSignupField(key, form[key], form);
+      if (err) next[key] = err;
+    });
+    setTouched(allTouched);
     setErrors(next);
-    return Object.keys(next).length === 0;
+    const messages = Object.values(next).filter(Boolean);
+    if (messages.length > 0) {
+      const summary =
+        messages.slice(0, 2).join(" · ") +
+        (messages.length > 2 ? ` (+${messages.length - 2} more)` : "");
+      toast.error("Please check your details", summary, { id: "signup-form-validation" });
+      return false;
+    }
+    return true;
   };
 
   const handleSubmit = async (e) => {
@@ -133,7 +218,7 @@ export default function Signup() {
 
                 {/* Full name */}
                 <div
-                  className={`auth-field auth-stagger-item stagger-form-2 ${focused === "fullName" ? `is-active${autoFocusDone ? " is-autofocused" : ""}` : ""} ${form.fullName ? "has-value" : ""}`}
+                  className={`auth-field auth-stagger-item stagger-form-2 ${focused === "fullName" ? `is-active${autoFocusDone ? " is-autofocused" : ""}` : ""} ${form.fullName ? "has-value" : ""} ${errors.fullName ? "has-error" : ""}`}
                 >
                   <div className="auth-input-line-wrap">
                     <label htmlFor="signup-name" className="auth-floating-label">Full name</label>
@@ -142,21 +227,22 @@ export default function Signup() {
                       id="signup-name"
                       type="text"
                       className="auth-input"
+                      aria-invalid={Boolean(errors.fullName)}
                       value={form.fullName}
                       onChange={(e) => updateField("fullName", e.target.value)}
                       onFocus={() => setFocused("fullName")}
-                      onBlur={blurField}
+                      onBlur={() => blurField("fullName")}
                       autoComplete="name"
                     />
                     <FiUser className="auth-input-icon" />
                     <div className="auth-focus-underline" />
                   </div>
-                  {errors.fullName && <span className="auth-error-msg">{errors.fullName}</span>}
+                  {errors.fullName && <span className="auth-error-msg" role="alert">{errors.fullName}</span>}
                 </div>
 
                 {/* Email address */}
                 <div
-                  className={`auth-field auth-stagger-item stagger-form-3 ${focused === "email" ? "is-active" : ""} ${form.email ? "has-value" : ""}`}
+                  className={`auth-field auth-stagger-item stagger-form-3 ${focused === "email" ? "is-active" : ""} ${form.email ? "has-value" : ""} ${errors.email ? "has-error" : ""}`}
                 >
                   <div className="auth-input-line-wrap">
                     <label htmlFor="signup-email" className="auth-floating-label">Email address</label>
@@ -164,43 +250,47 @@ export default function Signup() {
                       id="signup-email"
                       type="email"
                       className="auth-input"
+                      aria-invalid={Boolean(errors.email)}
                       value={form.email}
                       onChange={(e) => updateField("email", e.target.value)}
                       onFocus={() => setFocused("email")}
-                      onBlur={blurField}
+                      onBlur={() => blurField("email")}
                       autoComplete="email"
                     />
                     <FiMail className="auth-input-icon" />
                     <div className="auth-focus-underline" />
                   </div>
-                  {errors.email && <span className="auth-error-msg">{errors.email}</span>}
+                  {errors.email && <span className="auth-error-msg" role="alert">{errors.email}</span>}
                 </div>
 
                 {/* Phone number */}
                 <div
-                  className={`auth-field auth-stagger-item stagger-form-4 ${focused === "phoneNumber" ? "is-active" : ""} ${form.phoneNumber ? "has-value" : ""}`}
+                  className={`auth-field auth-stagger-item stagger-form-4 ${focused === "phoneNumber" ? "is-active" : ""} ${form.phoneNumber ? "has-value" : ""} ${errors.phoneNumber ? "has-error" : ""}`}
                 >
                   <div className="auth-input-line-wrap">
                     <label htmlFor="signup-phone" className="auth-floating-label">Phone number</label>
                     <input
                       id="signup-phone"
                       type="tel"
+                      inputMode="tel"
+                      maxLength={18}
                       className="auth-input"
+                      aria-invalid={Boolean(errors.phoneNumber)}
                       value={form.phoneNumber}
                       onChange={(e) => updateField("phoneNumber", e.target.value)}
                       onFocus={() => setFocused("phoneNumber")}
-                      onBlur={blurField}
+                      onBlur={() => blurField("phoneNumber")}
                       autoComplete="tel"
                     />
                     <FiPhone className="auth-input-icon" />
                     <div className="auth-focus-underline" />
                   </div>
-                  {errors.phoneNumber && <span className="auth-error-msg">{errors.phoneNumber}</span>}
+                  {errors.phoneNumber && <span className="auth-error-msg" role="alert">{errors.phoneNumber}</span>}
                 </div>
 
                 {/* Password */}
                 <div
-                  className={`auth-field auth-stagger-item stagger-form-5 ${focused === "password" ? "is-active" : ""} ${form.password ? "has-value" : ""}`}
+                  className={`auth-field auth-stagger-item stagger-form-5 ${focused === "password" ? "is-active" : ""} ${form.password ? "has-value" : ""} ${errors.password ? "has-error" : ""}`}
                 >
                   <div className="auth-input-line-wrap">
                     <label htmlFor="signup-password" className="auth-floating-label">Password</label>
@@ -208,12 +298,13 @@ export default function Signup() {
                       id="signup-password"
                       type={showPassword ? "text" : "password"}
                       className="auth-input"
+                      aria-invalid={Boolean(errors.password)}
                       minLength={6}
                       maxLength={64}
                       value={form.password}
                       onChange={(e) => updateField("password", e.target.value)}
                       onFocus={() => setFocused("password")}
-                      onBlur={blurField}
+                      onBlur={() => blurField("password")}
                       autoComplete="new-password"
                     />
                     <button
@@ -227,12 +318,12 @@ export default function Signup() {
                     </button>
                     <div className="auth-focus-underline" />
                   </div>
-                  {errors.password && <span className="auth-error-msg">{errors.password}</span>}
+                  {errors.password && <span className="auth-error-msg" role="alert">{errors.password}</span>}
                 </div>
 
                 {/* Confirm password */}
                 <div
-                  className={`auth-field auth-stagger-item stagger-form-5 ${focused === "confirmPassword" ? "is-active" : ""} ${form.confirmPassword ? "has-value" : ""}`}
+                  className={`auth-field auth-stagger-item stagger-form-5 ${focused === "confirmPassword" ? "is-active" : ""} ${form.confirmPassword ? "has-value" : ""} ${errors.confirmPassword ? "has-error" : ""}`}
                 >
                   <div className="auth-input-line-wrap">
                     <label htmlFor="signup-confirm" className="auth-floating-label">Confirm password</label>
@@ -240,12 +331,13 @@ export default function Signup() {
                       id="signup-confirm"
                       type={showConfirmPassword ? "text" : "password"}
                       className="auth-input"
+                      aria-invalid={Boolean(errors.confirmPassword)}
                       minLength={6}
                       maxLength={64}
                       value={form.confirmPassword}
                       onChange={(e) => updateField("confirmPassword", e.target.value)}
                       onFocus={() => setFocused("confirmPassword")}
-                      onBlur={blurField}
+                      onBlur={() => blurField("confirmPassword")}
                       autoComplete="new-password"
                     />
                     <button
@@ -259,7 +351,7 @@ export default function Signup() {
                     </button>
                     <div className="auth-focus-underline" />
                   </div>
-                  {errors.confirmPassword && <span className="auth-error-msg">{errors.confirmPassword}</span>}
+                  {errors.confirmPassword && <span className="auth-error-msg" role="alert">{errors.confirmPassword}</span>}
                 </div>
 
                 {/* Rounded gold pill button — identical to /login */}

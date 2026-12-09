@@ -21,6 +21,7 @@ import Layout from './Layout/Layout';
 import AccessBoundary from './Components/Common/AccessBoundary';
 import Login from './view/Login';
 import Signup from './view/Signup';
+import ForgotPassword from './view/ForgotPassword';
 import ResetPassword from './view/ResetPassword';
 import NetworkStatusListener from './Components/Common/NetworkStatusListener';
 import './Components/Common/AppModal.css';
@@ -49,7 +50,11 @@ const LifecycleManagement = lazy(() => import('./Pages/Dashboard/LifecycleManage
 const ReimbursementManagement = lazy(() => import('./Pages/Dashboard/ReimbursementManagement'));
 const ApprovalWorkflows = lazy(() => import('./Pages/Dashboard/ApprovalWorkflows'));
 const AuditLogs = lazy(() => import('./Pages/Dashboard/AuditLogs'));
-const PlatformAdmin = lazy(() => import('./Pages/Dashboard/PlatformAdmin'));
+const PlatformDashboard = lazy(() => import('./Pages/Platform/PlatformDashboard'));
+const PlatformOrganizations = lazy(() => import('./Pages/Platform/PlatformOrganizations'));
+const PlatformOrganizationDetail = lazy(() => import('./Pages/Platform/PlatformOrganizationDetail'));
+const PlatformPlans = lazy(() => import('./Pages/Platform/PlatformPlans'));
+const PlatformAuditLogs = lazy(() => import('./Pages/Platform/PlatformAuditLogs'));
 const SettingsPage = lazy(() => import('./Pages/Dashboard/SettingsPage'));
 const PeopleTeamsPage = lazy(() => import('./Pages/Dashboard/PeopleTeamsPage'));
 const PeopleHierarchyPage = lazy(() => import('./Pages/Dashboard/PeopleHierarchyPage'));
@@ -195,7 +200,10 @@ function App() {
   const getAuthenticatedRedirect = () => {
     if (nextAction === 'SETUP_ORGANIZATION') return '/setup';
     if (nextAction === 'RENEW_SUBSCRIPTION') return '/subscription-renewal';
-    return getFirstAccessiblePath(buildAccessContext(user, menus, permissions)) || '/dashboard';
+    const access = buildAccessContext(user, menus, permissions);
+    // Platform administrators always land in their own monitoring workspace.
+    if (access.isPlatform) return '/platform';
+    return getFirstAccessiblePath(access) || '/dashboard';
   };
 
   // Boot splash only while initial token validation is outstanding.
@@ -281,6 +289,7 @@ function App() {
               )
             }
           />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
 
           {/* Dedicated Network & Server Error Pages (Publicly accessible) */}
@@ -310,6 +319,7 @@ function App() {
               <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/organisation" element={<Organisation />} />
+              <Route path="/billing" element={<Navigate to="/organisation/subscription" replace />} />
               <Route path="/organisation/branches" element={<BranchesPage />} />
               <Route path="/branches" element={<Navigate to="/organisation/branches" replace />} />
               <Route path="/settings" element={<SettingsPage />} />
@@ -358,8 +368,12 @@ function App() {
               <Route path="/approvals" element={<ApprovalWorkflows />} />
               <Route path="/audit-logs" element={<AuditLogs />} />
               <Route path="/audit" element={<AuditLogs />} />
-              <Route path="/platform" element={<PlatformAdmin />} />
-              <Route path="/platform/*" element={<PlatformAdmin />} />
+              <Route path="/platform" element={<PlatformDashboard />} />
+              <Route path="/platform/organizations" element={<PlatformOrganizations />} />
+              <Route path="/platform/organizations/:id" element={<PlatformOrganizationDetail />} />
+              <Route path="/platform/plans" element={<PlatformPlans />} />
+              <Route path="/platform/audit-logs" element={<PlatformAuditLogs />} />
+              <Route path="/platform/*" element={<Navigate to="/platform" replace />} />
             </Route>
           ) : (
             <Route path="*" element={<Navigate to="/login" replace />} />

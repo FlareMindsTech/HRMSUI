@@ -15,11 +15,33 @@ const round6 = (value) => {
   return Number.isFinite(number) ? Number(number.toFixed(6)) : "";
 };
 
+const isReadableLatin = (value) =>
+  typeof value === "string" &&
+  value.trim().length > 0 &&
+  /^[\u0020-\u024F]+$/.test(value.trim());
+
 const normalizePlace = (item) => {
   const address = item.address || {};
   const street = [address.house_number, address.road].filter(Boolean).join(" ").trim();
   const firstDisplayPart = String(item.display_name || "").split(",")[0].trim();
-  const name = street || item.name || firstDisplayPart || "Selected location";
+  const nameCandidates = [
+    item.namedetails?.["name:en"],
+    item.namedetails?.int_name,
+    street,
+    address.suburb,
+    address.neighbourhood,
+    address.quarter,
+    address.city_district,
+    address.town,
+    address.city,
+    address.county,
+    firstDisplayPart,
+    item.name,
+  ];
+  const name =
+    nameCandidates.find((candidate) => isReadableLatin(candidate))?.trim() ||
+    nameCandidates.find((candidate) => String(candidate || "").trim())?.trim() ||
+    "Selected location";
 
   return {
     id: item.place_id || `${item.lat}-${item.lon}`,
@@ -29,6 +51,7 @@ const normalizePlace = (item) => {
     city: address.city || address.town || address.village || address.county || "",
     state: address.state || address.region || address.state_district || "",
     country: address.country || "",
+    countryCode: String(address.country_code || "").trim().toLowerCase(),
     postcode: address.postcode || "",
     latitude: round6(item.lat),
     longitude: round6(item.lon),
@@ -57,21 +80,71 @@ const requestJson = async (url, { signal } = {}) => {
   }
 };
 
-/** Search Nominatim for up to 5 matching places. */
-export const searchPlaces = async (query, { signal } = {}) => {
+/** Strip leading building, plot, flat, or door numbers for street-level geocoding fallback. */
+export const stripLeadingStreetNumber = (street) => {
+  const raw = String(street || "").trim();
+  if (!raw) return "";
+  const stripped = raw
+    .replace(
+      /^(?!(?:\d+(?:st|nd|rd|th)\b))(?:(?:no|door\s*(?:no)?|d\.?\s*no|plot\s*(?:no)?|flat\s*(?:no)?|#)\s*[.:#-]?\s*[0-9a-zA-Z/-]+(?:\s*,\s*|\s+)|[0-9]+(?:[/-][0-9a-zA-Z]+)+(?:\s*,\s*|\s+)|[0-9]+[a-zA-Z]?\b(?:\s*,\s*|\s+(?!(?:cross|main|feet|ft|avenue|street|lane|phase|sector|block)\b)))/i,
+      ""
+    )
+    .replace(/^[\s,/-]+/, "")
+    .trim();
+  return stripped.length >= 3 ? stripped : raw;
+};
+
+/** Search Nominatim for up to 5 matching places, optionally scoped by country ISO code and language. */
+export const searchPlaces = async (
+  query,
+  { signal, countryCode, countrycodes, acceptLanguage = "en", limit = 5 } = {}
+) => {
   const term = String(query || "").trim();
   if (term.length < 3) return [];
-  const url = `${NOMINATIM_SEARCH}?format=json&addressdetails=1&limit=5&q=${encodeURIComponent(term)}`;
+  const normalizedIso = String(countryCode || countrycodes || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z,]/g, "");
+  const params = new URLSearchParams({
+    format: "json",
+    addressdetails: "1",
+    namedetails: "1",
+    limit: String(limit),
+    q: term,
+  });
+  if (acceptLanguage) {
+    params.set("accept-language", acceptLanguage);
+  }
+  if (normalizedIso) {
+    params.set("countrycodes", normalizedIso);
+  }
+  const url = `${NOMINATIM_SEARCH}?${params.toString()}`;
   const results = await requestJson(url, { signal });
-  return Array.isArray(results) ? results.map(normalizePlace) : [];
+  if (!Array.isArray(results)) return [];
+  const places = results.map(normalizePlace);
+  if (normalizedIso && !normalizedIso.includes(",")) {
+    return places.filter((place) => !place.countryCode || place.countryCode === normalizedIso);
+  }
+  return places;
 };
 
 /** Reverse-geocode coordinates into a normalized place (best effort). */
-export const reverseGeocode = async (latitude, longitude, { signal } = {}) => {
+export const reverseGeocode = async (latitude, longitude, { signal, acceptLanguage = "en" } = {}) => {
   const lat = Number(latitude);
   const lon = Number(longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  const url = `${NOMINATIM_REVERSE}?format=json&addressdetails=1&zoom=18&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
+  const params = new URLSearchParams({
+    format: "json",
+    addressdetails: "1",
+    namedetails: "1",
+    zoom: "18",
+    lat: String(lat),
+    lon: String(lon),
+  });
+  if (acceptLanguage) {
+    params.set("accept-language", acceptLanguage);
+  }
+  const url = `${NOMINATIM_REVERSE}?${params.toString()}`;
   try {
     const result = await requestJson(url, { signal });
     if (!result || result.error) return null;
@@ -107,5 +180,11 @@ export const fetchPublicIp = async () => {
   return ip;
 };
 
-const locationLookup = { searchPlaces, reverseGeocode, formatPlaceAddress, fetchPublicIp };
+const locationLookup = {
+  searchPlaces,
+  reverseGeocode,
+  formatPlaceAddress,
+  fetchPublicIp,
+  stripLeadingStreetNumber,
+};
 export default locationLookup;

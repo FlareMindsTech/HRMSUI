@@ -51,7 +51,7 @@ import {
   SECTION_NAV_ITEMS,
 } from '../../config/accessRules';
 import { useBranch } from '../../context/BranchContext';
-import { resolveMediaUrl } from '../../config/brand';
+import { SAAS_NAME, resolveMediaUrl } from '../../config/brand';
 import './Sidebar.css';
 
 /* ==========================================================================
@@ -59,6 +59,24 @@ import './Sidebar.css';
    ========================================================================== */
 
 const NAV_SECTIONS = {
+  platform: {
+    tag: 'PLATFORM',
+    title: 'Platform',
+    subtitle: 'SaaS organizations & tenant monitoring',
+    icon: MdDns,
+    theme: 'amber',
+    groups: [
+      {
+        header: 'PLATFORM ADMINISTRATION',
+        items: [
+          { name: 'Overview', path: '/platform', icon: MdDashboard, exact: true },
+          { name: 'Organizations', path: '/platform/organizations', icon: MdBusiness },
+          { name: 'Plans & Pricing', path: '/platform/plans', icon: MdRequestQuote },
+          { name: 'Audit Logs', path: '/platform/audit-logs', icon: MdHistory },
+        ],
+      },
+    ],
+  },
   home: {
     tag: 'DASHBOARD',
     title: 'Dashboard',
@@ -290,7 +308,10 @@ const ROUTE_ICON_MAP = {
   '/approval-workflows': MdApproval,
   '/audit-logs': MdHistory,
   '/settings': MdSettings,
-  '/platform': MdDns,
+  '/platform': MdDashboard,
+  '/platform/organizations': MdBusiness,
+  '/platform/plans': MdRequestQuote,
+  '/platform/audit-logs': MdHistory,
 };
 
 const TAB_KEY_ICON_MAP = {
@@ -325,6 +346,8 @@ const getItemIconComponent = (item) => {
 // Helper: map path to top nav section
 // Domain priority: people > organization > attendance > projects > finance > control > dashboard
 const getSectionFromPath = (pathname) => {
+  // 0. platform: dedicated SaaS monitoring workspace
+  if (pathname === '/platform' || pathname.startsWith('/platform/')) return 'platform';
   // 1. people (Staff & Roles): /hr-onboarding, /onboarding, /people, /people/teams, /people/hierarchy, /users, /roles, /password-governance, /organisation/teams, /organisation/hierarchy, /assets, /lifecycle
   if (pathname === '/people' || pathname.startsWith('/people/') || pathname === '/hr-onboarding' || pathname.startsWith('/hr-onboarding/') || pathname === '/onboarding' || pathname.startsWith('/onboarding/') || pathname === '/users' || pathname === '/roles' || pathname.startsWith('/roles/') || pathname === '/password-governance' || pathname.startsWith('/password-governance/') || pathname.startsWith('/organisation/teams') || pathname.startsWith('/organisation/hierarchy') || pathname === '/assets' || pathname === '/lifecycle') return 'people';
   // 2. organization: /organisation (and /organisation/branches, /organisation/departments, etc.)
@@ -500,12 +523,16 @@ export default function Sidebar({
     };
   }, [branchId, branchName, currentBranch, branches]);
 
-  const effectiveSection = canSeeSection(access, activeSection)
+  const effectiveSection = access.isPlatform
+    ? 'platform'
+    : canSeeSection(access, activeSection)
     ? activeSection
     : Object.keys(SECTION_NAV_ITEMS).find((key) => canSeeSection(access, key)) || 'home';
   const currentSection =
     isBranchActive && canSeeNavItem(access, { path: '/organisation' }) && branchSection
       ? branchSection
+      : effectiveSection === 'platform'
+      ? NAV_SECTIONS.platform
       : effectiveSection === 'people'
       ? NAV_SECTIONS.people
       : effectiveSection === 'organization'
@@ -603,6 +630,13 @@ export default function Sidebar({
     if (targetPath === '/settings' && currentPath.startsWith('/settings/')) {
       return true;
     }
+    if (
+      targetPath === '/platform/organizations' &&
+      (currentPath === '/platform/organizations' ||
+        currentPath.startsWith('/platform/organizations/'))
+    ) {
+      return true;
+    }
 
     return currentPath === targetPath;
   };
@@ -611,11 +645,12 @@ export default function Sidebar({
     (link) => !link.isSectionHeader && isLinkActive(link)
   );
 
-  const orgDisplayName =
-    activeOrganization?.displayName ||
-    activeOrganization?.organizationName ||
-    user?.organizationName ||
-    'yasertech';
+  const orgDisplayName = access.isPlatform
+    ? SAAS_NAME
+    : activeOrganization?.displayName ||
+      activeOrganization?.organizationName ||
+      user?.organizationName ||
+      'yasertech';
   const orgLogoSrc = resolveMediaUrl(
     activeOrganization?.logo ||
       activeOrganization?.logoUrl ||
@@ -669,7 +704,9 @@ export default function Sidebar({
     setBranchLogoError(false);
   }, [scopedBranchLogoSrc]);
 
-  const sidebarSubtitle = isScopedBranchView
+  const sidebarSubtitle = access.isPlatform
+    ? 'SaaS Platform Administration'
+    : isScopedBranchView
     ? `${scopedBranchName}${scopedBranchCode ? ` · ${scopedBranchCode}` : ''}`
     : access.isOwner
     ? 'Org-Wide · All Branches'

@@ -88,6 +88,15 @@ const VERIFICATION_OPTIONS = [
     category: "manual",
   },
   {
+    key: "NONE",
+    aliases: ["STANDARD", "UNRESTRICTED", "NO_RESTRICTION"],
+    title: "Standard / Manual Attendance",
+    badgeText: "No GPS / IP Lock",
+    icon: FaCheckCircle,
+    description: "Employees can punch in and punch out normally without GPS geofence or Office Static IP restrictions.",
+    category: "standard",
+  },
+  {
     key: "BIOMETRIC",
     aliases: [],
     title: "Biometric Integration",
@@ -803,6 +812,12 @@ export default function AttendanceWorkspaceSection({ onNavigateTab }) {
                 )}
 
                 {/* Explanatory callouts */}
+                {orgAttendanceMode === "NONE" && (
+                  <div className="attendance-mode-explainer" style={{ marginTop: "12px", padding: "8px 12px" }}>
+                    <FaCheckCircle className="me-2 text-success" />
+                    <strong>Standard / Manual Attendance Active:</strong> Employees can punch in and punch out normally without GPS geofencing or Static Office IP restrictions.
+                  </div>
+                )}
                 {orgAttendanceMode === "MANUAL" && (
                   <div className="attendance-mode-explainer" style={{ marginTop: "12px", padding: "8px 12px" }}>
                     <FaInfoCircle className="me-2 text-warning" />

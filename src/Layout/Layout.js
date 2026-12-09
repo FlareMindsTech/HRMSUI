@@ -74,7 +74,13 @@ export default function Layout() {
   const { organization, loading: branchLoading, refreshOrganization, refreshBranches } = useBranch();
 
   const storedOrgId = localStorage.getItem("organizationId") || localStorage.getItem("tenantId");
-  const isOwner = user?.roleCode === "OWNER" || isSystemAdmin || user?.priority === 1;
+  const isPlatformAdmin =
+    user?.roleCode === "SAAS_SUPER_ADMIN" ||
+    user?.scope === "PLATFORM" ||
+    user?.isPlatformAdmin === true;
+  const isOwner =
+    !isPlatformAdmin &&
+    (user?.roleCode === "OWNER" || isSystemAdmin || user?.priority === 1);
   const hasNoOrg = isOwner && !branchLoading && !authLoading && !organization && !user?.organizationId && !storedOrgId;
 
   // Initialize tenant theme if needed

@@ -10,6 +10,27 @@ export const getPlatformDashboard = async () => {
   return res.data;
 };
 
+export const getPlatformOverview = async () => {
+  const res = await apiFetch("/platform/overview", { method: "GET" });
+  if (!res.ok) throw apiError(res, "Failed to load platform overview.");
+  return res.data;
+};
+
+export const getPlatformConfig = async () => {
+  const res = await apiFetch("/platform/config", { method: "GET" });
+  if (!res.ok) throw apiError(res, "Failed to load platform configuration.");
+  return res.data;
+};
+
+export const updatePlatformConfig = async (payload) => {
+  const res = await apiFetch("/platform/config", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw apiError(res, "Failed to update platform configuration.");
+  return res.data;
+};
+
 export const getPlatformUsage = async () => {
   const res = await apiFetch("/platform/usage", { method: "GET" });
   if (!res.ok) throw apiError(res, "Failed to load platform usage.");
@@ -40,6 +61,15 @@ export const getPlatformOrganizationById = async (id) => {
   return res.data;
 };
 
+export const updatePlatformOrganizationSubscription = async (id, payload) => {
+  const res = await apiFetch(`/platform/organizations/${id}/subscription`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw apiError(res, "Failed to update organization subscription.");
+  return res.data;
+};
+
 export const suspendPlatformOrganization = async (id, reason = "") => {
   const res = await apiFetch(`/platform/organizations/${id}/suspend`, {
     method: "PATCH",
@@ -54,6 +84,15 @@ export const activatePlatformOrganization = async (id) => {
     method: "PATCH",
   });
   if (!res.ok) throw apiError(res, "Failed to activate organization.");
+  return res.data;
+};
+
+export const updatePlatformOrganizationStatus = async (id, status) => {
+  const res = await apiFetch(`/platform/organizations/${id}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) throw apiError(res, "Failed to update organization status.");
   return res.data;
 };
 
@@ -74,7 +113,7 @@ export const createPlatformPlan = async (payload) => {
 
 export const updatePlatformPlan = async (id, payload) => {
   const res = await apiFetch(`/platform/plans/${id}`, {
-    method: "PUT",
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
   if (!res.ok) throw apiError(res, "Failed to update subscription plan.");
@@ -139,13 +178,18 @@ export const extendPlatformSubscription = async (id, days) => {
 
 const platformService = {
   getPlatformDashboard,
+  getPlatformOverview,
+  getPlatformConfig,
+  updatePlatformConfig,
   getPlatformUsage,
   getPlatformAuditLogs,
   getPlatformUsers,
   getPlatformOrganizations,
   getPlatformOrganizationById,
+  updatePlatformOrganizationSubscription,
   suspendPlatformOrganization,
   activatePlatformOrganization,
+  updatePlatformOrganizationStatus,
   getPlatformPlans,
   createPlatformPlan,
   updatePlatformPlan,

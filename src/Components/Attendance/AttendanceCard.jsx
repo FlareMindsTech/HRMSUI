@@ -80,8 +80,15 @@ function AttendanceCard() {
   const isPingingRef = useRef(false);
 
   useEffect(() => {
-    // Only active if employee has punched in, not punched out, is not Admin/Owner, and requires Geofence (not STATIC_IP or MANUAL)
-    const hasActiveAttendance = Boolean(attendance?._id && !attendance?.logoutTime && !isAdminOrOwner && attendanceMode !== 'STATIC_IP' && !isManualMode);
+    // Only active if employee has punched in, not punched out, is not Admin/Owner, and requires Geofence (not STATIC_IP, NONE, or MANUAL)
+    const hasActiveAttendance = Boolean(
+      attendance?._id &&
+      !attendance?.logoutTime &&
+      !isAdminOrOwner &&
+      attendanceMode !== 'STATIC_IP' &&
+      attendanceMode !== 'NONE' &&
+      !isManualMode
+    );
     if (!hasActiveAttendance) {
       return;
     }
@@ -175,6 +182,11 @@ function AttendanceCard() {
 
           punchResult = await punchInUser(coords);
           setSuccessMessage('Office network & geofence verified. Punched in successfully!');
+        } else if (attendanceMode === 'NONE') {
+          // Standard / Manual Attendance mode: no GPS or Static IP required.
+          setActionStageText('Punching in...');
+          punchResult = await punchInUser({});
+          setSuccessMessage('Punched in successfully! Have a productive workday.');
         } else {
           // Mode 3: Geofence (Existing GPS / Geofence Behavior)
           setActionStageText('Getting location...');
@@ -218,18 +230,20 @@ function AttendanceCard() {
     setActionInProgress(true);
     setErrorMessage('');
     setSuccessMessage('');
-    setActionStageText('Getting location...');
+    setActionStageText(attendanceMode === 'NONE' || attendanceMode === 'STATIC_IP' ? 'Punching out...' : 'Getting location...');
 
     try {
       let coords = null;
-      try {
-        coords = await getCurrentCoordinates();
-      } catch (geoError) {
-        if (attendanceMode !== 'STATIC_IP') {
-          setErrorMessage(geoError.message || 'Location permission is required to punch out.');
-          setActionInProgress(false);
-          setActionStageText('');
-          return;
+      if (attendanceMode !== 'NONE') {
+        try {
+          coords = await getCurrentCoordinates();
+        } catch (geoError) {
+          if (attendanceMode !== 'STATIC_IP') {
+            setErrorMessage(geoError.message || 'Location permission is required to punch out.');
+            setActionInProgress(false);
+            setActionStageText('');
+            return;
+          }
         }
       }
 
@@ -395,6 +409,15 @@ function AttendanceCard() {
                 </span>
                 <p className="text-muted small mb-4 mx-auto att-card-state1-desc">
                   Your attendance is verified using both registered office network and location radius.
+                </p>
+              </div>
+            ) : attendanceMode === 'NONE' ? (
+              <div>
+                <span className="badge bg-success-subtle text-success border border-success-subtle px-3 py-1 rounded-pill mb-2 d-inline-flex align-items-center gap-1 fw-semibold extra-small">
+                  <FaCheckCircle /> Standard Attendance (No GPS / IP Lock)
+                </span>
+                <p className="text-muted small mb-4 mx-auto att-card-state1-desc">
+                  Record your start time directly without GPS or network restrictions.
                 </p>
               </div>
             ) : (

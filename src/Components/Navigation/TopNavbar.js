@@ -97,7 +97,42 @@ export default function TopNavbar() {
     });
   }
 
-  let topNavItems = normalizedNavItems.reduce((acc, meta) => {
+  let topNavItems = access.isPlatform
+    ? [
+        {
+          key: 'platform',
+          label: 'Overview',
+          title: 'Overview',
+          path: '/platform',
+          resolvedPath: '/platform',
+          exact: true,
+        },
+        {
+          key: 'platform-organizations',
+          label: 'Organizations',
+          title: 'Organizations',
+          path: '/platform/organizations',
+          resolvedPath: '/platform/organizations',
+          exact: false,
+        },
+        {
+          key: 'platform-plans',
+          label: 'Plans & Pricing',
+          title: 'Plans & Pricing',
+          path: '/platform/plans',
+          resolvedPath: '/platform/plans',
+          exact: false,
+        },
+        {
+          key: 'platform-audit',
+          label: 'Audit Logs',
+          title: 'Audit Logs',
+          path: '/platform/audit-logs',
+          resolvedPath: '/platform/audit-logs',
+          exact: false,
+        },
+      ]
+    : normalizedNavItems.reduce((acc, meta) => {
     const canonicalKey = meta.key;
     const dynItem = dynamicByKey.get(canonicalKey);
     const isPermitted =
@@ -166,7 +201,7 @@ export default function TopNavbar() {
       path: item.path || meta?.path || '/dashboard',
       // resolvedPath is the landing route that respects the user's permissions
       resolvedPath: item.resolvedPath || item.path || meta?.path || '/dashboard',
-      exact: false,
+      exact: Boolean(item.exact),
     };
   }).filter((item) => item !== null);
 
@@ -218,7 +253,9 @@ export default function TopNavbar() {
    * ---------------------------------------------------------------------- */
   const ACTIVE_MODULE_ORDER = ['people', 'organization', 'attendance', 'projects', 'finance', 'control', 'dashboard'];
   const currentPathname = location.pathname.split('?')[0];
-  const activeModuleKey = ACTIVE_MODULE_ORDER.find((key) => {
+  const activeModuleKey = access.isPlatform
+    ? 'platform'
+    : ACTIVE_MODULE_ORDER.find((key) => {
     const meta = MODULE_META[key];
     if (!meta) return false;
     if (
@@ -238,6 +275,12 @@ export default function TopNavbar() {
   const isNavItemActive = (item) => {
     // Guard: never match undefined routes
     if (!item?.path && !item?.key) return false;
+    if (access.isPlatform) {
+      const path = (item.resolvedPath || item.path || '').replace(/\/+$/, '') || '/';
+      const normalizedCurrent = (currentPathname || '/').replace(/\/+$/, '') || '/';
+      if (item.exact || path === '/platform') return normalizedCurrent === '/platform';
+      return normalizedCurrent === path || normalizedCurrent.startsWith(`${path}/`);
+    }
     return item.key === activeModuleKey;
   };
 
@@ -269,10 +312,11 @@ export default function TopNavbar() {
     setAvatarLoadError(false);
   }, [userAvatarSrc]);
   const isOwnerUser =
-    access.isOwner ||
-    user?.isOwner === true ||
-    String(user?.roleCode || '').toUpperCase() === 'OWNER' ||
-    user?.priority === 1;
+    !access.isPlatform &&
+    (access.isOwner ||
+      user?.isOwner === true ||
+      String(user?.roleCode || '').toUpperCase() === 'OWNER' ||
+      user?.priority === 1);
   const uBranchId =
     user?.branchId?._id || user?.branchId || user?.primaryBranchId?._id || user?.primaryBranchId;
   const matchedBranch =
@@ -323,7 +367,7 @@ export default function TopNavbar() {
                 key={item.key}
                 to={navItemPath(item)}
                 end={item.exact}
-                className={`th-topnav-item ${isActive ? 'is-active' : ''}`}
+                className={() => `th-topnav-item ${isActive ? 'is-active' : ''}`}
               >
                 <span>{item.label || item.title}</span>
               </NavLink>

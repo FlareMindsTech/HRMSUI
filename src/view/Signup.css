@@ -7,6 +7,47 @@
    extra room on small screens for the five fields.
    ========================================================================== */
 
+.auth-card.signup-auth-card {
+  height: 640px;
+  max-height: calc(100vh - 2rem);
+}
+
+.auth-card.signup-auth-card .auth-form-container {
+  overflow-y: auto;
+  justify-content: flex-start;
+}
+
+.auth-card.signup-auth-card .auth-form {
+  height: auto;
+  justify-content: flex-start;
+  gap: 20px;
+  margin: auto 0;
+  padding: 24px 0;
+}
+
+.auth-card.signup-auth-card .auth-input-line-wrap {
+  border-bottom: 1.5px solid #DED8CA;
+  transition: border-color 0.2s ease;
+}
+
+.auth-card.signup-auth-card .auth-field.is-active .auth-input-line-wrap {
+  border-bottom-color: var(--auth-gold-primary);
+}
+
+.auth-card.signup-auth-card .auth-field.has-error .auth-input-line-wrap {
+  border-bottom-color: #C83838;
+}
+
+.auth-card.signup-auth-card .auth-field.has-error:not(.is-active) .auth-floating-label {
+  color: #C83838;
+}
+
+.auth-card.signup-auth-card .auth-error-msg {
+  font-size: 11px;
+  margin-top: 5px;
+  line-height: 1.3;
+}
+
 .auth-card.signup-auth-card .signup-auth-note {
   margin: 0;
   padding: 0 4px;

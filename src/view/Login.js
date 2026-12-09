@@ -17,10 +17,11 @@ import { SAAS_NAME, SAAS_LOGO } from '../config/brand';
 import './Login.css';
 
 /** First permitted workspace from the login payload (no /dashboard bounce). */
-const landingPathFor = (payload) =>
-  getFirstAccessiblePath(
-    buildAccessContext(payload?.user, payload?.menus, payload?.permissions)
-  ) || '/dashboard';
+const landingPathFor = (payload) => {
+  const access = buildAccessContext(payload?.user, payload?.menus, payload?.permissions);
+  if (access.isPlatform) return '/platform';
+  return getFirstAccessiblePath(access) || '/dashboard';
+};
 
 /* ==========================================================================
    TRANSITION CONSTANTS
@@ -192,21 +193,28 @@ const Login = ({ onLogin, initialMode }) => {
 
   const validateSignup = () => {
     const errs = {};
-    if (!signupForm.fullName.trim()) {
-      errs.fullName = 'Full name is required';
+    const trimmedName = signupForm.fullName.trim();
+    const trimmedEmail = signupForm.email.trim();
+    const trimmedPhone = signupForm.phoneNumber.trim();
+    const phoneDigits = trimmedPhone.replace(/\D/g, '');
+
+    if (!trimmedName) {
+      errs.fullName = 'Full name is required (e.g. John Doe)';
+    } else if (trimmedName.length < 2) {
+      errs.fullName = 'Full name must be at least 2 characters';
     }
-    if (!signupForm.email.trim()) {
-      errs.email = 'Email address is required';
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signupForm.email.trim())) {
-      errs.email = 'Enter a valid email address';
+    if (!trimmedEmail) {
+      errs.email = 'Email address is required (e.g. name@company.com)';
+    } else if (trimmedEmail.includes('..') || !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(trimmedEmail)) {
+      errs.email = 'Enter a valid email address (e.g. name@company.com)';
     }
-    if (!signupForm.phoneNumber.trim()) {
-      errs.phoneNumber = 'Phone number is required';
-    } else if (!/^\+?[0-9\s-]{7,15}$/.test(signupForm.phoneNumber.trim())) {
-      errs.phoneNumber = 'Enter a valid phone number';
+    if (!trimmedPhone) {
+      errs.phoneNumber = 'Phone number is required (e.g. +91 9876543210)';
+    } else if (!/^\+?[\d\s()-]+$/.test(trimmedPhone) || phoneDigits.length < 10 || phoneDigits.length > 15 || /^(\d)\1{9,}$/.test(phoneDigits)) {
+      errs.phoneNumber = 'Enter a valid 10-digit phone number (e.g. +91 9876543210)';
     }
     if (!signupForm.password) {
-      errs.password = 'Password is required';
+      errs.password = 'Password is required (min 6 characters)';
     } else if (signupForm.password.length < 6 || signupForm.password.length > 64) {
       errs.password = 'Password must be between 6 and 64 characters';
     }
@@ -770,11 +778,7 @@ const Login = ({ onLogin, initialMode }) => {
                     <button
                       type="button"
                       className="auth-forgot-btn"
-                      onClick={() =>
-                        setGeneralError(
-                          'Please contact your HR administrator to reset your credentials.'
-                        )
-                      }
+                      onClick={() => navigate('/forgot-password')}
                     >
                       Forgot password?
                     </button>

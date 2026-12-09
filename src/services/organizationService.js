@@ -230,6 +230,12 @@ export const fetchMyOrganization = async (forceRefresh = false) => {
   return foundOrg;
 };
 
+export const fetchMyPlanUsage = async () => {
+  const res = await apiFetch("/organization/plan-usage", { method: "GET" });
+  if (!res.ok) throw apiError(res, "Failed to load plan usage.");
+  return res.data?.data || res.data;
+};
+
 export const registerSaaSAccount = async (payload) => {
   // Primary endpoint: POST /api/user/register (UserController.registerSaaSAccount)
   const res = await apiFetch("/user/register", {
@@ -1236,5 +1242,58 @@ export const uploadOrganizationLogo = async (fileOrBase64, organizationId = null
   const logoUrl = data?.logoUrl || data?.logo || data?.fileUrl || data?.url;
   if (!logoUrl) throw new Error("Logo upload succeeded but no URL was returned.");
   return logoUrl;
+};
+
+/**
+ * Fetches available postal / PIN codes for a selected city + state + country
+ * via the CORS-safe backend proxy endpoint. Returns an empty array on failure.
+ */
+export const fetchPostalCodesForCity = async ({
+  countryIso = "",
+  country = "",
+  state = "",
+  stateCode = "",
+  city = "",
+  signal,
+} = {}) => {
+  const cleanCity = String(city || "").trim();
+  if (cleanCity.length < 2) return [];
+  try {
+    const query = buildQuery({ countryIso, country, state, stateCode, city: cleanCity });
+    const res = await apiFetch(`/organization/postal-codes${query}`, { method: "GET", signal });
+    if (res?.ok && Array.isArray(res.data?.data)) {
+      return res.data.data;
+    }
+    return [];
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    return [];
+  }
+};
+
+/**
+ * Checks whether an organization name and/or code is available for Step 1 of setup.
+ * Excludes the caller's own unfinished SETUP_REQUIRED organization on the server.
+ */
+export const checkOrganizationAvailability = async ({
+  organizationName = "",
+  organizationCode = "",
+  email = "",
+} = {}) => {
+  try {
+    const query = buildQuery({
+      organizationName: String(organizationName || "").trim(),
+      organizationCode: String(organizationCode || "").trim().toUpperCase().replace(/\s+/g, "_"),
+      ...(email ? { email: String(email).trim().toLowerCase() } : {}),
+    });
+    const res = await apiFetch(`/organization/check-availability${query}`, { method: "GET" });
+    if (res?.data && typeof res.data.available === "boolean") {
+      return res.data;
+    }
+    return { available: true, nameTaken: false, codeTaken: false, message: "" };
+  } catch (error) {
+    console.warn("checkOrganizationAvailability notice:", error?.message || error);
+    return { available: true, nameTaken: false, codeTaken: false, message: "" };
+  }
 };
 

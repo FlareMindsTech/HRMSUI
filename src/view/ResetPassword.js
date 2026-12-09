@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { resetPassword } from "../services/passwordResetService";
 import { toast } from "../Components/Common/StateToast";
 import { SAAS_NAME, SAAS_LOGO } from "../config/brand";
+import "./Login.css";
 
 const ResetPassword = () => {
   const navigate = useNavigate();
@@ -12,6 +13,15 @@ const ResetPassword = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const isStrongPassword = (value) =>
+    typeof value === "string" &&
+    value.length >= 10 &&
+    value.length <= 64 &&
+    /[A-Z]/.test(value) &&
+    /[a-z]/.test(value) &&
+    /[0-9]/.test(value) &&
+    /[^A-Za-z0-9]/.test(value);
 
   useEffect(() => {
     if (error) toast.error("Unable to reset password", error);
@@ -27,11 +37,13 @@ const ResetPassword = () => {
     setSuccess("");
 
     if (!resetToken.trim()) {
-      setError("Reset token is required.");
+      setError("Reset code is required.");
       return;
     }
-    if (newPassword.length < 6) {
-      setError("New password must be at least 6 characters long.");
+    if (!isStrongPassword(newPassword)) {
+      setError(
+        "Password must be at least 10 characters and include an uppercase letter, a lowercase letter, a number, and a special character."
+      );
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -71,16 +83,17 @@ const ResetPassword = () => {
         </div>
         <h2 className="auth-title">Reset Password</h2>
         <p className="auth-subtitle">
-          Enter the one-time reset token provided to you and your new password.
+          Enter the one-time reset code sent to your email and choose a new
+          password (10+ characters with upper/lowercase, number and symbol).
         </p>
         <form onSubmit={handleSubmit}>
           <div className="auth-field">
-            <label>Reset Token</label>
+            <label>Reset Code / Token</label>
             <input
               type="text"
               value={resetToken}
               onChange={(e) => setResetToken(e.target.value)}
-              autoComplete="off"
+              autoComplete="one-time-code"
             />
           </div>
           <div className="auth-field">
@@ -105,6 +118,13 @@ const ResetPassword = () => {
             {loading ? "Resetting..." : "Reset Password"}
           </button>
         </form>
+        <button
+          type="button"
+          className="auth-mode-link"
+          onClick={() => navigate("/forgot-password")}
+        >
+          Request a new code
+        </button>
         <button
           type="button"
           className="auth-mode-link"

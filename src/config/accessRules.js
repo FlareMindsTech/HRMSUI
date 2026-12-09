@@ -35,6 +35,7 @@ export const buildAccessContext = (user, menus = [], permissions = []) => {
     isPlatform:
       roleCode === 'SAAS_SUPER_ADMIN' ||
       user?.scope === 'PLATFORM' ||
+      user?.isPlatformAdmin === true ||
       perms.includes('platform.admin'),
     isAdminLevel,
   };
@@ -206,6 +207,15 @@ export const getRouteAccess = (pathname, access) => {
   const path = pathname || '/';
   // The index route immediately redirects to /dashboard, which is checked next.
   if (path === '/' || path === '') return { allowed: true, rule: {} };
+  // Platform identities are confined to the platform workspace. Every tenant
+  // route is denied even when the platform role carries wildcard permissions.
+  if (access?.isPlatform) {
+    const isPlatformPath = /^\/platform(?:\/|$)/.test(path);
+    return {
+      allowed: isPlatformPath,
+      rule: isPlatformPath ? { platformOnly: true } : { tenantOnly: true },
+    };
+  }
   const rule = ROUTE_RULES.find((r) => r.test.test(path));
   if (!rule) return { allowed: true, rule: {} };
   return { allowed: isRuleAllowed(access, rule), rule };
@@ -311,6 +321,9 @@ const NAV_RULES = {
   '/lifecycle': LIFECYCLE_RULE,
   '/settings': SETTINGS_RULE,
   '/platform': { platformOnly: true },
+  '/platform/organizations': { platformOnly: true },
+  '/platform/plans': { platformOnly: true },
+  '/platform/audit-logs': { platformOnly: true },
 };
 
 export const getNavItemRule = (path = '') => {
@@ -327,6 +340,9 @@ export const getNavItemRule = (path = '') => {
 
 export const canSeeNavItem = (access, item = {}) => {
   if (!access?.user) return false;
+  // Platform identities never see tenant navigation, regardless of wildcard
+  // permissions inherited from their platform role.
+  if (access.isPlatform && !String(item.path || '').startsWith('/platform')) return false;
   if (item.isPlatformOnly) return Boolean(access.isPlatform);
   if (item.explicitRule) return isRuleAllowed(access, item.explicitRule);
   return isRuleAllowed(access, getNavItemRule(item.path));
@@ -373,6 +389,7 @@ export const canSeeAttendanceTab = (access, tabKey = 'overview') => {
 // Section-level visibility for the sidebar and top navbar. A section is shown
 // only when at least one of its navigation items is visible.
 export const SECTION_NAV_ITEMS = {
+  platform: ['/platform', '/platform/organizations', '/platform/plans', '/platform/audit-logs'],
   home: ['/dashboard', '/attendance', '/leave', '/projects'],
   dashboard: ['/dashboard'],
   organization: [
@@ -433,6 +450,10 @@ export const canAccessPath = (access, path = '') => {
 
 export const canSeeSection = (access, sectionKey, dynamicNav = null) => {
   if (!access?.user) return false;
+  // Platform identities only operate the platform workspace. "control" stays
+  // visible for backwards-compatible platform checks, but the sidebar/topbar
+  // render the dedicated platform workspace for these users.
+  if (access.isPlatform) return sectionKey === 'platform' || sectionKey === 'control';
   const paths = SECTION_NAV_ITEMS[sectionKey] || [];
   if (access.isOwner) return !paths.includes('/platform');
   if (sectionKey === 'control') {

@@ -812,7 +812,7 @@ function Attendance() {
     try {
       const effectiveMode = (effectiveAttendanceMode || attendancePolicy?.attendanceMode || 'GEOFENCE').toUpperCase();
       let coords = null;
-      if (effectiveMode !== 'STATIC_IP') {
+      if (effectiveMode !== 'STATIC_IP' && effectiveMode !== 'NONE') {
         if (navigator.geolocation) {
           try {
             const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 5000 }));

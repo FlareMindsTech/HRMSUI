@@ -4,10 +4,16 @@ import { apiFetch, apiError } from "../config/api";
  * Password Reset & Reset Rules Service
  */
 
-export const requestPasswordReset = async (email) => {
+export const requestPasswordReset = async (email, organizationCode = "") => {
+  const payload = { identifier: email };
+  const trimmedOrganizationCode = String(organizationCode || "").trim();
+  if (trimmedOrganizationCode) {
+    payload.organizationCode = trimmedOrganizationCode;
+  }
+
   const res = await apiFetch("/password-reset/request", {
     method: "POST",
-    body: JSON.stringify({ identifier: email }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) throw apiError(res, "Failed to submit password reset request.");
   return res.data;

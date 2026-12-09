@@ -304,6 +304,18 @@ const AttendanceVerificationMethodConfig = ({
         </div>
       )}
 
+      {/* ── STANDARD / UNRESTRICTED SELF PUNCH SECTION ── */}
+      {value === "NONE" && (
+        <div className="verification-detail-panel">
+          <div className="verification-detail-panel-title">
+            <FaCheckCircle className="text-success" /> Manual / Standard Attendance (No GPS or IP Lock)
+          </div>
+          <div className="verification-detail-panel-desc mb-0">
+            Employees can punch in and punch out normally from web or mobile without GPS geofencing or Office Static IP restrictions.
+          </div>
+        </div>
+      )}
+
       {/* ── ANY (ALTERNATIVE PERMITTED METHODS) SECTION ── */}
       {value === "ANY" && (
         <div className="verification-detail-panel">
