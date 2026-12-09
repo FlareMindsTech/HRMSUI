@@ -454,7 +454,7 @@ function ReportingHierarchySection({ lockedBranchId }) {
               return null;
             })
           : Promise.resolve(null),
-        fetchReportingHierarchies({ limit: 100, ...params }).catch((err) => {
+        fetchReportingHierarchies({ limit: 100, status: "ACTIVE", ...params }).catch((err) => {
           console.warn("fetchReportingHierarchies failed:", err);
           return { data: [] };
         }),
@@ -853,7 +853,7 @@ function ReportingHierarchySection({ lockedBranchId }) {
             responsive
             hover
             className="org-table mb-0 align-middle"
-            rows={hierarchies}
+            rows={hierarchies.filter((h) => !h.status || h.status === "ACTIVE")}
             emptyComponent={
               <EmptyState
                 variant="table"
