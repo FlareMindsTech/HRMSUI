@@ -23,6 +23,7 @@ import {
   getPlatformOverview,
   updatePlatformConfig,
 } from '../../services/platformService';
+import { useSocket } from '../../context/SocketContext';
 import './PlatformDashboard.css';
 
 const DEFAULT_OVERVIEW = {
@@ -359,6 +360,7 @@ function PlanMixDonut({ plans = [], statusBreakdown = {} }) {
 }
 
 export default function PlatformDashboard() {
+  const { socket } = useSocket();
   const [overview, setOverview] = useState(DEFAULT_OVERVIEW);
   const [config, setConfig] = useState({ billingMode: 'FREE_BETA' });
   const [auditLogs, setAuditLogs] = useState([]);
@@ -407,6 +409,18 @@ export default function PlatformDashboard() {
     loadConfig();
     loadAuditLogs();
   }, [loadOverview, loadConfig, loadAuditLogs]);
+
+  // Live platform counters: tenant lifecycle changes are broadcast to the
+  // zero-PII platform room, so the overview can refresh without polling.
+  useEffect(() => {
+    if (!socket) return undefined;
+    const handleOverviewUpdated = () => {
+      loadOverview();
+      loadAuditLogs();
+    };
+    socket.on('platform:overview_updated', handleOverviewUpdated);
+    return () => socket.off('platform:overview_updated', handleOverviewUpdated);
+  }, [socket, loadOverview, loadAuditLogs]);
 
   const handleRefresh = () => {
     setError('');

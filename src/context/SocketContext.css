@@ -1,0 +1,81 @@
+.workspace-suspended-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.68);
+  backdrop-filter: blur(4px);
+}
+
+.workspace-suspended-card {
+  width: min(440px, 100%);
+  padding: 32px 28px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0f172a;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+
+.workspace-suspended-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 16px;
+  border-radius: 50%;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.workspace-suspended-card h2 {
+  margin: 0 0 10px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.workspace-suspended-card p {
+  margin: 0;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.workspace-suspended-reason {
+  margin-top: 12px !important;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155 !important;
+  font-size: 13px !important;
+}
+
+.workspace-suspended-action {
+  margin-top: 22px;
+  padding: 10px 20px;
+  border: none;
+  border-radius: 9px;
+  background: #b91c1c;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.workspace-suspended-action:hover,
+.workspace-suspended-action:focus-visible {
+  background: #991b1b;
+}
+
+.workspace-suspended-action:focus-visible {
+  outline: 3px solid rgba(185, 28, 28, 0.35);
+  outline-offset: 2px;
+}

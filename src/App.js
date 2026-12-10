@@ -2,6 +2,7 @@ import React, { useEffect, useState, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { BranchProvider } from './context/BranchContext';
+import { SocketProvider } from './context/SocketContext';
 import {
   selectIsAuthenticated,
   selectAuthNextAction,
@@ -227,8 +228,9 @@ function App() {
   return (
     <BranchProvider>
       <BrowserRouter>
-        <NetworkStatusListener />
-        <Routes>
+        <SocketProvider>
+          <NetworkStatusListener />
+          <Routes>
           {/* Organization Setup Route — owner onboarding only, not a general page */}
           <Route
             path="/setup"
@@ -379,6 +381,7 @@ function App() {
             <Route path="*" element={<Navigate to="/login" replace />} />
           )}
         </Routes>
+        </SocketProvider>
       </BrowserRouter>
     </BranchProvider>
   );

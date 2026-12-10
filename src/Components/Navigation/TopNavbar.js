@@ -19,6 +19,7 @@ import {
   getSectionLandingPath,
 } from '../../config/accessRules';
 import { useBranch } from '../../context/BranchContext';
+import { useSocket } from '../../context/SocketContext';
 import { SAAS_NAME, SAAS_LOGO, resolveMediaUrl } from '../../config/brand';
 import ProfileDrawer from './ProfileDrawer';
 import './TopNavbar.css';
@@ -48,6 +49,7 @@ export default function TopNavbar() {
 
   const isSuperAdmin = useSelector(selectIsSystemAdmin);
   const { branches } = useBranch();
+  const { unreadCount, clearUnread } = useSocket();
 
   /* ----------------------------------------------------------------------
    * 1. Build the canonical 7-module navigation, guaranteeing dashboard is ALWAYS
@@ -416,11 +418,24 @@ export default function TopNavbar() {
           <button
             type="button"
             className="th-topnav-btn th-icon-only-btn"
-            title="Notifications"
-            aria-label="Notifications"
+            title={
+              unreadCount > 0
+                ? `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`
+                : 'Notifications'
+            }
+            aria-label={
+              unreadCount > 0
+                ? `Notifications, ${unreadCount} unread`
+                : 'Notifications, none unread'
+            }
+            onClick={clearUnread}
           >
             <MdNotificationsNone size={18} />
-            <span className="th-topnav-notif-dot" />
+            {unreadCount > 0 && (
+              <span className="th-topnav-notif-badge" aria-hidden="true">
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </button>
 
           {/* User Profile Trigger -> Right Profile Drawer */}

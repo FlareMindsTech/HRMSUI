@@ -14,7 +14,14 @@ const TOKEN_KEY = "token";
 
 export const getAuthToken = () => localStorage.getItem(TOKEN_KEY) || "";
 
-export const setAuthToken = (token) => localStorage.setItem(TOKEN_KEY, token);
+export const setAuthToken = (token) => {
+  localStorage.setItem(TOKEN_KEY, token);
+  // Same-tab token rotation: let the socket layer reconnect with the new
+  // credentials without waiting for a full page reload.
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("hrms:token-changed"));
+  }
+};
 
 export const clearAuthToken = () => localStorage.removeItem(TOKEN_KEY);
 

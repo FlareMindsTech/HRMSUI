@@ -26,6 +26,7 @@ import {
 } from '../../services/approvalWorkflowService';
 import { fetchAllRoles } from '../../services/rbacService';
 import { fetchBranchesDropdown } from '../../services/organizationService';
+import { useSocket } from '../../context/SocketContext';
 import './ApprovalWorkflows.css';
 
 const WORKFLOW_MODULES = [
@@ -108,6 +109,7 @@ function ReferenceDetails({ request }) {
 }
 
 function ApprovalWorkflows() {
+  const { socket } = useSocket();
   const currentUser = useSelector(selectAuthUser);
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
   const hasPermission = useHasPermission();
@@ -214,6 +216,18 @@ function ApprovalWorkflows() {
         .catch(() => setBranches([]));
     }
   }, [loadData, isAdmin]);
+
+  // Approvers receive `approval:updated` when a request enters or advances in
+  // their queue; requesters receive it when a decision is recorded. Refresh
+  // both lists live instead of relying on manual refresh.
+  useEffect(() => {
+    if (!socket) return undefined;
+    const handleApprovalUpdated = () => {
+      loadData();
+    };
+    socket.on('approval:updated', handleApprovalUpdated);
+    return () => socket.off('approval:updated', handleApprovalUpdated);
+  }, [socket, loadData]);
 
   const handleSaveWorkflow = async (e) => {
     e.preventDefault();
