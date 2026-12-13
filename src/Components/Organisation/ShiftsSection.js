@@ -327,7 +327,9 @@ function ShiftsSection({ lockedBranchId }) {
                 render: (s) => (
                   <>
                     <div className="fw-semibold text-dark">{s.shiftName}</div>
-                    <div className="small font-monospace text-muted">{s.shiftCode}</div>
+                    <span className="badge bg-light text-secondary border font-monospace fw-normal mt-1">
+                      {s.shiftCode || "—"}
+                    </span>
                   </>
                 ),
               },
@@ -464,10 +466,9 @@ function ShiftsSection({ lockedBranchId }) {
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label>Shift Code <span className="text-danger">*</span></Form.Label>
+                  <Form.Label>Shift Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
                   <Form.Control
-                    required
-                    placeholder="e.g. SHIFT-GEN-01"
+                    placeholder="Auto — e.g. SHIFT-GEN-01"
                     value={formData.shiftCode}
                     onChange={(e) => setFormData({ ...formData, shiftCode: e.target.value.toUpperCase() })}
                   />

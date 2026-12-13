@@ -234,16 +234,28 @@ export const register = createAsyncThunk(
 // Login thunk (POST /api/auth/login).
 export const login = createAsyncThunk(
   'auth/login',
-  async ({ identifier, password }, { rejectWithValue }) => {
+  async ({ identifier, password, organizationCode = '' }, { rejectWithValue }) => {
     try {
       // Purge any previous tenant session before writing new credentials.
       clearLocalSession();
+      const payload = { identifier, email: identifier, password };
+      const trimmedOrganizationCode = String(organizationCode || '').trim();
+      if (trimmedOrganizationCode) payload.organizationCode = trimmedOrganizationCode;
+
       const res = await apiFetch('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, email: identifier, password }),
+        body: JSON.stringify(payload),
       });
       const data = res?.data || {};
       if (!res.ok || data.success === false || data.error) {
+        if (data.requiresOrganizationCode) {
+          return rejectWithValue({
+            requiresOrganizationCode: true,
+            message:
+              data.message ||
+              'This email or phone is linked to more than one organization. Enter your Organization Code to continue.',
+          });
+        }
         return rejectWithValue(data.message || data.error || 'Login failed. Please check your credentials.');
       }
       const rawToken = data.token || data.data?.token || null;
@@ -411,7 +423,7 @@ export const authSlice = createSlice({
       })
       .addCase(login.rejected, (state, action) => {
         state.status = 'failed';
-        state.error = action.payload || 'Login failed';
+        state.error = action.payload?.message || action.payload || 'Login failed';
       })
       .addCase(register.pending, (state) => {
         state.status = 'loading';

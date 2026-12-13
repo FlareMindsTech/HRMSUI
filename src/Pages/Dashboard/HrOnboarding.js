@@ -937,6 +937,8 @@ function HrOnboarding() {
     sectionRules: { ...DEFAULT_ONBOARDING_POLICY.sectionRules },
     requireHrChecklistBeforeComplete: DEFAULT_ONBOARDING_POLICY.requireHrChecklistBeforeComplete,
     requireDocumentVerification: DEFAULT_ONBOARDING_POLICY.requireDocumentVerification,
+    requireDepartmentOnOnboarding: DEFAULT_ONBOARDING_POLICY.requireDepartmentOnOnboarding,
+    requireDesignationOnOnboarding: DEFAULT_ONBOARDING_POLICY.requireDesignationOnOnboarding,
   }));
   const [docRules, setDocRules] = useState([]);
   const [newDocRuleTitle, setNewDocRuleTitle] = useState("");
@@ -944,7 +946,7 @@ function HrOnboarding() {
 
   const POLICY_SECTION_META = [
     { key: "personal", label: "Personal Information", desc: "Name, contact, DOB, gender & identity basics", locked: true },
-    { key: "companyRole", label: "Company & Role", desc: "Branch, employee code, department, designation & role", locked: true },
+    { key: "companyRole", label: "Company & Role", desc: "Branch, employee code & role; department and designation per policy", locked: true },
     { key: "address", label: "Residential Address", desc: "Current / permanent street, city, state & pincode" },
     { key: "family", label: "Family & Emergency", desc: "Emergency contact name, phone & family members" },
     { key: "education", label: "Education History", desc: "SSLC, HSC & Graduation records" },
@@ -1001,6 +1003,8 @@ function HrOnboarding() {
         sectionRules: loadedPolicy.sectionRules,
         requireHrChecklistBeforeComplete: Boolean(loadedPolicy.requireHrChecklistBeforeComplete),
         requireDocumentVerification: Boolean(loadedPolicy.requireDocumentVerification),
+        requireDepartmentOnOnboarding: Boolean(loadedPolicy.requireDepartmentOnOnboarding),
+        requireDesignationOnOnboarding: Boolean(loadedPolicy.requireDesignationOnOnboarding),
       });
       setDocRules(loadedDocs);
       setPolicyLoaded(true);
@@ -1033,6 +1037,8 @@ function HrOnboarding() {
         sectionRules: DEFAULT_ONBOARDING_POLICY.sectionRules,
         requireHrChecklistBeforeComplete: DEFAULT_ONBOARDING_POLICY.requireHrChecklistBeforeComplete,
         requireDocumentVerification: DEFAULT_ONBOARDING_POLICY.requireDocumentVerification,
+        requireDepartmentOnOnboarding: DEFAULT_ONBOARDING_POLICY.requireDepartmentOnOnboarding,
+        requireDesignationOnOnboarding: DEFAULT_ONBOARDING_POLICY.requireDesignationOnOnboarding,
         documentRequirements: orgDocRequirements.map((r) => ({
           title: r.title,
           documentType: r.documentType,
@@ -1054,6 +1060,8 @@ function HrOnboarding() {
         sectionRules: savedPolicy.sectionRules,
         requireHrChecklistBeforeComplete: Boolean(savedPolicy.requireHrChecklistBeforeComplete),
         requireDocumentVerification: Boolean(savedPolicy.requireDocumentVerification),
+        requireDepartmentOnOnboarding: Boolean(savedPolicy.requireDepartmentOnOnboarding),
+        requireDesignationOnOnboarding: Boolean(savedPolicy.requireDesignationOnOnboarding),
       });
       toast.success("Default rules enabled", "Your company is ready to onboard candidates.");
       loadPipelineData({ force: true });
@@ -1101,6 +1109,8 @@ function HrOnboarding() {
         sectionRules: policyForm.sectionRules,
         requireHrChecklistBeforeComplete: policyForm.requireHrChecklistBeforeComplete,
         requireDocumentVerification: policyForm.requireDocumentVerification,
+        requireDepartmentOnOnboarding: policyForm.requireDepartmentOnOnboarding,
+        requireDesignationOnOnboarding: policyForm.requireDesignationOnOnboarding,
         documentRequirements: docRules.map((r) => ({
           title: r.title,
           documentType: r.documentType,
@@ -1723,11 +1733,19 @@ function HrOnboarding() {
       if (!formData.compensationType && !formData.professional?.[0]?.compensationType) {
         errors.compensationType = "Compensation type is required";
       }
-      if (!formData.departmentId && !formData.department?.trim()) {
-        errors.department = "Department is required";
+      if (
+        orgPolicy.requireDepartmentOnOnboarding &&
+        !formData.departmentId &&
+        !formData.department?.trim()
+      ) {
+        errors.department = "Department is required by your organization policy";
       }
-      if (!formData.designationId && !formData.designation?.trim()) {
-        errors.designation = "Designation is required";
+      if (
+        orgPolicy.requireDesignationOnOnboarding &&
+        !formData.designationId &&
+        !formData.designation?.trim()
+      ) {
+        errors.designation = "Designation is required by your organization policy";
       }
       if (!formData.roleId) {
         errors.roleId = "Role is required";
@@ -2053,12 +2071,12 @@ function HrOnboarding() {
     });
 
     if (duplicateInPipeline) {
-      const msg = "An employee with this email or mobile number already exists in the system.";
+      const msg = "An employee with this email or mobile number already exists in this organization.";
       setErrorMsg(msg);
       setFormErrors((prev) => ({
         ...prev,
-        ...(mobileChanged ? { mobileNo: "An employee with this mobile number already exists in the system." } : {}),
-        ...(emailChanged ? { email: "An employee with this email already exists in the system." } : {}),
+        ...(mobileChanged ? { mobileNo: "An employee with this mobile number already exists in this organization." } : {}),
+        ...(emailChanged ? { email: "An employee with this email already exists in this organization." } : {}),
       }));
       return false;
     }
@@ -2066,12 +2084,12 @@ function HrOnboarding() {
     // 2. Database User & SaaSAccount existence check via backend endpoints
     try {
       if (mobileChanged && cleanedMobile && cleanedMobile.length === 10) {
-        const phoneRes = await apiFetch("/auth/check-phone", {
+        const phoneRes = await apiFetch("/user/check-phone", {
           method: "POST",
           body: JSON.stringify({ phone: cleanedMobile }),
         });
         if (phoneRes?.data?.exists || phoneRes?.exists) {
-          const msg = "An employee with this mobile number already exists in the system.";
+          const msg = "An employee with this mobile number already exists in this organization.";
           setErrorMsg(msg);
           setFormErrors((prev) => ({
             ...prev,
@@ -2082,12 +2100,12 @@ function HrOnboarding() {
       }
 
       if (emailChanged && normalizedEmail) {
-        const emailRes = await apiFetch("/auth/check-email", {
+        const emailRes = await apiFetch("/user/check-email", {
           method: "POST",
           body: JSON.stringify({ email: normalizedEmail }),
         });
         if (emailRes?.data?.exists || emailRes?.exists) {
-          const msg = "An employee with this email already exists in the system.";
+          const msg = "An employee with this email already exists in this organization.";
           setErrorMsg(msg);
           setFormErrors((prev) => ({
             ...prev,
@@ -2153,7 +2171,7 @@ function HrOnboarding() {
     });
 
     if (duplicateInPipeline) {
-      const msg = "An employee with this mobile number already exists in the system.";
+      const msg = "An employee with this mobile number already exists in this organization.";
       setErrorMsg(msg);
       setFormErrors((prev) => ({
         ...prev,
@@ -2163,12 +2181,12 @@ function HrOnboarding() {
     }
 
     try {
-      const phoneRes = await apiFetch("/auth/check-phone", {
+      const phoneRes = await apiFetch("/user/check-phone", {
         method: "POST",
         body: JSON.stringify({ phone: cleanedMobile }),
       });
       if (phoneRes?.data?.exists || phoneRes?.exists) {
-        const msg = "An employee with this mobile number already exists in the system.";
+        const msg = "An employee with this mobile number already exists in this organization.";
         setErrorMsg(msg);
         setFormErrors((prev) => ({
           ...prev,
@@ -2244,7 +2262,7 @@ function HrOnboarding() {
     });
 
     if (duplicateInPipeline) {
-      const msg = "An employee with this email already exists in the system.";
+      const msg = "An employee with this email already exists in this organization.";
       setErrorMsg(msg);
       setFormErrors((prev) => ({
         ...prev,
@@ -2254,12 +2272,12 @@ function HrOnboarding() {
     }
 
     try {
-      const emailRes = await apiFetch("/auth/check-email", {
+      const emailRes = await apiFetch("/user/check-email", {
         method: "POST",
         body: JSON.stringify({ email: normalizedEmail }),
       });
       if (emailRes?.data?.exists || emailRes?.exists) {
-        const msg = "An employee with this email already exists in the system.";
+        const msg = "An employee with this email already exists in this organization.";
         setErrorMsg(msg);
         setFormErrors((prev) => ({
           ...prev,
@@ -6066,7 +6084,7 @@ function HrOnboarding() {
                             Company &amp; Role
                           </h5>
                           <span className="extra-small text-muted">
-                            Assign branch, department, designation, and engagement terms
+                            Assign branch, role and engagement terms — department and designation follow company policy
                           </span>
                         </div>
                       </div>
@@ -6212,7 +6230,12 @@ function HrOnboarding() {
                             <Col md={4} xs={12}>
                               <Form.Group>
                                 <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Department <span className="text-danger">*</span>
+                                  Department{" "}
+                                  {orgPolicy.requireDepartmentOnOnboarding ? (
+                                    <span className="text-danger">*</span>
+                                  ) : (
+                                    <span className="text-muted fw-normal text-lowercase">(optional)</span>
+                                  )}
                                 </Form.Label>
                                 <Form.Select
                                   size="sm"
@@ -6301,7 +6324,12 @@ function HrOnboarding() {
                             <Col md={4} xs={12}>
                               <Form.Group>
                                 <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Designation <span className="text-danger">*</span>
+                                  Designation{" "}
+                                  {orgPolicy.requireDesignationOnOnboarding ? (
+                                    <span className="text-danger">*</span>
+                                  ) : (
+                                    <span className="text-muted fw-normal text-lowercase">(optional)</span>
+                                  )}
                                 </Form.Label>
                                 <Form.Select
                                   size="sm"
@@ -9728,6 +9756,43 @@ function HrOnboarding() {
                     setPolicyForm((prev) => ({
                       ...prev,
                       requireDocumentVerification: e.target.checked,
+                    }))
+                  }
+                  className="small fw-semibold"
+                />
+              </div>
+
+              {/* 4. Independent Organization Masters */}
+              <div className="p-3 rounded-3 border bg-light d-flex flex-column gap-2">
+                <div className="fw-bold small text-dark mb-1">4. Organization Master Requirements</div>
+                <div className="extra-small text-muted">
+                  Department and Designation are independent masters. They are never inferred from
+                  the System Role and stay optional unless enabled here.
+                </div>
+                <Form.Check
+                  type="switch"
+                  id="policy-require-department"
+                  label="Require Department when onboarding an employee"
+                  checked={Boolean(policyForm.requireDepartmentOnOnboarding)}
+                  disabled={!canEditPolicy}
+                  onChange={(e) =>
+                    setPolicyForm((prev) => ({
+                      ...prev,
+                      requireDepartmentOnOnboarding: e.target.checked,
+                    }))
+                  }
+                  className="small fw-semibold"
+                />
+                <Form.Check
+                  type="switch"
+                  id="policy-require-designation"
+                  label="Require Designation when onboarding an employee"
+                  checked={Boolean(policyForm.requireDesignationOnOnboarding)}
+                  disabled={!canEditPolicy}
+                  onChange={(e) =>
+                    setPolicyForm((prev) => ({
+                      ...prev,
+                      requireDesignationOnOnboarding: e.target.checked,
                     }))
                   }
                   className="small fw-semibold"

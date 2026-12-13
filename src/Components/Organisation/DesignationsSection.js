@@ -385,7 +385,9 @@ function DesignationsSection({ lockedBranchId }) {
               render: (desig) => (
                 <>
                   <div className="fw-semibold text-dark">{desig.designationName}</div>
-                  <div className="small font-monospace text-muted">{desig.designationCode}</div>
+                  <span className="badge bg-light text-secondary border font-monospace fw-normal mt-1">
+                    {desig.designationCode || "—"}
+                  </span>
                 </>
               ),
             },
@@ -551,11 +553,10 @@ function DesignationsSection({ lockedBranchId }) {
               <Col md={6}>
                 <Form.Group>
                   <Form.Label>
-                    Designation Code <span className="text-danger">*</span>
+                    Designation Code <span className="text-muted extra-small">(auto-generated when blank)</span>
                   </Form.Label>
                   <Form.Control
-                    required
-                    placeholder="e.g. SR-SWE"
+                    placeholder="Auto — e.g. SR-SWE"
                     value={formData.designationCode}
                     onChange={(e) => setFormData({ ...formData, designationCode: e.target.value.toUpperCase() })}
                   />

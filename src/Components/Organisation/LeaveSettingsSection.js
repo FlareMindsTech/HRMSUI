@@ -18,6 +18,8 @@ import {
   FaBuilding,
   FaCheckCircle,
   FaTimesCircle,
+  FaToggleOff,
+  FaToggleOn,
   FaUndo,
 } from "react-icons/fa";
 import {
@@ -129,26 +131,45 @@ function LeaveSettingsSection({ lockedBranchId }) {
   }, []);
 
   // Load Data
+  const extractList = (res, key) => {
+    if (Array.isArray(res)) return res;
+    if (Array.isArray(res?.data)) return res.data;
+    if (key && Array.isArray(res?.[key])) return res[key];
+    if (key && Array.isArray(res?.data?.[key])) return res.data[key];
+    return [];
+  };
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
       if (activeSubTab === "types") {
-        const params = { includeInactive: "true" };
-        if (filterBranchId) params.branchId = filterBranchId;
+        const params = {
+          includeInactive: "true",
+          branchId: filterBranchId || "all",
+        };
         const res = await fetchLeaveTypesApi(params);
-        setLeaveTypes(Array.isArray(res) ? res : res?.data || []);
+        setLeaveTypes(extractList(res, "leaveTypes"));
       } else {
-        const params = {};
-        if (filterBranchId) {
-          params.branchId = filterBranchId;
-          if (filterBranchId !== "org" && filterBranchId !== "all") {
-            params.includeInherited = "true";
-          }
+        const typeParams = {
+          includeInactive: "true",
+          branchId: filterBranchId || "all",
+        };
+        const params = {
+          branchId: filterBranchId || "all",
+        };
+        if (filterBranchId && filterBranchId !== "org" && filterBranchId !== "all") {
+          params.includeInherited = "true";
         }
         if (filterLeaveTypeId) params.leaveTypeId = filterLeaveTypeId;
-        const res = await fetchLeavePoliciesApi(params);
-        setLeavePolicies(Array.isArray(res) ? res : res?.data || []);
+        const [polRes, typeRes] = await Promise.all([
+          fetchLeavePoliciesApi(params),
+          fetchLeaveTypesApi(typeParams).catch(() => null),
+        ]);
+        setLeavePolicies(extractList(polRes, "leavePolicies"));
+        if (typeRes) {
+          setLeaveTypes(extractList(typeRes, "leaveTypes"));
+        }
       }
     } catch (err) {
       setError(err.message || "Failed to load leave settings");
@@ -336,6 +357,18 @@ function LeaveSettingsSection({ lockedBranchId }) {
     }
   };
 
+  // ── Quick Toggle Leave Type Active Status ──
+  const handleToggleTypeStatus = async (lt) => {
+    setError("");
+    try {
+      await updateLeaveTypeApi(lt._id, { isActive: !lt.isActive });
+      setSuccess(`Leave type '${lt.name}' ${lt.isActive ? "deactivated" : "activated"}.`);
+      loadData();
+    } catch (err) {
+      setError(err.message || "Failed to update leave type status.");
+    }
+  };
+
   // ── Delete / Revert Actions ──
   const handleConfirmDelete = async () => {
     if (!deletingId) return;
@@ -478,7 +511,7 @@ function LeaveSettingsSection({ lockedBranchId }) {
                   <option value="">All Leave Types</option>
                   {leaveTypes.map((t) => (
                     <option key={t._id} value={t._id}>
-                      {t.name} ({t.code})
+                      {t.name}{t.code ? ` (${t.code})` : ""}
                     </option>
                   ))}
                 </Form.Select>
@@ -492,104 +525,138 @@ function LeaveSettingsSection({ lockedBranchId }) {
       {activeSubTab === "types" && (
         <Card className="shadow-sm border-0">
           <Card.Body className="p-0">
-            {filteredTypes.length === 0 && !loading ? (
-              <EmptyState
-                icon={FaLayerGroup}
-                title="No Leave Types Found"
-                description="Create customized organization and branch leave types."
-                actionLabel={canManage ? "Create Leave Type" : null}
-                onAction={canManage ? () => handleOpenTypeModal() : null}
-                actionClassName="leave-settings-empty-action"
-              />
-            ) : (
-              <DataTable
-                headers={[
-                  "Code",
-                  "Name",
-                  "Category",
-                  "Paid / Unpaid",
-                  "Scope",
-                  "Status",
-                  "Actions",
-                ]}
-                loading={loading}
-              >
-                {filteredTypes.map((lt) => (
-                  <tr key={lt._id}>
-                    <td>
+            <DataTable
+              responsive
+              hover
+              rows={filteredTypes}
+              loading={loading}
+              loadingComponent={
+                <tr>
+                  <td colSpan={6} className="text-center py-5 text-muted">
+                    Loading leave types...
+                  </td>
+                </tr>
+              }
+              emptyComponent={
+                <EmptyState
+                  variant="table"
+                  colSpan={6}
+                  icon={FaLayerGroup}
+                  title="No Leave Types Found"
+                  description="Create customized organization and branch leave types."
+                  actionLabel={canManage ? "+ Add Leave Type" : null}
+                  onAction={canManage ? () => handleOpenTypeModal() : null}
+                  actionClassName="leave-settings-empty-action"
+                />
+              }
+              columns={[
+                {
+                  key: "codeName",
+                  header: "Code & Name",
+                  render: (lt) => (
+                    <div className="d-flex align-items-center gap-2">
                       <span
                         className="badge px-2 py-1"
                         style={{
                           backgroundColor: lt.color || "#3B82F6",
                           color: "#fff",
                           fontWeight: 600,
+                          minWidth: "46px",
                         }}
                       >
-                        {lt.code}
+                        {lt.code || "—"}
                       </span>
-                    </td>
-                    <td className="fw-semibold">{lt.name}</td>
-                    <td>
-                      <Badge bg="secondary">{lt.category}</Badge>
-                    </td>
-                    <td>
-                      {lt.isPaid ? (
-                        <Badge bg="success">Paid</Badge>
-                      ) : (
-                        <Badge bg="warning" text="dark">Unpaid</Badge>
-                      )}
-                    </td>
-                    <td>
-                      {lt.branchId ? (
-                        <span className="text-primary small d-flex align-items-center gap-1">
-                          <FaBuilding /> {lt.branchId?.name || "Branch Specific"}
-                        </span>
-                      ) : (
-                        <span className="text-muted small">Organization Default</span>
-                      )}
-                    </td>
-                    <td>
-                      {lt.isActive ? (
-                        <Badge bg="success" className="d-inline-flex align-items-center gap-1">
-                          <FaCheckCircle /> Active
-                        </Badge>
-                      ) : (
-                        <Badge bg="danger" className="d-inline-flex align-items-center gap-1">
-                          <FaTimesCircle /> Inactive
-                        </Badge>
-                      )}
-                    </td>
-                    <td>
-                      {canManage && (
-                        <div className="d-flex gap-2">
-                          <Button
-                            variant="outline-primary"
-                            size="sm"
-                            onClick={() => handleOpenTypeModal(lt)}
-                            title="Edit Leave Type"
-                          >
-                            <FaEdit />
-                          </Button>
-                          <Button
-                            variant="outline-danger"
-                            size="sm"
-                            onClick={() => {
-                              setDeletingItemType("type");
-                              setDeletingId(lt._id);
-                              setDeletingName(`${lt.name} (${lt.code})`);
-                              setShowDeleteModal(true);
-                            }}
-                            title="Delete / Deactivate"
-                          >
-                            <FaTrash />
-                          </Button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </DataTable>
-            )}
+                      <div>
+                        <div className="fw-semibold text-dark">{lt.name}</div>
+                        {lt.description ? (
+                          <div className="small text-muted">{lt.description}</div>
+                        ) : null}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  key: "category",
+                  header: "Category",
+                  render: (lt) => <Badge bg="secondary">{lt.category || "OTHER"}</Badge>,
+                },
+                {
+                  key: "scope",
+                  header: "Scope",
+                  render: (lt) =>
+                    lt.branchId ? (
+                      <span className="text-primary small d-inline-flex align-items-center gap-1">
+                        <FaBuilding /> {lt.branchId?.branchName || lt.branchId?.name || "Branch Specific"}
+                      </span>
+                    ) : (
+                      <span className="text-muted small">Organization-Wide</span>
+                    ),
+                },
+                {
+                  key: "isPaid",
+                  header: "Paid / Unpaid",
+                  render: (lt) =>
+                    lt.isPaid !== false ? (
+                      <Badge bg="success">Paid</Badge>
+                    ) : (
+                      <Badge bg="warning" text="dark">Unpaid</Badge>
+                    ),
+                },
+                {
+                  key: "status",
+                  header: "Status",
+                  render: (lt) =>
+                    lt.isActive !== false ? (
+                      <Badge bg="success" className="d-inline-flex align-items-center gap-1">
+                        <FaCheckCircle /> Active
+                      </Badge>
+                    ) : (
+                      <Badge bg="danger" className="d-inline-flex align-items-center gap-1">
+                        <FaTimesCircle /> Inactive
+                      </Badge>
+                    ),
+                },
+                {
+                  key: "actions",
+                  header: "Actions",
+                  align: "right",
+                  render: (lt) =>
+                    canManage ? (
+                      <div className="d-inline-flex gap-2 justify-content-end">
+                        <Button
+                          variant="outline-primary"
+                          size="sm"
+                          onClick={() => handleOpenTypeModal(lt)}
+                          title="Edit Leave Type"
+                        >
+                          <FaEdit />
+                        </Button>
+                        <Button
+                          variant={lt.isActive !== false ? "outline-secondary" : "outline-success"}
+                          size="sm"
+                          onClick={() => handleToggleTypeStatus(lt)}
+                          title={lt.isActive !== false ? "Deactivate Leave Type" : "Activate Leave Type"}
+                        >
+                          {lt.isActive !== false ? <FaToggleOn /> : <FaToggleOff />}
+                        </Button>
+                        <Button
+                          variant="outline-danger"
+                          size="sm"
+                          onClick={() => {
+                            setDeletingItemType("type");
+                            setDeletingId(lt._id);
+                            setDeletingName(`${lt.name} (${lt.code})`);
+                            setShowDeleteModal(true);
+                          }}
+                          title="Delete / Deactivate"
+                        >
+                          <FaTrash />
+                        </Button>
+                      </div>
+                    ) : null,
+                },
+              ]}
+            />
           </Card.Body>
         </Card>
       )}
@@ -598,142 +665,175 @@ function LeaveSettingsSection({ lockedBranchId }) {
       {activeSubTab === "policies" && (
         <Card className="shadow-sm border-0">
           <Card.Body className="p-0">
-            {filteredPolicies.length === 0 && !loading ? (
-              <EmptyState
-                icon={FaSlidersH}
-                title="No Leave Policies Configured"
-                description="Configure annual entitlement, accrual rules, and carry forward policies."
-                actionLabel={canManage ? "Configure Policy" : null}
-                onAction={canManage ? () => handleOpenPolicyModal() : null}
-              />
-            ) : (
-              <DataTable
-                headers={[
-                  "Leave Type",
-                  "Scope",
-                  "Entitlement",
-                  "Accrual",
-                  "Carry Forward",
-                  "Half-Day",
-                  "Advance Notice",
-                  "Status",
-                  "Actions",
-                ]}
-                loading={loading}
-              >
-                {filteredPolicies.map((pol) => (
-                  <tr key={pol._id}>
-                    <td>
-                      <div className="fw-semibold">
-                        {pol.leaveTypeId?.name || "Unknown"}
-                      </div>
-                      <small className="text-muted">{pol.leaveTypeId?.code}</small>
-                    </td>
-                    <td>
-                      {pol.isInherited ? (
-                        <Badge bg="secondary" className="d-inline-flex align-items-center gap-1">
-                          <FaBuilding /> Inherited ({pol.branchId?.name || pol.branchId?.branchName || "Branch"})
-                        </Badge>
-                      ) : pol.isOverride || pol.branchId ? (
-                        <Badge bg="primary" className="d-inline-flex align-items-center gap-1">
-                          <FaCheckCircle /> Branch Override ({pol.branchId?.name || pol.branchId?.branchName || "Branch"})
-                        </Badge>
-                      ) : (
-                        <Badge bg="dark">Org Default</Badge>
-                      )}
-                    </td>
-                    <td className="fw-bold">{pol.entitlement} day(s)</td>
-                    <td>{pol.accrualFrequency || "Yearly"}</td>
-                    <td>
-                      {pol.carryForwardEnabled ? (
-                        <Badge bg="success">Max {pol.carryForwardLimit}d</Badge>
-                      ) : (
-                        <span className="text-muted small">Disabled</span>
-                      )}
-                    </td>
-                    <td>
-                      {pol.allowHalfDay ? (
-                        <span className="text-success small fw-semibold">Yes</span>
-                      ) : (
-                        <span className="text-danger small fw-semibold">No</span>
-                      )}
-                    </td>
-                    <td>
+            <DataTable
+              responsive
+              hover
+              rows={filteredPolicies}
+              loading={loading}
+              loadingComponent={
+                <tr>
+                  <td colSpan={9} className="text-center py-5 text-muted">
+                    Loading leave policies...
+                  </td>
+                </tr>
+              }
+              emptyComponent={
+                <EmptyState
+                  variant="table"
+                  colSpan={9}
+                  icon={FaSlidersH}
+                  title="No Leave Policies Configured"
+                  description="Configure annual entitlement, accrual rules, and carry forward policies."
+                  actionLabel={canManage ? "+ Configure Policy" : null}
+                  onAction={canManage ? () => handleOpenPolicyModal() : null}
+                />
+              }
+              columns={[
+                {
+                  key: "leaveType",
+                  header: "Leave Type",
+                  render: (pol) => (
+                    <div>
+                      <div className="fw-semibold">{pol.leaveTypeId?.name || "Unknown"}</div>
+                      <span className="badge bg-light text-secondary border font-monospace fw-normal mt-1">
+                        {pol.leaveTypeId?.code || "—"}
+                      </span>
+                    </div>
+                  ),
+                },
+                {
+                  key: "scope",
+                  header: "Scope",
+                  render: (pol) =>
+                    pol.isInherited ? (
+                      <Badge bg="secondary" className="d-inline-flex align-items-center gap-1">
+                        <FaBuilding /> Inherited ({pol.branchId?.branchName || pol.branchId?.name || "Branch"})
+                      </Badge>
+                    ) : pol.isOverride || pol.branchId ? (
+                      <Badge bg="primary" className="d-inline-flex align-items-center gap-1">
+                        <FaCheckCircle /> {pol.branchId?.branchName || pol.branchId?.name || "Branch"}
+                      </Badge>
+                    ) : (
+                      <Badge bg="dark">Organization-Wide</Badge>
+                    ),
+                },
+                {
+                  key: "entitlement",
+                  header: "Entitlement",
+                  render: (pol) => <span className="fw-bold">{pol.entitlement} day(s)</span>,
+                },
+                {
+                  key: "accrual",
+                  header: "Accrual",
+                  render: (pol) => pol.accrualFrequency || "Yearly",
+                },
+                {
+                  key: "carryForward",
+                  header: "Carry Forward",
+                  render: (pol) =>
+                    pol.carryForwardEnabled ? (
+                      <Badge bg="success">Max {pol.carryForwardLimit || pol.entitlement}d</Badge>
+                    ) : (
+                      <span className="text-muted small">Disabled</span>
+                    ),
+                },
+                {
+                  key: "halfDay",
+                  header: "Half-Day",
+                  render: (pol) =>
+                    pol.allowHalfDay ? (
+                      <span className="text-success small fw-semibold">Yes</span>
+                    ) : (
+                      <span className="text-danger small fw-semibold">No</span>
+                    ),
+                },
+                {
+                  key: "notice",
+                  header: "Advance Notice",
+                  render: (pol) => (
+                    <span>
                       {pol.minimumNoticeDays > 0 ? `${pol.minimumNoticeDays}d notice` : "0d notice"}
-                      {pol.allowBackdatedDays > 0 && ` / ${pol.allowBackdatedDays}d backdated`}
-                    </td>
-                    <td>
-                      {pol.isActive ? (
-                        <Badge bg="success">Active</Badge>
-                      ) : (
-                        <Badge bg="secondary">Inactive</Badge>
-                      )}
-                    </td>
-                    <td>
-                      {canManage && (
-                        <div className="d-flex gap-2">
-                          {pol.isInherited ? (
+                      {pol.allowBackdatedDays > 0 ? ` / ${pol.allowBackdatedDays}d backdated` : ""}
+                    </span>
+                  ),
+                },
+                {
+                  key: "status",
+                  header: "Status",
+                  render: (pol) =>
+                    pol.isActive !== false ? (
+                      <Badge bg="success">Active</Badge>
+                    ) : (
+                      <Badge bg="secondary">Inactive</Badge>
+                    ),
+                },
+                {
+                  key: "actions",
+                  header: "Actions",
+                  align: "right",
+                  render: (pol) =>
+                    canManage ? (
+                      <div className="d-inline-flex gap-2 justify-content-end">
+                        {pol.isInherited ? (
+                          <Button
+                            variant="outline-warning"
+                            size="sm"
+                            onClick={() => handleOpenOverrideModal(pol)}
+                            title="Create Branch Override for this policy"
+                            className="d-flex align-items-center gap-1"
+                          >
+                            <FaSlidersH /> Override
+                          </Button>
+                        ) : pol.isOverride || pol.branchId ? (
+                          <>
                             <Button
-                              variant="outline-warning"
+                              variant="outline-primary"
                               size="sm"
-                              onClick={() => handleOpenOverrideModal(pol)}
-                              title="Create Branch Override for this policy"
+                              onClick={() => handleOpenPolicyModal(pol)}
+                              title="Edit Branch Policy"
+                            >
+                              <FaEdit />
+                            </Button>
+                            <Button
+                              variant="outline-info"
+                              size="sm"
+                              onClick={() => handleOpenRevertModal(pol)}
+                              title="Revert to Organization Default"
                               className="d-flex align-items-center gap-1"
                             >
-                              <FaSlidersH /> Override
+                              <FaUndo /> Revert
                             </Button>
-                          ) : pol.isOverride || pol.branchId ? (
-                            <>
-                              <Button
-                                variant="outline-primary"
-                                size="sm"
-                                onClick={() => handleOpenPolicyModal(pol)}
-                                title="Edit Branch Override"
-                              >
-                                <FaEdit />
-                              </Button>
-                              <Button
-                                variant="outline-info"
-                                size="sm"
-                                onClick={() => handleOpenRevertModal(pol)}
-                                title="Revert to Organization Default"
-                                className="d-flex align-items-center gap-1"
-                              >
-                                <FaUndo /> Revert
-                              </Button>
-                            </>
-                          ) : (
-                            <>
-                              <Button
-                                variant="outline-primary"
-                                size="sm"
-                                onClick={() => handleOpenPolicyModal(pol)}
-                                title="Edit Organization Default Policy"
-                              >
-                                <FaEdit />
-                              </Button>
-                              <Button
-                                variant="outline-danger"
-                                size="sm"
-                                onClick={() => {
-                                  setDeletingItemType("policy");
-                                  setDeletingId(pol._id);
-                                  setDeletingName(`Org Default Policy for ${pol.leaveTypeId?.name || "Leave"}`);
-                                  setShowDeleteModal(true);
-                                }}
-                                title="Delete Policy"
-                              >
-                                <FaTrash />
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </DataTable>
-            )}
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              variant="outline-primary"
+                              size="sm"
+                              onClick={() => handleOpenPolicyModal(pol)}
+                              title="Edit Organization Default Policy"
+                            >
+                              <FaEdit />
+                            </Button>
+                            <Button
+                              variant="outline-danger"
+                              size="sm"
+                              onClick={() => {
+                                setDeletingItemType("policy");
+                                setDeletingId(pol._id);
+                                setDeletingName(`Org Default Policy for ${pol.leaveTypeId?.name || "Leave"}`);
+                                setShowDeleteModal(true);
+                              }}
+                              title="Delete Policy"
+                            >
+                              <FaTrash />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    ) : null,
+                },
+              ]}
+            />
           </Card.Body>
         </Card>
       )}
@@ -751,13 +851,12 @@ function LeaveSettingsSection({ lockedBranchId }) {
         <Row className="g-3">
           <Col md={6}>
             <Form.Group>
-              <Form.Label>Leave Type Code <span className="text-danger">*</span></Form.Label>
+              <Form.Label>Leave Type Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
               <Form.Control
                 type="text"
                 value={typeFormData.code}
                 onChange={(e) => setTypeFormData({ ...typeFormData, code: e.target.value.toUpperCase() })}
-                placeholder="e.g. CL, SL, PL"
-                required
+                placeholder="Auto — e.g. CL, SL, PL"
                 disabled={Boolean(editingType)}
               />
             </Form.Group>
@@ -889,7 +988,7 @@ function LeaveSettingsSection({ lockedBranchId }) {
                 <option value="">Select Leave Type...</option>
                 {leaveTypes.map((t) => (
                   <option key={t._id} value={t._id}>
-                    {t.name} ({t.code})
+                    {t.name}{t.code ? ` (${t.code})` : ""}
                   </option>
                 ))}
               </Form.Select>

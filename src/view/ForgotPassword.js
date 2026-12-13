@@ -10,7 +10,6 @@ const ForgotPassword = () => {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [organizationCode, setOrganizationCode] = useState("");
-  const [showOrganizationCode, setShowOrganizationCode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -31,26 +30,12 @@ const ForgotPassword = () => {
       setError("Enter a valid email address.");
       return;
     }
-    if (showOrganizationCode && !organizationCode.trim()) {
-      setError("Organization Code is required.");
-      return;
-    }
-
     setLoading(true);
     try {
       const response = await requestPasswordReset(
         trimmedEmail,
-        showOrganizationCode ? organizationCode.trim() : ""
+        organizationCode.trim()
       );
-
-      if (response?.requiresOrganizationCode) {
-        setShowOrganizationCode(true);
-        setNotice(
-          response.message ||
-            "Multiple organizations found for this email. Please enter your Organization Code."
-        );
-        return;
-      }
 
       if (response?.success === false) {
         setError(response.message || "Unable to process the reset request.");
@@ -105,30 +90,25 @@ const ForgotPassword = () => {
             />
           </div>
 
-          {showOrganizationCode ? (
-            <div className="auth-field">
-              <label htmlFor="forgot-organization-code">Organization Code</label>
-              <input
-                id="forgot-organization-code"
-                type="text"
-                value={organizationCode}
-                onChange={(event) => setOrganizationCode(event.target.value)}
-                autoComplete="organization"
-                placeholder="e.g. ACME"
-              />
-              <span className="auth-help-text">
-                Required only when the same email is registered with more than
-                one organization.
-              </span>
-            </div>
-          ) : null}
+          <div className="auth-field">
+            <label htmlFor="forgot-organization-code">Organization Code (optional)</label>
+            <input
+              id="forgot-organization-code"
+              type="text"
+              value={organizationCode}
+              onChange={(event) => setOrganizationCode(event.target.value.toUpperCase())}
+              autoComplete="organization"
+              placeholder="e.g. ACME"
+            />
+            <span className="auth-help-text">
+              Enter this if the same email is registered with more than one
+              organization. The response is the same whether or not an account
+              exists.
+            </span>
+          </div>
 
           <button type="submit" className="auth-submit-btn" disabled={loading}>
-            {loading
-              ? "Sending..."
-              : showOrganizationCode
-              ? "Send Reset Code"
-              : "Continue"}
+            {loading ? "Sending..." : "Send Reset Code"}
           </button>
         </form>
 

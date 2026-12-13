@@ -362,7 +362,9 @@ function CostCentersSection({ lockedBranchId }) {
               render: (cc) => (
                 <>
                   <div className="fw-semibold text-dark">{cc.costCenterName}</div>
-                  <div className="small font-monospace text-muted">{cc.costCenterCode}</div>
+                  <span className="badge bg-light text-secondary border font-monospace fw-normal mt-1">
+                    {cc.costCenterCode || "—"}
+                  </span>
                 </>
               ),
             },
@@ -499,10 +501,9 @@ function CostCentersSection({ lockedBranchId }) {
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label>Cost Center Code <span className="text-danger">*</span></Form.Label>
+                  <Form.Label>Cost Center Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
                   <Form.Control
-                    required
-                    placeholder="e.g. CC-RND-01"
+                    placeholder="Auto — e.g. CC-RND-01"
                     value={formData.costCenterCode}
                     onChange={(e) => setFormData({ ...formData, costCenterCode: e.target.value.toUpperCase() })}
                   />

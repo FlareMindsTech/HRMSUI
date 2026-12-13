@@ -1162,6 +1162,8 @@ export const DEFAULT_ONBOARDING_POLICY = Object.freeze({
   },
   requireHrChecklistBeforeComplete: true,
   requireDocumentVerification: false,
+  requireDepartmentOnOnboarding: false,
+  requireDesignationOnOnboarding: false,
 });
 
 /**

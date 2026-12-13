@@ -18,6 +18,7 @@ import {
   fetchTeamAttendanceToday,
 } from '../../Api/Attendance/attendance';
 import { fetchOnboardings } from '../../Api/Hr/hr';
+import SetupChecklist from '../../Components/Organisation/SetupChecklist';
 import { fetchLeaveBalanceApi, fetchAllLeavesApi, fetchMyLeavesApi } from '../../Api/leave/leave';
 import { getPendingApprovals } from '../../services/approvalWorkflowService';
 import { getMyProjectsApi } from '../../Api/Project/project';
@@ -506,7 +507,10 @@ function Dashboard() {
           </div>
         </div>
 
-        {/* ── 2. Hero Card: "Your day" (only for roles allowed to punch) ── */}
+        {/* ── 2. Progressive organization setup checklist ── */}
+        <SetupChecklist />
+
+        {/* ── 3. Hero Card: "Your day" (only for roles allowed to punch) ── */}
         {canPunch && (
           <div className="th-cd-hero mb-4">
             <div className="th-cd-hero-bg-ring" />

@@ -530,7 +530,7 @@ function TeamsSection({ lockedBranchId }) {
               render: (team) => (
                 <div className="team-cell">
                   <div className="team-cell-primary">{team.teamName}</div>
-                  <div className="team-cell-code">{team.teamCode}</div>
+                  <div className="team-cell-code">{team.teamCode || "—"}</div>
                 </div>
               ),
             },
@@ -802,14 +802,13 @@ function TeamsSection({ lockedBranchId }) {
               <Col md={6}>
                 <Form.Group controlId="team-code">
                   <label className="team-modal-label" htmlFor="team-code">
-                    Team Code <span className="text-danger">*</span>
+                    Team Code <span className="text-muted extra-small">(auto-generated when blank)</span>
                   </label>
                   <input
                     id="team-code"
                     type="text"
-                    required
                     className="team-modal-input font-monospace text-uppercase"
-                    placeholder="e.g. CORE-PLAT"
+                    placeholder="Auto — e.g. CORE-PLAT"
                     value={formData.teamCode}
                     onChange={(e) =>
                       setFormData({ ...formData, teamCode: e.target.value.toUpperCase() })

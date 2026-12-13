@@ -304,7 +304,9 @@ function JobGradesSection({ lockedBranchId }) {
               render: (g) => (
                 <>
                   <div className="fw-semibold text-dark">{g.gradeName}</div>
-                  <div className="small font-monospace text-muted">{g.gradeCode}</div>
+                  <span className="badge bg-light text-secondary border font-monospace fw-normal mt-1">
+                    {g.gradeCode || "—"}
+                  </span>
                 </>
               ),
             },
@@ -473,10 +475,9 @@ function JobGradesSection({ lockedBranchId }) {
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label>Grade Code <span className="text-danger">*</span></Form.Label>
+                  <Form.Label>Grade Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
                   <Form.Control
-                    required
-                    placeholder="e.g. GR-04"
+                    placeholder="Auto — e.g. GR-04"
                     value={formData.gradeCode}
                     onChange={(e) => setFormData({ ...formData, gradeCode: e.target.value.toUpperCase() })}
                   />

@@ -7,6 +7,7 @@ import {
   FaShieldAlt,
   FaMapMarkerAlt,
   FaSitemap,
+  FaCalendarAlt,
   FaCrown,
   FaCheckCircle,
   FaArrowRight,
@@ -479,57 +480,58 @@ const STEP_LABELS = [
   { num: 1, label: "Entity & Brand", subtitle: "Legal identity, logo and brand essentials", icon: FaBuilding },
   { num: 2, label: "Tax & Compliance", subtitle: "GST, PAN, TAN and statutory registrations", icon: FaShieldAlt },
   { num: 3, label: "HQ & Localization", subtitle: "Head Office address, timezone and locale", icon: FaMapMarkerAlt },
-  { num: 4, label: "HQ Structure & Policies", subtitle: "Departments, roles, shifts and leave rules", icon: FaSitemap },
-  { num: 5, label: "Owner & Launch", subtitle: "Permanent Owner and final go-live", icon: FaCrown },
+  { num: 4, label: "Org Structure", subtitle: "Departments, designations and teams", icon: FaSitemap },
+  { num: 5, label: "Shifts & Policies", subtitle: "Shifts, calendars, holidays and leave types", icon: FaCalendarAlt },
+  { num: 6, label: "Owner & Launch", subtitle: "Permanent Owner and final go-live", icon: FaCrown },
 ];
 
-/** One-click standard templates for the mandatory Head Office masters. */
+/**
+ * One-click standard templates for Head Office masters. Every master is
+ * optional; templates only save time when the Owner wants them.
+ */
 export const HQ_STANDARD_PRESETS = {
   departments: [
-    { name: "Human Resources", code: "HR" },
-    { name: "Operations", code: "OPS" },
-    { name: "Finance", code: "FIN" },
+    { name: "Human Resources" },
+    { name: "Operations" },
+    { name: "Finance" },
   ],
   designations: [
-    { name: "Manager", code: "MGR" },
-    { name: "Executive", code: "EXEC" },
+    { name: "Manager" },
+    { name: "Executive" },
   ],
-  teams: [{ name: "Core Team", code: "CORE" }],
-  shifts: [{ name: "General Shift", code: "GEN", startTime: "09:00", endTime: "18:00" }],
+  teams: [{ name: "Core Team" }],
+  shifts: [{ name: "General Shift", startTime: "09:00", endTime: "18:00" }],
   workCalendars: [{
     name: "Standard 5-Day Week",
-    code: "STD5",
     workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
   }],
-  holidayCalendars: [{ name: "National Holidays", code: "NHOL", year: String(new Date().getFullYear()) }],
+  holidayCalendars: [{ name: "National Holidays", year: String(new Date().getFullYear()) }],
   leaveTypes: [
-    { name: "Casual Leave", code: "CL", category: "CASUAL" },
-    { name: "Sick Leave", code: "SL", category: "SICK" },
-    { name: "Earned Leave", code: "EL", category: "EARNED" },
+    { name: "Casual Leave", category: "CASUAL" },
+    { name: "Sick Leave", category: "SICK" },
+    { name: "Earned Leave", category: "EARNED" },
   ],
 };
 
-export const DEFAULT_LEAVE_ENTITLEMENTS = { CL: 12, SL: 10, EL: 15 };
+export const DEFAULT_LEAVE_ENTITLEMENTS = { "Casual Leave": 12, "Sick Leave": 10, "Earned Leave": 15 };
 
 const MASTER_SECTIONS = [
   {
     key: "departments",
     label: "Departments",
-    required: true,
+    required: false,
     grid: "two",
     fields: [
       { key: "name", label: "Department Name", placeholder: "e.g. Human Resources" },
-      { key: "code", label: "Code", placeholder: "e.g. HR" },
     ],
   },
   {
     key: "designations",
     label: "Designations",
-    required: true,
+    required: false,
     grid: "three",
     fields: [
       { key: "name", label: "Designation Name", placeholder: "e.g. Manager" },
-      { key: "code", label: "Code", placeholder: "e.g. MGR" },
       { key: "departmentCode", label: "Department" },
     ],
   },
@@ -540,18 +542,16 @@ const MASTER_SECTIONS = [
     grid: "three",
     fields: [
       { key: "name", label: "Team Name", placeholder: "e.g. Operations Team" },
-      { key: "code", label: "Code", placeholder: "e.g. OPS_TEAM" },
       { key: "departmentCode", label: "Department" },
     ],
   },
   {
     key: "shifts",
     label: "Shifts",
-    required: true,
+    required: false,
     grid: "four",
     fields: [
       { key: "name", label: "Shift Name", placeholder: "e.g. General Shift" },
-      { key: "code", label: "Code", placeholder: "e.g. GEN" },
       { key: "startTime", label: "Start Time", type: "time" },
       { key: "endTime", label: "End Time", type: "time" },
     ],
@@ -559,70 +559,96 @@ const MASTER_SECTIONS = [
   {
     key: "workCalendars",
     label: "Work Calendar",
-    required: true,
+    required: false,
     grid: "two",
     fields: [
       { key: "name", label: "Calendar Name", placeholder: "e.g. Standard 5-Day Week" },
-      { key: "code", label: "Code", placeholder: "e.g. STD5" },
     ],
   },
   {
     key: "holidayCalendars",
     label: "Holiday Calendar",
-    required: true,
+    subtitle: "Company-wide closed days (public holidays & festivals). Everyone gets these days off automatically.",
+    required: false,
     grid: "three",
     fields: [
-      { key: "name", label: "Calendar Name", placeholder: "e.g. National Holidays" },
-      { key: "code", label: "Code", placeholder: "e.g. NHOL" },
+      { key: "name", label: "Calendar Name", placeholder: "e.g. 2026 Office Holidays" },
       { key: "year", label: "Year", type: "number", placeholder: String(new Date().getFullYear()) },
     ],
   },
   {
     key: "leaveTypes",
     label: "Leave Types",
-    required: true,
+    required: false,
     grid: "four",
     fields: [
       { key: "name", label: "Leave Name", placeholder: "e.g. Casual Leave" },
-      { key: "code", label: "Code", placeholder: "e.g. CL" },
       { key: "category", label: "Category", type: "category" },
       { key: "daysPerYear", label: "Days / Year", type: "days" },
     ],
   },
 ];
 
+const CURRENT_YEAR = new Date().getFullYear();
+const HOLIDAY_YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => CURRENT_YEAR - 1 + i);
+
 const PART_A_KEYS = ["departments", "designations", "teams"];
 const PART_B_KEYS = ["shifts", "workCalendars", "holidayCalendars", "leaveTypes"];
-const MANDATORY_MASTER_KEYS = [
-  "departments",
-  "designations",
-  "shifts",
-  "workCalendars",
-  "holidayCalendars",
-  "leaveTypes",
-];
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const WEEKDAY_SHORT = { Monday: "Mon", Tuesday: "Tue", Wednesday: "Wed", Thursday: "Thu", Friday: "Fri", Saturday: "Sat", Sunday: "Sun" };
 
 const LEAVE_CATEGORIES = ["CASUAL", "SICK", "EARNED", "UNPAID", "MATERNITY", "PATERNITY", "COMPENSATORY", "OTHER"];
 
+const INDIA_NATIONAL_HOLIDAY_TEMPLATE = [
+  { monthDay: "01-26", name: "Republic Day", type: "NATIONAL" },
+  { monthDay: "03-04", name: "Holi", type: "REGIONAL" },
+  { monthDay: "04-03", name: "Good Friday", type: "NATIONAL" },
+  { monthDay: "08-15", name: "Independence Day", type: "NATIONAL" },
+  { monthDay: "10-02", name: "Gandhi Jayanti", type: "NATIONAL" },
+  { monthDay: "11-08", name: "Diwali", type: "REGIONAL" },
+  { monthDay: "12-25", name: "Christmas", type: "NATIONAL" },
+];
+
+const resolveCalendarYear = (rawYear) => {
+  const parsed = Number.parseInt(String(rawYear || "").trim(), 10);
+  return Number.isFinite(parsed) && parsed >= 2000 && parsed <= 2100
+    ? parsed
+    : new Date().getFullYear();
+};
+
+const buildIndiaHolidaysForYear = (rawYear) => {
+  const yr = resolveCalendarYear(rawYear);
+  return INDIA_NATIONAL_HOLIDAY_TEMPLATE.map((item) => ({
+    date: `${yr}-${item.monthDay}`,
+    name: item.name,
+    type: item.type,
+  }));
+};
+
+const SETUP_HOLIDAY_TYPES = [
+  { value: "NATIONAL", label: "National" },
+  { value: "REGIONAL", label: "Regional / Festival" },
+  { value: "COMPANY_HOLIDAY", label: "Company" },
+  { value: "OPTIONAL", label: "Optional" },
+];
+
 const createBlankMasterRow = (key) => {
   if (key === "shifts") {
-    return { name: "", code: "", startTime: "09:00", endTime: "18:00" };
+    return { name: "", startTime: "09:00", endTime: "18:00" };
   }
   if (key === "workCalendars") {
-    return { name: "", code: "", workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] };
+    return { name: "", workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] };
   }
   if (key === "holidayCalendars") {
-    return { name: "", code: "", year: String(new Date().getFullYear()) };
+    return { name: "", year: String(new Date().getFullYear()), holidays: [] };
   }
   if (key === "leaveTypes") {
-    return { name: "", code: "", category: "CASUAL", daysPerYear: 12 };
+    return { name: "", category: "CASUAL", daysPerYear: 12 };
   }
   if (key === "designations" || key === "teams") {
-    return { name: "", code: "", departmentCode: "" };
+    return { name: "", departmentCode: "" };
   }
-  return { name: "", code: "" };
+  return { name: "" };
 };
 
 const emptyMasters = () => ({
@@ -636,17 +662,9 @@ const emptyMasters = () => ({
   leaveEntitlements: {},
 });
 
-const createInitialMasters = () => ({
-  ...emptyMasters(),
-  departments: [createBlankMasterRow("departments")],
-  designations: [createBlankMasterRow("designations")],
-  teams: [],
-  shifts: [createBlankMasterRow("shifts")],
-  workCalendars: [createBlankMasterRow("workCalendars")],
-  holidayCalendars: [createBlankMasterRow("holidayCalendars")],
-  leaveTypes: [createBlankMasterRow("leaveTypes")],
-  leaveEntitlements: {},
-});
+// Masters start empty: the Owner can skip them and add them later from the
+// dashboard setup checklist. Empty starter rows are never sent.
+const createInitialMasters = () => emptyMasters();
 
 const INITIAL_FORM = {
   // Step 1 — Entity & Brand Identity
@@ -687,7 +705,7 @@ const INITIAL_FORM = {
   timeZone: "Asia/Kolkata",
   financialYearStart: "04-01",
   locationName: DEFAULT_LOCATION_NAME,
-  locationCode: "HQ-LOC",
+  locationCode: "",
   locationAddress: "",
   latitude: "",
   longitude: "",
@@ -708,12 +726,7 @@ const readStoredForm = () => {
       ...emptyMasters(),
       ...(parsed.masters || {}),
     };
-    // Ensure mandatory sections always expose at least one empty starter row.
-    MANDATORY_MASTER_KEYS.forEach((key) => {
-      if (!Array.isArray(masters[key]) || masters[key].length === 0) {
-        masters[key] = [createBlankMasterRow(key)];
-      }
-    });
+    // No starter rows: every master is optional and blank rows are discarded.
     if (!masters.leaveEntitlements || typeof masters.leaveEntitlements !== "object") {
       masters.leaveEntitlements = {};
     }
@@ -762,7 +775,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   const [stage, setStage] = useState(() => sessionStorage.getItem("org_setup_stage") || "welcome");
   const [currentStep, setCurrentStep] = useState(() => {
     const saved = parseInt(sessionStorage.getItem("org_setup_step") || "1", 10);
-    return saved >= 1 && saved <= 5 ? saved : 1;
+    return saved >= 1 && saved <= 6 ? saved : 1;
   });
   const [formData, setFormData] = useState(readStoredForm);
   const [ownerForm, setOwnerForm] = useState(() => ({
@@ -778,6 +791,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   const [validationErrors, setValidationErrors] = useState({});
   const [logoError, setLogoError] = useState("");
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [expandedHolidayCalendars, setExpandedHolidayCalendars] = useState({ 0: true });
   const fileInputRef = useRef(null);
   const logoFileRef = useRef(null);
 
@@ -1180,7 +1194,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
           ...(place
             ? {
                 locationName: place.name || prev.locationName || DEFAULT_LOCATION_NAME,
-                locationCode: place.id ? String(place.id) : prev.locationCode || "HQ-LOC",
               }
             : {}),
         };
@@ -1228,25 +1241,28 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   };
 
   const setStepPersisted = (next) => {
-    const step = Math.max(1, Math.min(5, next));
+    const step = Math.max(1, Math.min(6, next));
     setCurrentStep(step);
     sessionStorage.setItem("org_setup_step", String(step));
   };
 
   const updateMasterRow = (key, index, field, value) => {
-    const normalizedValue =
-      field === "code" ? String(value || "").toUpperCase().replace(/\s+/g, "_") : value;
     setFormData((prev) => {
       const rows = (prev.masters[key] || []).map((row, i) =>
-        i === index ? { ...row, [field]: normalizedValue } : row
+        i === index ? { ...row, [field]: value } : row
       );
       const nextMasters = { ...prev.masters, [key]: rows };
-      if (key === "leaveTypes" && field === "code" && normalizedValue) {
+      if (key === "leaveTypes" && field === "name") {
         const currentRow = rows[index] || {};
-        nextMasters.leaveEntitlements = {
-          ...(prev.masters.leaveEntitlements || {}),
-          [normalizedValue]: Number(currentRow.daysPerYear ?? 12),
-        };
+        const previousName = String(prev.masters.leaveTypes?.[index]?.name || "").trim();
+        const entitlements = { ...(prev.masters.leaveEntitlements || {}) };
+        if (previousName && entitlements[previousName] !== undefined) {
+          delete entitlements[previousName];
+        }
+        if (String(value || "").trim()) {
+          entitlements[String(value).trim()] = Number(currentRow.daysPerYear ?? 12);
+        }
+        nextMasters.leaveEntitlements = entitlements;
       }
       return persistForm({ ...prev, masters: nextMasters });
     });
@@ -1255,10 +1271,16 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
 
   const addMasterRow = (key) => {
     const blankRow = createBlankMasterRow(key);
+    let addedIndex = 0;
     setFormData((prev) => {
-      const rows = [...(prev.masters[key] || []), blankRow];
+      const currentRows = prev.masters[key] || [];
+      addedIndex = currentRows.length;
+      const rows = [...currentRows, blankRow];
       return persistForm({ ...prev, masters: { ...prev.masters, [key]: rows } });
     });
+    if (key === "holidayCalendars") {
+      setExpandedHolidayCalendars((prev) => ({ ...prev, [addedIndex]: true }));
+    }
     if (validationErrors[key]) clearFieldErrors([key]);
   };
 
@@ -1267,6 +1289,17 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       const rows = (prev.masters[key] || []).filter((_, i) => i !== index);
       return persistForm({ ...prev, masters: { ...prev.masters, [key]: rows } });
     });
+    if (key === "holidayCalendars") {
+      setExpandedHolidayCalendars((prev) => {
+        const next = {};
+        Object.entries(prev).forEach(([k, v]) => {
+          const num = Number(k);
+          if (num < index) next[num] = v;
+          else if (num > index) next[num - 1] = v;
+        });
+        return next;
+      });
+    }
   };
 
   const toggleWorkingDay = (index, day) => {
@@ -1284,9 +1317,9 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     });
   };
 
-  const updateLeaveEntitlement = (index, code, value) => {
+  const updateLeaveEntitlement = (index, name, value) => {
     const numericVal = value === "" ? "" : Number(value);
-    const key = String(code || "").trim().toUpperCase();
+    const key = String(name || "").trim();
     setFormData((prev) => {
       const rows = (prev.masters.leaveTypes || []).map((row, i) =>
         i === index ? { ...row, daysPerYear: numericVal } : row
@@ -1302,6 +1335,90 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
         },
       });
     });
+  };
+
+  const addHolidayDateRow = (calIndex) => {
+    setFormData((prev) => {
+      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
+        if (i !== calIndex) return row;
+        const yearStr = String(row.year || new Date().getFullYear());
+        const existingHolidays = Array.isArray(row.holidays) ? row.holidays : [];
+        return {
+          ...row,
+          holidays: [...existingHolidays, { date: `${yearStr}-01-01`, name: "", type: "NATIONAL" }],
+        };
+      });
+      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
+    });
+  };
+
+  const updateHolidayDateRow = (calIndex, holidayIndex, field, value) => {
+    setFormData((prev) => {
+      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
+        if (i !== calIndex) return row;
+        const nextHolidays = (row.holidays || []).map((h, hIdx) =>
+          hIdx === holidayIndex ? { ...h, [field]: value } : h
+        );
+        return { ...row, holidays: nextHolidays };
+      });
+      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
+    });
+  };
+
+  const removeHolidayDateRow = (calIndex, holidayIndex) => {
+    setFormData((prev) => {
+      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
+        if (i !== calIndex) return row;
+        return {
+          ...row,
+          holidays: (row.holidays || []).filter((_, hIdx) => hIdx !== holidayIndex),
+        };
+      });
+      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
+    });
+  };
+
+  const applyIndiaNationalHolidays = (calIndex) => {
+    let appliedYear = new Date().getFullYear();
+    setFormData((prev) => {
+      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
+        if (i !== calIndex) return row;
+        appliedYear = resolveCalendarYear(row.year);
+        const presets = buildIndiaHolidaysForYear(appliedYear);
+        const existing = Array.isArray(row.holidays) ? row.holidays : [];
+        const existingDates = new Set(existing.map((h) => h.date));
+        const merged = [
+          ...existing.filter((h) => h.date || h.name),
+          ...presets.filter((h) => !existingDates.has(h.date)).map((h) => ({ ...h })),
+        ].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+        return {
+          ...row,
+          year: String(row.year || appliedYear),
+          holidays: merged,
+        };
+      });
+      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
+    });
+    toast.success(`India ${appliedYear} National Holidays added. You can edit or remove any row before saving.`);
+  };
+
+  const syncHolidayDatesToYear = (calIndex, targetYear) => {
+    const yr = resolveCalendarYear(targetYear);
+    setFormData((prev) => {
+      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
+        if (i !== calIndex) return row;
+        const nextHolidays = (row.holidays || []).map((h) => {
+          const dStr = String(h?.date || "").trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(dStr)) {
+            return { ...h, date: `${yr}-${dStr.slice(5)}` };
+          }
+          return h;
+        });
+        return { ...row, year: String(yr), holidays: nextHolidays };
+      });
+      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
+    });
+    toast.success(`Holiday dates updated to ${yr}.`);
   };
 
   const handleLogoFileChange = async (e) => {
@@ -1451,9 +1568,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       if (!String(formData.locationName || "").trim()) {
         errs.locationName = "HQ Workplace Location name is required.";
       }
-      if (!String(formData.locationCode || "").trim()) {
-        errs.locationCode = "HQ Workplace Location code is required.";
-      }
 
       if (locationMode === "gps") {
         const latValid = isCoordinate(formData.latitude, -90, 90);
@@ -1491,17 +1605,38 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     }
 
     if (step === 4) {
-      for (const section of MASTER_SECTIONS) {
-        const rows = formData.masters[section.key] || [];
-        if (section.required && rows.length === 0) {
-          errs[section.key] = `Add at least one ${section.label.toLowerCase()} entry (or apply the standard defaults).`;
-        } else if (rows.some((row) => !String(row.name || "").trim() || !String(row.code || "").trim())) {
-          errs[section.key] = `Every ${section.label.toLowerCase()} entry needs a name and a code.`;
+      for (const section of MASTER_SECTIONS.filter((s) => PART_A_KEYS.includes(s.key))) {
+        // Every master is optional. Rows without a name are treated as empty
+        // starter rows and ignored by both the UI and the backend.
+        const rows = (formData.masters[section.key] || []).filter((row) =>
+          String(row.name || "").trim()
+        );
+        if (rows.some((row) => !String(row.name || "").trim())) {
+          errs[section.key] = `Every ${section.label.toLowerCase()} entry needs a name.`;
         }
       }
     }
 
     if (step === 5) {
+      for (const section of MASTER_SECTIONS.filter((s) => PART_B_KEYS.includes(s.key))) {
+        const rows = (formData.masters[section.key] || []).filter((row) =>
+          String(row.name || "").trim()
+        );
+        if (rows.some((row) => !String(row.name || "").trim())) {
+          errs[section.key] = `Every ${section.label.toLowerCase()} entry needs a name.`;
+        } else if (
+          section.key === "holidayCalendars" &&
+          rows.some((row) => {
+            const yr = Number.parseInt(String(row.year || "").trim(), 10);
+            return !Number.isFinite(yr) || yr < 2000 || yr > 2100;
+          })
+        ) {
+          errs[section.key] = "Please select a valid 4-digit year for every holiday calendar.";
+        }
+      }
+    }
+
+    if (step === 6) {
       if (!String(ownerForm.firstName || "").trim()) {
         errs.ownerFirstName = "First Name is required.";
       }
@@ -1518,7 +1653,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       "Entity & Brand Identity",
       "Tax & Compliance",
       "HQ & Localization",
-      "HQ Structure & Policies",
+      "Organization Structure",
+      "Shifts, Calendars & Leave Policies",
       "Owner Confirmation",
     ];
     const summary =
@@ -1640,13 +1776,16 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       ownerLastName: String(ownerForm.lastName || "").trim(),
       ownerEmail: ownerEmail.toLowerCase(),
       ownerMobileNo: ownerMobile,
+      skipDefaultMasters: true,
+      shifts: formData.masters.shifts,
+      workCalendars: formData.masters.workCalendars,
     };
   };
 
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
     if (loading) return;
-    for (let step = 1; step <= 5; step += 1) {
+    for (let step = 1; step <= 6; step += 1) {
       const stepErrs = getStepValidationErrors(step);
       if (Object.keys(stepErrs).length > 0) {
         setValidationErrors(stepErrs);
@@ -1729,15 +1868,42 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
         );
       }
 
-      // Mandatory HQ masters — saved under the organization's Head Office branch.
+      // Optional HQ masters — saved under the organization's Head Office branch.
       const resolvedAttendanceMode = getResolvedAttendanceMode();
       const computedEntitlements = { ...(formData.masters.leaveEntitlements || {}) };
       (formData.masters.leaveTypes || []).forEach((row) => {
-        const code = String(row?.code || "").trim().toUpperCase();
-        if (code && row?.daysPerYear !== undefined && row?.daysPerYear !== "") {
-          computedEntitlements[code] = Number(row.daysPerYear);
+        const name = String(row?.name || "").trim();
+        if (name && row?.daysPerYear !== undefined && row?.daysPerYear !== "") {
+          computedEntitlements[name] = Number(row.daysPerYear);
         }
       });
+      // A workplace location is meaningful only when attendance verification is
+      // active. Manual/standard attendance skips the location master entirely.
+      const shouldSendLocation = locationMode !== "manual";
+      const locationPayload = shouldSendLocation
+        ? {
+            locationName: formData.locationName.trim() || DEFAULT_LOCATION_NAME,
+            locationCode: formData.locationCode.trim().toUpperCase(),
+            locationAddress: formData.workplaceAddress?.trim() || formData.locationAddress?.trim() || formData.address.trim(),
+            address: formData.workplaceAddress?.trim() || formData.locationAddress?.trim() || formData.address.trim(),
+            city: formData.city.trim(),
+            state: formData.state.trim(),
+            country: formData.country.trim(),
+            pincode: formData.pincode.trim(),
+            latitude:
+              resolvedAttendanceMode === "GEOFENCE" && formData.latitude !== ""
+                ? Number(formData.latitude)
+                : undefined,
+            longitude:
+              resolvedAttendanceMode === "GEOFENCE" && formData.longitude !== ""
+                ? Number(formData.longitude)
+                : undefined,
+            radiusMeters: Number(formData.radiusMeters || 200),
+            staticIp: resolvedAttendanceMode === "STATIC_IP" ? formData.staticIp?.trim() || "" : "",
+            verificationMode: resolvedAttendanceMode,
+            timeZone: formData.timeZone,
+          }
+        : null;
       await saveHeadOfficeSetup({
         organizationId: orgId,
         headOfficeBranchId:
@@ -1755,28 +1921,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
         financialYearStart: formData.financialYearStart,
         attendanceMode: resolvedAttendanceMode,
         attendanceVerificationMode: resolvedAttendanceMode,
-        location: {
-          locationName: formData.locationName.trim() || DEFAULT_LOCATION_NAME,
-          locationCode: (formData.locationCode.trim() || "HQ-LOC").toUpperCase(),
-          locationAddress: formData.workplaceAddress?.trim() || formData.locationAddress?.trim() || formData.address.trim(),
-          address: formData.workplaceAddress?.trim() || formData.locationAddress?.trim() || formData.address.trim(),
-          city: formData.city.trim(),
-          state: formData.state.trim(),
-          country: formData.country.trim(),
-          pincode: formData.pincode.trim(),
-          latitude:
-            resolvedAttendanceMode === "GEOFENCE" && formData.latitude !== ""
-              ? Number(formData.latitude)
-              : undefined,
-          longitude:
-            resolvedAttendanceMode === "GEOFENCE" && formData.longitude !== ""
-              ? Number(formData.longitude)
-              : undefined,
-          radiusMeters: Number(formData.radiusMeters || 200),
-          staticIp: resolvedAttendanceMode === "STATIC_IP" ? formData.staticIp?.trim() || "" : "",
-          verificationMode: resolvedAttendanceMode,
-          timeZone: formData.timeZone,
-        },
+        ...(locationPayload ? { location: locationPayload } : {}),
         ...formData.masters,
         leaveEntitlements: computedEntitlements,
       });
@@ -1867,29 +2012,25 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     const section = MASTER_SECTIONS.find((item) => item.key === key);
     if (!section) return null;
     const rows = formData.masters[key] || [];
-    const complete =
-      rows.length > 0 &&
-      !rows.some((row) => !String(row.name || "").trim() || !String(row.code || "").trim());
-    const statusText = complete
-      ? `${rows.length} ready`
-      : section.required
-        ? "Required"
-        : "Optional";
+    const filledRows = rows.filter((row) => String(row.name || "").trim());
+    const complete = filledRows.length > 0;
+    const statusText = complete ? `${filledRows.length} ready` : "Optional";
     const hasSectionError = Boolean(validationErrors[key]);
     const departments = formData.masters.departments || [];
 
     return (
       <div className={`org-master-section${hasSectionError ? " has-error" : ""}`} key={key}>
         <div className="org-master-section-header">
-          <div className="d-flex align-items-center gap-2 flex-wrap">
-            <span className="fw-bold text-dark small">{section.label}</span>
-            {section.required ? (
-              <span className="text-danger extra-small">* required</span>
-            ) : (
-              <span className="text-muted extra-small">(optional)</span>
+          <div>
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <span className="fw-bold text-dark small">{section.label}</span>
+              <span className="text-muted extra-small">(optional — code generated automatically)</span>
+            </div>
+            {section.subtitle && (
+              <div className="text-muted extra-small mt-1">{section.subtitle}</div>
             )}
           </div>
-          <span className={`org-master-status ${complete ? "is-complete" : section.required ? "is-required" : "is-optional"}`}>
+          <span className={`org-master-status ${complete ? "is-complete" : "is-optional"}`}>
             {statusText}
           </span>
         </div>
@@ -1900,7 +2041,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
           </div>
         )}
 
-        {rows.length > 0 && (
+        {key !== "holidayCalendars" && rows.length > 0 && (
           <div className={`org-master-grid org-master-grid--${section.grid} org-master-head`}>
             {section.fields.map((field) => <span key={field.key}>{field.label}</span>)}
             <span>Action</span>
@@ -1911,7 +2052,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
           <div className="org-master-empty">No {section.label.toLowerCase()} added yet — click Add below if needed.</div>
         )}
 
-        {rows.map((row, index) => (
+        {key !== "holidayCalendars" && rows.map((row, index) => (
           <div className={`org-master-grid org-master-grid--${section.grid} org-master-row`} key={`${key}-${index}`}>
             {section.fields.map((field) => {
               if (field.type === "category") {
@@ -1932,7 +2073,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 const daysVal =
                   row.daysPerYear !== undefined
                     ? row.daysPerYear
-                    : (formData.masters.leaveEntitlements || {})[row.code] ?? 12;
+                    : (formData.masters.leaveEntitlements || {})[row.name?.trim()] ?? 12;
                 return (
                   <Form.Control
                     key={field.key}
@@ -1941,7 +2082,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                     min="0"
                     value={daysVal}
                     placeholder="12"
-                    onChange={(e) => updateLeaveEntitlement(index, row.code, e.target.value)}
+                    onChange={(e) => updateLeaveEntitlement(index, row.name?.trim(), e.target.value)}
                   />
                 );
               }
@@ -1955,23 +2096,22 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                   >
                     <option value="">All / General</option>
                     {departments
-                      .filter((department) => String(department?.name || "").trim() || String(department?.code || "").trim())
+                      .filter((department) => String(department?.name || "").trim())
                       .map((department, departmentIndex) => (
-                        <option key={`${department.code}-${departmentIndex}`} value={department.code}>
-                          {department.name || department.code} {department.code ? `(${department.code})` : ""}
+                        <option key={`${department.name}-${departmentIndex}`} value={department.name}>
+                          {department.name}
                         </option>
                       ))}
                   </Form.Select>
                 );
               }
               const isRequiredInputInvalid =
-                hasSectionError && (field.key === "name" || field.key === "code") && !String(row[field.key] || "").trim();
+                hasSectionError && field.key === "name" && !String(row[field.key] || "").trim();
               return (
                 <Form.Control
                   key={field.key}
                   size="sm"
                   type={field.type || "text"}
-                  className={field.key === "code" ? "font-monospace text-uppercase" : ""}
                   isInvalid={isRequiredInputInvalid}
                   value={row[field.key] || ""}
                   placeholder={field.placeholder || field.label}
@@ -2007,6 +2147,188 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
             </div>
           </div>
         ))}
+
+        {key === "holidayCalendars" && rows.map((row, index) => {
+          const calHolidays = Array.isArray(row.holidays) ? row.holidays : [];
+          const targetYear = resolveCalendarYear(row.year);
+          const hasMismatchedYear = calHolidays.some((h) => {
+            const dStr = String(h?.date || "").trim();
+            return /^\d{4}-\d{2}-\d{2}$/.test(dStr) && dStr.slice(0, 4) !== String(targetYear);
+          });
+          const isDatesExpanded =
+            expandedHolidayCalendars[index] !== undefined
+              ? expandedHolidayCalendars[index]
+              : index === 0 || calHolidays.length > 0;
+          const isNameInvalid = hasSectionError && !String(row.name || "").trim();
+
+          return (
+            <div className="org-setup-holiday-card" key={`${key}-card-${index}`}>
+              <div className="org-setup-holiday-card-head">
+                <div className="org-setup-holiday-card-title-row">
+                  <span className="org-setup-holiday-card-badge">Calendar #{index + 1}</span>
+                  <span className="extra-small text-muted">
+                    {row.name?.trim() || "Configure calendar name, year & holiday dates"}
+                  </span>
+                </div>
+
+                <div className={`org-master-grid org-master-grid--${section.grid} org-master-head`}>
+                  <span>Calendar Name</span>
+                  <span>Year</span>
+                  <span>Action</span>
+                </div>
+
+                <div className={`org-master-grid org-master-grid--${section.grid} org-master-row mb-0`}>
+                  <Form.Control
+                    size="sm"
+                    type="text"
+                    isInvalid={isNameInvalid}
+                    value={row.name || ""}
+                    placeholder="e.g. 2026 Office Holidays"
+                    onChange={(e) => updateMasterRow(key, index, "name", e.target.value)}
+                    aria-label={`Calendar #${index + 1} Name`}
+                  />
+                  <Form.Select
+                    size="sm"
+                    value={String(targetYear)}
+                    onChange={(e) => updateMasterRow(key, index, "year", e.target.value)}
+                    aria-label={`Calendar #${index + 1} Year`}
+                  >
+                    {(!HOLIDAY_YEAR_OPTIONS.includes(targetYear)
+                      ? [targetYear, ...HOLIDAY_YEAR_OPTIONS].sort((a, b) => a - b)
+                      : HOLIDAY_YEAR_OPTIONS
+                    ).map((yr) => (
+                      <option key={yr} value={String(yr)}>{yr}</option>
+                    ))}
+                  </Form.Select>
+                  <Button
+                    variant="outline-danger"
+                    size="sm"
+                    icon={FaTrash}
+                    ariaLabel={`Remove Calendar #${index + 1}`}
+                    disabled={section.required && rows.length <= 1}
+                    onClick={() => removeMasterRow(key, index)}
+                  />
+                </div>
+              </div>
+
+              <div className="org-setup-holiday-dates-box org-setup-holiday-dates-box--inside">
+                <button
+                  type="button"
+                  className="org-setup-holiday-dates-toggle"
+                  onClick={() =>
+                    setExpandedHolidayCalendars((prev) => ({
+                      ...prev,
+                      [index]: !isDatesExpanded,
+                    }))
+                  }
+                  aria-expanded={isDatesExpanded}
+                >
+                  <span className="d-inline-flex align-items-center gap-2">
+                    {isDatesExpanded ? <FaChevronDown size={11} /> : <FaChevronRight size={11} />}
+                    <span>
+                      Holiday Dates for <strong>{row.name?.trim() || `Calendar #${index + 1}`}</strong>
+                    </span>
+                  </span>
+                  <span className="d-inline-flex align-items-center gap-2">
+                    <span className="org-setup-holiday-count-pill">
+                      {calHolidays.length} {calHolidays.length === 1 ? "date" : "dates"}
+                    </span>
+                    <span className="org-setup-holiday-toggle-label">
+                      {isDatesExpanded ? "Hide Dates" : "Edit Dates"}
+                    </span>
+                  </span>
+                </button>
+
+                {isDatesExpanded && (
+                  <div className="org-setup-holiday-dates-body">
+                    <div className="org-setup-holiday-actions">
+                      <button
+                        type="button"
+                        className="org-setup-holiday-preset-btn"
+                        onClick={() => applyIndiaNationalHolidays(index)}
+                      >
+                        + Add India {targetYear} National Holidays
+                      </button>
+                      <button
+                        type="button"
+                        className="org-master-add-link"
+                        onClick={() => addHolidayDateRow(index)}
+                      >
+                        <FaPlus size={10} /> Add Holiday Date
+                      </button>
+                    </div>
+
+                    {hasMismatchedYear && (
+                      <div className="org-setup-holiday-year-warn" role="status">
+                        <span>
+                          Some holiday dates belong to a different year than <strong>{targetYear}</strong>.
+                        </span>
+                        <button
+                          type="button"
+                          className="org-setup-holiday-sync-btn"
+                          onClick={() => syncHolidayDatesToYear(index, targetYear)}
+                        >
+                          Update dates to {targetYear}
+                        </button>
+                      </div>
+                    )}
+
+                    {calHolidays.length === 0 ? (
+                      <div className="text-muted extra-small">
+                        Optional — add closed holiday dates now or click &ldquo;+ Add India {targetYear} National Holidays&rdquo; above. You can also manage dates anytime later under Holiday Calendars.
+                      </div>
+                    ) : (
+                      <div className="org-setup-holiday-rows">
+                        <div className="org-setup-holiday-row org-setup-holiday-head">
+                          <span>DATE</span>
+                          <span>HOLIDAY / FESTIVAL NAME</span>
+                          <span>HOLIDAY TYPE</span>
+                          <span>REMOVE</span>
+                        </div>
+                        {calHolidays.map((hRow, hIdx) => (
+                          <div className="org-setup-holiday-row" key={`${index}-h-${hIdx}`}>
+                            <Form.Control
+                              size="sm"
+                              type="date"
+                              value={hRow.date || ""}
+                              onChange={(e) => updateHolidayDateRow(index, hIdx, "date", e.target.value)}
+                              aria-label="Holiday Date"
+                            />
+                            <Form.Control
+                              size="sm"
+                              type="text"
+                              placeholder="Holiday Name (e.g. Republic Day)"
+                              value={hRow.name || ""}
+                              onChange={(e) => updateHolidayDateRow(index, hIdx, "name", e.target.value)}
+                              aria-label="Holiday Name"
+                            />
+                            <Form.Select
+                              size="sm"
+                              value={hRow.type || "NATIONAL"}
+                              onChange={(e) => updateHolidayDateRow(index, hIdx, "type", e.target.value)}
+                              aria-label="Holiday Type"
+                            >
+                              {SETUP_HOLIDAY_TYPES.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </Form.Select>
+                            <Button
+                              variant="outline-danger"
+                              size="sm"
+                              icon={FaTrash}
+                              ariaLabel="Remove holiday date"
+                              onClick={() => removeHolidayDateRow(index, hIdx)}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
 
         <div className="org-master-section-footer">
           <button type="button" className="org-master-add-link" onClick={() => addMasterRow(key)}>
@@ -2049,7 +2371,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 <span className="org-setup-gold-gradient-text">Progress.</span>
               </h1>
               <p className="org-setup-left-hero-desc">
-                Set up your organization in five guided steps, including the Head Office masters required before you add Members &amp; Staff.
+                Set up your organization in six guided steps, including the Head Office masters required before you add Members &amp; Staff.
               </p>
             </div>
             <div className="org-setup-quote-card">
@@ -2080,7 +2402,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               <div className="org-setup-title-accent-dash" />
             </div>
             <p className="org-setup-card-desc">
-              Complete the 5 mandatory steps to configure your entity, statutory registrations, Head Office, workplace policies and permanent Owner.
+              Complete the guided steps to configure your entity, statutory registrations, Head Office and permanent Owner. Departments, designations and workplace policies are optional and can be completed later.
             </p>
 
             <div className="org-setup-cards-grid">
@@ -2143,7 +2465,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 <li>Corporate identity, legal name, brand and contact details</li>
                 <li>Statutory registrations (CIN, PAN, TAN, GSTIN, EPFO, ESIC, MSME, LIN, Professional Tax)</li>
                 <li>Head Office address, currency, time zone and workplace location</li>
-                <li>Mandatory Departments, Designations, Shifts, Work Calendar, Holiday Calendar and Leave Types</li>
+                <li>Optional Departments, Designations, Shifts, Work Calendars, Holiday Calendars and Leave Types (codes generated automatically)</li>
                 <li>Confirmation of the permanent Owner account — no password is requested during setup</li>
               </ul>
               <div className="p-3 rounded bg-light border mb-3">
@@ -2194,7 +2516,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 {currentStep === 1 ? <FaBuilding size={16} /> :
                   currentStep === 2 ? <FaShieldAlt size={16} /> :
                     currentStep === 3 ? <FaMapMarkerAlt size={16} /> :
-                      currentStep === 4 ? <FaSitemap size={16} /> : <FaCrown size={16} />}
+                      currentStep === 4 ? <FaSitemap size={16} /> :
+                        currentStep === 5 ? <FaCalendarAlt size={16} /> : <FaCrown size={16} />}
               </div>
               <div>
                 <h5 className="fw-bold mb-1 text-dark" style={{ fontSize: "16px" }}>
@@ -2203,16 +2526,17 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                     "Step 1: Entity & Brand Identity",
                     "Step 2: Tax & Regulatory Compliance",
                     "Step 3: Head Office (HQ) & Localization",
-                    "Step 4: Head Office Structure & Workplace Policies",
-                    "Step 5: Root Owner Confirmation & Launch",
+                    "Step 4: Organization Structure",
+                    "Step 5: Shifts, Calendars & Leave Policies",
+                    "Step 6: Root Owner Confirmation & Launch",
                   ][currentStep]}
                 </h5>
                 <span className="extra-small text-muted d-block">
-                  Fields marked with <span className="text-danger fw-bold">*</span> are mandatory. All 5 steps are required before entering HRMS.
+                  Fields marked with <span className="text-danger fw-bold">*</span> are mandatory. All 6 steps are required before entering HRMS.
                 </span>
               </div>
             </div>
-            <span className="onboarding-enterprise-pill">Step {currentStep} of 5</span>
+            <span className="onboarding-enterprise-pill">Step {currentStep} of 6</span>
           </div>
 
           {/* STEP 1 — ENTITY & BRAND IDENTITY */}
@@ -2669,8 +2993,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                         <Col md={4}><Form.Label className="form-label small">Location name</Form.Label>
                           <Form.Control placeholder="e.g. Head Office Workplace" value={formData.locationName}
                             onChange={(e) => updateField("locationName", e.target.value)} /></Col>
-                        <Col md={4}><Form.Label className="form-label small">Location code</Form.Label>
-                          <Form.Control className="font-monospace text-uppercase" placeholder="e.g. HQ-LOC" value={formData.locationCode}
+                        <Col md={4}><Form.Label className="form-label small">Location code <span className="text-muted extra-small">(auto)</span></Form.Label>
+                          <Form.Control className="font-monospace text-uppercase" placeholder="Auto-generated" value={formData.locationCode}
                             onChange={(e) => updateField("locationCode", e.target.value.toUpperCase())} /></Col>
                         <Col md={4}><Form.Label className="form-label small">Workplace address</Form.Label>
                           <Form.Control placeholder="Auto-filled via Use Current Location" value={formData.workplaceAddress || formData.locationAddress || ""}
@@ -2728,8 +3052,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                         <Col md={6}><Form.Label className="small fw-bold text-dark">Location name</Form.Label>
                           <Form.Control placeholder="e.g. Head Office Workplace" value={formData.locationName}
                             onChange={(e) => updateField("locationName", e.target.value)} /></Col>
-                        <Col md={6}><Form.Label className="small fw-bold text-dark">Location code</Form.Label>
-                          <Form.Control className="font-monospace text-uppercase" placeholder="e.g. HQ-LOC" value={formData.locationCode}
+                        <Col md={6}><Form.Label className="small fw-bold text-dark">Location code <span className="text-muted extra-small">(auto)</span></Form.Label>
+                          <Form.Control className="font-monospace text-uppercase" placeholder="Auto-generated" value={formData.locationCode}
                             onChange={(e) => updateField("locationCode", e.target.value.toUpperCase())} /></Col>
                       </Row>
                       {staticIpValid && (
@@ -2761,52 +3085,76 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
             </div>
           )}
 
-          {/* STEP 4 — HQ STRUCTURE & WORKPLACE POLICIES */}
+          {/* STEP 4 — ORGANIZATION STRUCTURE */}
           {currentStep === 4 && (() => {
-            const readyMandatoryCount = MANDATORY_MASTER_KEYS.filter((k) => {
-              const r = formData.masters[k] || [];
-              return r.length > 0 && !r.some((row) => !String(row.name || "").trim() || !String(row.code || "").trim());
-            }).length;
+            const configuredCount = PART_A_KEYS.filter((k) =>
+              (formData.masters[k] || []).some((row) => String(row.name || "").trim())
+            ).length;
             return (
               <div className="org-master-setup">
                 <div className="org-master-toolbar">
                   <div>
-                    <div className="fw-bold text-dark small">Configure your Head Office structure &amp; policies</div>
+                    <div className="fw-bold text-dark small">Configure your Organization Structure</div>
                     <div className="text-muted extra-small">
-                      Add your company&apos;s own departments, roles, shifts, calendars, and leave policies below before inviting staff.
+                      Add Head Office departments, job designations and teams now, or anytime later from the dashboard setup checklist.
                     </div>
                   </div>
-                  <span
-                    className={`org-master-status ${
-                      readyMandatoryCount === MANDATORY_MASTER_KEYS.length ? "is-complete" : "is-required"
-                    }`}
-                  >
-                    {readyMandatoryCount}/{MANDATORY_MASTER_KEYS.length} Required Ready
+                  <span className="org-master-status is-optional">
+                    {configuredCount} configured · optional
                   </span>
                 </div>
 
-                {[
-                  { title: "Part A — Organization Structure", subtitle: "Departments, Designations & Teams", keys: PART_A_KEYS },
-                  { title: "Part B — Shifts, Calendars & Leave Policies", subtitle: "Schedules, Workdays, Holidays & Leave Rules", keys: PART_B_KEYS },
-                ].map((part) => (
-                  <div className="org-master-card" key={part.title}>
-                    <div className="org-master-card-header">
-                      <div>
-                        <span className="fw-bold text-dark small d-block">{part.title}</span>
-                        <span className="text-muted extra-small">{part.subtitle}</span>
-                      </div>
-                    </div>
-                    <div className="org-master-card-body">
-                      {part.keys.map((key) => renderMasterSection(key))}
+                <div className="org-master-card">
+                  <div className="org-master-card-header">
+                    <div>
+                      <span className="fw-bold text-dark small d-block">Departments, Designations &amp; Teams</span>
+                      <span className="text-muted extra-small">Every section is optional. Codes are generated automatically and blank rows are ignored.</span>
                     </div>
                   </div>
-                ))}
+                  <div className="org-master-card-body">
+                    {PART_A_KEYS.map((key) => renderMasterSection(key))}
+                  </div>
+                </div>
               </div>
             );
           })()}
 
-          {/* STEP 5 — ROOT OWNER CONFIRMATION & LAUNCH */}
-          {currentStep === 5 && (
+          {/* STEP 5 — SHIFTS, CALENDARS & LEAVE POLICIES */}
+          {currentStep === 5 && (() => {
+            const configuredCount = PART_B_KEYS.filter((k) =>
+              (formData.masters[k] || []).some((row) => String(row.name || "").trim())
+            ).length;
+            return (
+              <div className="org-master-setup">
+                <div className="org-master-toolbar">
+                  <div>
+                    <div className="fw-bold text-dark small">Configure Shifts, Calendars &amp; Leave Policies</div>
+                    <div className="text-muted extra-small">
+                      Set working shifts, work calendars, holiday dates and leave allowances now, or later from the dashboard setup checklist.
+                    </div>
+                  </div>
+                  <span className="org-master-status is-optional">
+                    {configuredCount} configured · optional
+                  </span>
+                </div>
+
+                <div className="org-master-card">
+                  <div className="org-master-card-header">
+                    <div>
+                      <span className="fw-bold text-dark small d-block">Schedules, Workdays, Holidays &amp; Leave Rules</span>
+                      <span className="text-muted extra-small">Every section is optional. Only filled rows are saved; codes are generated automatically.</span>
+                    </div>
+                  </div>
+                  <div className="org-master-card-body">
+                    {PART_B_KEYS.map((key) => renderMasterSection(key))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* STEP 6 — ROOT OWNER CONFIRMATION & LAUNCH */}
+          {currentStep === 6 && (
             <div>
               <div className="p-4 mb-4 rounded-3 bg-light border">
                 <div className="d-flex align-items-center gap-3 mb-3">
@@ -2878,7 +3226,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               <FaChevronLeft size={10} className="me-1" /> Back
             </Button>
             <div>
-              {currentStep < 5 ? (
+              {currentStep < 6 ? (
                 <Button
                   type="button"
                   className="onboarding-nav-btn onboarding-next-btn"

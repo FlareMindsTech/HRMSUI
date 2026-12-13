@@ -934,10 +934,9 @@ function DepartmentsSection({
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label>Department Code <span className="text-danger">*</span></Form.Label>
+                  <Form.Label>Department Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
                   <Form.Control
-                    required
-                    placeholder="e.g. ENG-PROD"
+                    placeholder="Auto — e.g. ENG-PROD"
                     value={formData.departmentCode}
                     onChange={(e) => setFormData({ ...formData, departmentCode: e.target.value.toUpperCase() })}
                   />

@@ -386,6 +386,16 @@ export const fetchOrganizationStructure = async () => {
   return res.data?.data;
 };
 
+/**
+ * Progressive setup checklist for dashboard surfaces.
+ * Reads live tenant counts; a missing master is never an error.
+ */
+export const fetchSetupChecklist = async () => {
+  const res = await apiFetch("/organization/setup-checklist", { method: "GET" });
+  if (!res.ok) throw apiError(res, "Failed to fetch setup checklist");
+  return res.data?.data || { modules: [] };
+};
+
 export const fetchReportingTree = async () => {
   const res = await apiFetch("/organization/reporting-tree", { method: "GET" });
   if (!res.ok) throw apiError(res, "Failed to fetch reporting tree");

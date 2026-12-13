@@ -47,7 +47,7 @@ export const OrgSetupLocationCard = ({
             longitude: p.longitude || "",
             radiusMeters: "200",
             locationName: p.name || formData.locationName || "Head Office Workplace",
-            locationCode: p.id || formData.locationCode || "HQ-LOC",
+            locationCode: p.id || formData.locationCode || "",
           }));
           toast.success("Location auto-filled", "Head Office address auto-geocoded and saved.");
         } else {
@@ -96,7 +96,7 @@ export const OrgSetupLocationCard = ({
         longitude: place.longitude || "",
         radiusMeters: "200",
         locationName: place.name || formData.locationName || "Head Office Workplace",
-        locationCode: place.id || formData.locationCode || "HQ-LOC",
+        locationCode: place.id || formData.locationCode || "",
       }));
     },
     [formData.locationName]

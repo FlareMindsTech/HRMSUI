@@ -394,7 +394,9 @@ function LocationsSection({ lockedBranchId }) {
               render: (loc) => (
                 <>
                   <div className="fw-semibold text-dark">{loc.locationName}</div>
-                  <div className="small font-monospace text-muted">{loc.locationCode}</div>
+                  <span className="badge bg-light text-secondary border font-monospace fw-normal mt-1">
+                    {loc.locationCode || "—"}
+                  </span>
                 </>
               ),
             },
@@ -536,10 +538,9 @@ function LocationsSection({ lockedBranchId }) {
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label>Location Code <span className="text-danger">*</span></Form.Label>
+                  <Form.Label>Location Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
                   <Form.Control
-                    required
-                    placeholder="e.g. BLR-TP-BLDA"
+                    placeholder="Auto — e.g. BLR-TP-BLDA"
                     value={formData.locationCode}
                     onChange={(e) => setFormData({ ...formData, locationCode: e.target.value.toUpperCase() })}
                   />

@@ -671,9 +671,7 @@ export default function BranchesSection({
     if (!formData.branchName || !formData.branchName.trim()) {
       errs.branchName = "Branch Name is required.";
     }
-    if (!formData.branchCode || !formData.branchCode.trim()) {
-      errs.branchCode = "Branch Code is required.";
-    }
+    // Branch code is optional: the backend generates a unique readable code.
     if (!formData.branchHeadId || !String(formData.branchHeadId).trim()) {
       errs.branchHeadId = "Branch Manager / Head is required.";
     }
@@ -1125,12 +1123,11 @@ export default function BranchesSection({
 
               <div className="branch-form-field">
                 <label className="branch-form-label" htmlFor="branch-code-input">
-                  Branch Code <span className="branch-form-req">*</span>
+                  Branch Code <span className="text-muted extra-small">(auto-generated when blank)</span>
                 </label>
                 <input
                   id="branch-code-input"
                   type="text"
-                  required
                   className={`branch-form-control branch-form-mono text-uppercase ${
                     formErrors.branchCode ? "is-invalid" : ""
                   }`}
@@ -1712,7 +1709,7 @@ export default function BranchesSection({
                 </div>
 
                 <div className="branch-detail-meta-row">
-                  <span className="branch-code-badge">CODE: {b.branchCode}</span>
+                  <span className="branch-code-badge">CODE: {b.branchCode || "—"}</span>
                   <span>•</span>
                   <span className="d-flex align-items-center gap-1">
                     <FaMapMarkerAlt className="text-danger" />
@@ -3471,7 +3468,7 @@ export default function BranchesSection({
                         {b.branchName}
                       </h4>
                       <div className="branch-card-meta">
-                        <span className="branch-code-badge">{b.branchCode}</span>
+                        <span className="branch-code-badge">{b.branchCode || "—"}</span>
                         <span className="branch-type-pill">
                           {b.branchType?.replace(/_/g, " ") || "BRANCH"}
                         </span>
@@ -3688,7 +3685,7 @@ export default function BranchesSection({
                     </td>
 
                     <td>
-                      <span className="branch-code-badge">{b.branchCode}</span>
+                      <span className="branch-code-badge">{b.branchCode || "—"}</span>
                     </td>
 
                     <td>

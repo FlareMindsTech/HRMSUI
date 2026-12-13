@@ -6,7 +6,6 @@ import {
   FaUsers,
   FaSitemap,
   FaCrosshairs,
-  FaCheck,
   FaSyncAlt,
 } from "react-icons/fa";
 import {
@@ -15,6 +14,7 @@ import {
   fetchOnboardedEmployees,
 } from "../../services/organizationService";
 import { branchWorkspacePath, BRANCHES_PATH } from "./navigation/orgNavConfig";
+import SetupChecklist from "./SetupChecklist";
 
 /**
  * Organisation dashboard (Overview tab).
@@ -189,19 +189,6 @@ export default function OrgDashboard({ can, onNavigateTab }) {
     });
   }
 
-  /* ───────── setup checklist ───────── */
-  const checklist = [];
-  if (branches) {
-    checklist.push({ key: "hq", label: "Head office defined", done: m.hasHq, run: can("branch.create") ? () => navigate(branchWorkspacePath({ action: "create" })) : null, cta: "Add" });
-    checklist.push({ key: "gpsall", label: "Every branch has GPS", done: m.total > 0 && m.geofenced === m.total, run: () => navigate(BRANCHES_PATH), cta: "Review" });
-  }
-  if (departments && branches) {
-    checklist.push({ key: "dept", label: "Departments created", done: m.deptTotal > 0, run: () => onNavigateTab("departments"), cta: "Open" });
-  }
-  if (staff) {
-    checklist.push({ key: "staff", label: "Staff assigned to branches", done: m.staffTotal > 0 && m.unassigned === 0, run: () => navigate(BRANCHES_PATH), cta: "Assign" });
-  }
-
   /* ───────── quick actions (permission-gated) ───────── */
   const actions = [
     can("branch.create") && { key: "branch", label: "Add branch", run: () => navigate(branchWorkspacePath({ action: "create" })) },
@@ -238,6 +225,8 @@ export default function OrgDashboard({ can, onNavigateTab }) {
           <div>No dashboard data is available for your role. Use the menu to open a section you have access to.</div>
         </div>
       )}
+
+      <SetupChecklist compact className="odb-setup-checklist" />
 
       {kpis.length > 0 && (
         <div className="odb-kpis">
@@ -279,26 +268,6 @@ export default function OrgDashboard({ can, onNavigateTab }) {
               <h3 className="odb-card-title">Branches by type</h3>
             </div>
             <Bars rows={m.byType} emptyText="No branches yet." />
-          </section>
-        )}
-
-        {checklist.length > 0 && (
-          <section className="odb-card">
-            <div className="odb-card-head">
-              <h3 className="odb-card-title">Setup progress</h3>
-              <span className="odb-list-sub">
-                {checklist.filter((c) => c.done).length}/{checklist.length} done
-              </span>
-            </div>
-            {checklist.map((c) => (
-              <div key={c.key} className={`odb-check${c.done ? " done" : ""}`}>
-                <span className="odb-check-dot" aria-hidden="true">{c.done && <FaCheck />}</span>
-                <span>{c.label}</span>
-                {!c.done && c.run && (
-                  <button type="button" className="odb-link odb-check-action" onClick={c.run}>{c.cta}</button>
-                )}
-              </div>
-            ))}
           </section>
         )}
 

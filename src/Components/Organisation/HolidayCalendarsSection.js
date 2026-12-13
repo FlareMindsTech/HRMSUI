@@ -19,6 +19,7 @@ import {
 } from "react-icons/fa";
 import {
   fetchHolidayCalendars,
+  fetchHolidayCalendarsDropdown,
   createHolidayCalendar,
   updateHolidayCalendar,
   deleteHolidayCalendar,
@@ -44,6 +45,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
   const [activeSubTab, setActiveSubTab] = useState("holidays"); // "holidays" | "calendars"
 
   const [holidayCalendars, setHolidayCalendars] = useState([]);
+  const [calendarsDropdown, setCalendarsDropdown] = useState([]);
   const [declaredHolidays, setDeclaredHolidays] = useState([]);
   const [branches, setBranches] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -55,6 +57,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
   // Search & Filter
   const [search, setSearch] = useState("");
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
+  const [calendarFilterId, setCalendarFilterId] = useState("");
   const [page, setPage] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
 
@@ -76,6 +79,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
     title: "",
     date: new Date().toISOString().split("T")[0],
     holidayType: "COMPANY_HOLIDAY",
+    holidayCalendarId: "",
     scope: lockedBranchId ? "BRANCH" : "ALL",
     branchId: lockedBranchId || "",
     targetDepartment: "",
@@ -124,6 +128,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
       } else {
         const res = await fetchDeclaredHolidays({
           year: filterYear,
+          holidayCalendarId: calendarFilterId || undefined,
           branchId: lockedBranchId || undefined,
         });
         if (res.success || Array.isArray(res.data)) {
@@ -137,20 +142,22 @@ function HolidayCalendarsSection({ lockedBranchId }) {
     } finally {
       setLoading(false);
     }
-  }, [activeSubTab, page, search, filterYear, lockedBranchId]);
+  }, [activeSubTab, page, search, filterYear, calendarFilterId, lockedBranchId]);
 
-  const loadAuxiliaryData = async () => {
+  const loadAuxiliaryData = useCallback(async () => {
     try {
-      const [brList, deptList] = await Promise.all([
+      const [brList, deptList, calList] = await Promise.all([
         fetchBranchesDropdown().catch(() => []),
         fetchDepartmentsDropdown(lockedBranchId ? { branchId: lockedBranchId } : {}).catch(() => []),
+        fetchHolidayCalendarsDropdown().catch(() => []),
       ]);
       setBranches(brList);
       setDepartments(deptList);
+      setCalendarsDropdown(Array.isArray(calList) ? calList : []);
     } catch (err) {
       console.warn("Failed to load branches/departments:", err);
     }
-  };
+  }, [lockedBranchId]);
 
   useEffect(() => {
     loadData();
@@ -158,7 +165,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
 
   useEffect(() => {
     loadAuxiliaryData();
-  }, [lockedBranchId]);
+  }, [loadAuxiliaryData]);
 
   // When the holiday form branch changes, reload scoped departments and clear
   // a stale department selection so a previous scope's option cannot be submitted.
@@ -181,7 +188,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
     setEditingCal(null);
     setCalFormData({
       calendarName: `Holiday Calendar ${filterYear}`,
-      calendarCode: `HOL-CAL-${filterYear}`,
+      calendarCode: "",
       year: filterYear,
       branchId: lockedBranchId || "",
       description: "",
@@ -206,19 +213,34 @@ function HolidayCalendarsSection({ lockedBranchId }) {
   };
 
   // Open Holiday Declaration Form
-  const handleOpenHolidayCreate = () => {
+  const handleOpenHolidayCreate = (presetCalendarId = null) => {
+    const selectedCalId =
+      typeof presetCalendarId === "string" ? presetCalendarId : calendarFilterId || "";
+    const matchedCal = calendarsDropdown.find((c) => c._id === selectedCalId);
+    const baseYear = matchedCal?.year || filterYear || new Date().getFullYear();
+    const todayIso = new Date().toISOString().split("T")[0];
+    const defaultDate = String(baseYear) === todayIso.slice(0, 4) ? todayIso : `${baseYear}-01-26`;
     setHolidayFormData({
       title: "",
-      date: new Date().toISOString().split("T")[0],
+      date: defaultDate,
       holidayType: "COMPANY_HOLIDAY",
-      scope: "ALL",
-      branchId: "",
+      holidayCalendarId: selectedCalId,
+      scope: lockedBranchId ? "BRANCH" : "ALL",
+      branchId: lockedBranchId || "",
       targetDepartment: "",
       reason: "",
       isOptional: false,
     });
     setModalError("");
     setShowHolidayModal(true);
+  };
+
+  const handleManageCalendarHolidays = (cal) => {
+    if (!cal?._id) return;
+    setFilterYear(Number(cal.year) || filterYear);
+    setCalendarFilterId(cal._id);
+    setActiveSubTab("holidays");
+    setPage(1);
   };
 
   const handleSaveCalendar = async (e) => {
@@ -246,6 +268,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
       setShowCalModal(false);
       dispatch(invalidateOrgResource("holidayCalendars"));
       loadData();
+      loadAuxiliaryData();
       setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setModalError(err.message || "Failed to save holiday calendar");
@@ -264,6 +287,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
         title: holidayFormData.title.trim(),
         date: holidayFormData.date,
         holidayType: holidayFormData.holidayType,
+        holidayCalendarId: holidayFormData.holidayCalendarId || null,
         scope: holidayFormData.scope,
         branchId: holidayFormData.branchId || null,
         targetDepartment: holidayFormData.targetDepartment || null,
@@ -276,6 +300,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
       setShowHolidayModal(false);
       dispatch(invalidateOrgResource("holidayCalendars"));
       loadData();
+      loadAuxiliaryData();
       setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setModalError(err.message || "Failed to declare holiday");
@@ -297,6 +322,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
       setShowDeleteModal(false);
       dispatch(invalidateOrgResource("holidayCalendars"));
       loadData();
+      loadAuxiliaryData();
       setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setError(err.message || "Operation failed");
@@ -361,6 +387,31 @@ function HolidayCalendarsSection({ lockedBranchId }) {
                 </Form.Select>
               </Form.Group>
             </Col>
+            {activeSubTab === "holidays" && (
+              <Col md={4}>
+                <Form.Group className="d-flex align-items-center gap-2">
+                  <Form.Label className="mb-0 small fw-semibold text-secondary">Calendar:</Form.Label>
+                  <Form.Select
+                    size="sm"
+                    value={calendarFilterId}
+                    onChange={(e) => {
+                      const nextCalId = e.target.value;
+                      setCalendarFilterId(nextCalId);
+                      const picked = calendarsDropdown.find((c) => c._id === nextCalId);
+                      if (picked?.year) setFilterYear(Number(picked.year));
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">All Calendars</option>
+                    {calendarsDropdown.map((cal) => (
+                      <option key={cal._id} value={cal._id}>
+                        {cal.calendarName} ({cal.year})
+                      </option>
+                    ))}
+                  </Form.Select>
+                </Form.Group>
+              </Col>
+            )}
             {activeSubTab === "calendars" && (
               <Col md={5}>
                 <SearchInput
@@ -438,6 +489,15 @@ function HolidayCalendarsSection({ lockedBranchId }) {
                   <Badge bg="light" className="text-dark border">
                     {h.holidayType ? h.holidayType.replace("_", " ") : "COMPANY"}
                   </Badge>
+                ),
+              },
+              {
+                key: "calendar",
+                header: "Calendar",
+                render: (h) => (
+                  <span className="small text-secondary">
+                    {h.holidayCalendarId?.calendarName || "Auto / Default"}
+                  </span>
                 ),
               },
               {
@@ -535,7 +595,9 @@ function HolidayCalendarsSection({ lockedBranchId }) {
                 render: (cal) => (
                   <>
                     <div className="fw-semibold text-dark">{cal.calendarName}</div>
-                    <div className="small font-monospace text-muted">{cal.calendarCode}</div>
+                    <span className="badge bg-light text-secondary border font-monospace fw-normal mt-1">
+                      {cal.calendarCode || "—"}
+                    </span>
                   </>
                 ),
               },
@@ -562,6 +624,23 @@ function HolidayCalendarsSection({ lockedBranchId }) {
                   ),
               },
               {
+                key: "holidayCount",
+                header: "Holidays",
+                render: (cal) => {
+                  const count = cal.holidayCount ?? 0;
+                  return (
+                    <Badge
+                      bg="light"
+                      className="text-dark border"
+                      style={{ cursor: "pointer" }}
+                      onClick={() => handleManageCalendarHolidays(cal)}
+                    >
+                      {count} {count === 1 ? "holiday" : "holidays"}
+                    </Badge>
+                  );
+                },
+              },
+              {
                 key: "description",
                 header: "Description",
                 render: (cal) => (
@@ -585,7 +664,15 @@ function HolidayCalendarsSection({ lockedBranchId }) {
                 headerClassName: "text-end",
                 cellClassName: "text-end",
                 render: (cal) => (
-                  <>
+                  <div className="d-inline-flex align-items-center gap-1">
+                    <Button
+                      variant="outline-success"
+                      size="sm"
+                      onClick={() => handleManageCalendarHolidays(cal)}
+                      title="View and manage holiday dates for this calendar"
+                    >
+                      Manage Holidays
+                    </Button>
                     {canManageCalendars && (
                       <Button
                         variant="link"
@@ -613,7 +700,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
                         <FaTrash />
                       </Button>
                     )}
-                  </>
+                  </div>
                 ),
               },
             ]}
@@ -662,12 +749,29 @@ function HolidayCalendarsSection({ lockedBranchId }) {
                     value={holidayFormData.holidayType}
                     onChange={(e) => setHolidayFormData({ ...holidayFormData, holidayType: e.target.value })}
                   >
+                    <option value="NATIONAL">National Public Holiday</option>
                     <option value="COMPANY_HOLIDAY">Company Holiday</option>
-                    <option value="PUBLIC">National Public Holiday</option>
+                    <option value="PUBLIC">Public Holiday</option>
                     <option value="REGIONAL">State / Regional Holiday</option>
                     <option value="FESTIVAL">Festival Holiday</option>
                     <option value="BULK_LEAVE">Company-Wide Bulk Leave</option>
                     <option value="OPTIONAL">Optional / Restricted Holiday</option>
+                  </Form.Select>
+                </Form.Group>
+              </Col>
+              <Col md={6}>
+                <Form.Group>
+                  <Form.Label>Holiday Calendar</Form.Label>
+                  <Form.Select
+                    value={holidayFormData.holidayCalendarId || ""}
+                    onChange={(e) => setHolidayFormData({ ...holidayFormData, holidayCalendarId: e.target.value })}
+                  >
+                    <option value="">-- Auto-Link Active Calendar --</option>
+                    {calendarsDropdown.map((cal) => (
+                      <option key={cal._id} value={cal._id}>
+                        {cal.calendarName} ({cal.year})
+                      </option>
+                    ))}
                   </Form.Select>
                 </Form.Group>
               </Col>
@@ -770,10 +874,9 @@ function HolidayCalendarsSection({ lockedBranchId }) {
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label>Calendar Code <span className="text-danger">*</span></Form.Label>
+                  <Form.Label>Calendar Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
                   <Form.Control
-                    required
-                    placeholder="e.g. HOL-CAL-2026"
+                    placeholder="Auto — e.g. HOL-CAL-2026"
                     value={calFormData.calendarCode}
                     onChange={(e) => setCalFormData({ ...calFormData, calendarCode: e.target.value.toUpperCase() })}
                   />

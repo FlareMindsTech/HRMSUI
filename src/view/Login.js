@@ -8,6 +8,7 @@ import {
   FiEye,
   FiEyeOff,
   FiCheck,
+  FiBriefcase,
 } from 'react-icons/fi';
 import { login, register, fetchAuth, selectAuthError } from '../redux/slices/authSlice';
 import { buildAccessContext, getFirstAccessiblePath } from '../config/accessRules';
@@ -62,8 +63,10 @@ const Login = ({ onLogin, initialMode }) => {
   const [signinForm, setSigninForm] = useState({
     usernameOrEmail: initialEmail,
     password: '',
+    organizationCode: '',
     rememberMe: true,
   });
+  const [requiresOrganizationCode, setRequiresOrganizationCode] = useState(false);
   const [signinErrors, setSigninErrors] = useState({});
   const [signinTouched, setSigninTouched] = useState({});
   const [showSigninPass, setShowSigninPass] = useState(false);
@@ -187,6 +190,9 @@ const Login = ({ onLogin, initialMode }) => {
     } else if (signinForm.password.length < 6 || signinForm.password.length > 64) {
       errs.password = 'Password must be between 6 and 64 characters';
     }
+    if (requiresOrganizationCode && !String(signinForm.organizationCode || '').trim()) {
+      errs.organizationCode = 'Organization Code is required';
+    }
     setSigninErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -232,7 +238,11 @@ const Login = ({ onLogin, initialMode }) => {
     e.preventDefault();
     if (loading || phase !== 'idle') return;
 
-    setSigninTouched({ usernameOrEmail: true, password: true });
+    setSigninTouched({
+      usernameOrEmail: true,
+      password: true,
+      ...(requiresOrganizationCode ? { organizationCode: true } : {}),
+    });
     setGeneralError('');
     setInfoMessage('');
 
@@ -242,10 +252,15 @@ const Login = ({ onLogin, initialMode }) => {
 
     try {
       const result = await dispatch(
-        login({ identifier: signinForm.usernameOrEmail, password: signinForm.password })
+        login({
+          identifier: signinForm.usernameOrEmail,
+          password: signinForm.password,
+          organizationCode: signinForm.organizationCode,
+        })
       );
       if (login.fulfilled.match(result)) {
         setLoading(false);
+        setRequiresOrganizationCode(false);
         onLogin && onLogin();
         // Resolve the real auth context (menus/permissions arrive with
         // /auth/me) before choosing the landing route, so roles without a
@@ -266,7 +281,24 @@ const Login = ({ onLogin, initialMode }) => {
           setGeneralError(`Unknown access status (${nextAction}). Please contact system administrator.`);
         }
       } else {
-        setGeneralError(result.payload || authError || 'Login failed. Please check your credentials.');
+        const payload = result.payload;
+        if (payload?.requiresOrganizationCode) {
+          setRequiresOrganizationCode(true);
+          setGeneralError(
+            payload.message ||
+              'This email or phone is linked to more than one organization. Enter your Organization Code to continue.'
+          );
+          setSigninTouched((prev) => ({ ...prev, organizationCode: true }));
+          setSigninErrors((prev) => ({
+            ...prev,
+            organizationCode:
+              prev.organizationCode || 'Organization Code is required',
+          }));
+        } else {
+          setGeneralError(
+            payload?.message || payload || authError || 'Login failed. Please check your credentials.'
+          );
+        }
         setLoading(false);
       }
     } catch (err) {
@@ -682,9 +714,26 @@ const Login = ({ onLogin, initialMode }) => {
                         className="auth-input"
                         value={signinForm.usernameOrEmail}
                         onChange={(e) => {
-                          setSigninForm({ ...signinForm, usernameOrEmail: e.target.value });
+                          setSigninForm((prev) => ({
+                            ...prev,
+                            usernameOrEmail: e.target.value,
+                            organizationCode: requiresOrganizationCode
+                              ? ''
+                              : prev.organizationCode,
+                          }));
+                          if (requiresOrganizationCode) {
+                            setRequiresOrganizationCode(false);
+                            setGeneralError('');
+                            setSigninErrors((prev) => ({
+                              ...prev,
+                              organizationCode: '',
+                            }));
+                          }
                           if (signinErrors.usernameOrEmail) {
-                            setSigninErrors({ ...signinErrors, usernameOrEmail: '' });
+                            setSigninErrors((prev) => ({
+                              ...prev,
+                              usernameOrEmail: '',
+                            }));
                           }
                         }}
                         onFocus={() => setSigninFocused('usernameOrEmail')}
@@ -757,6 +806,56 @@ const Login = ({ onLogin, initialMode }) => {
                       <span className="auth-error-msg">{signinErrors.password}</span>
                     )}
                   </div>
+
+                  {requiresOrganizationCode && (
+                    <div
+                      className={`auth-field auth-stagger-item stagger-form-4 ${signinFocused === 'organizationCode' ? 'is-active' : ''
+                        } ${signinForm.organizationCode ? 'has-value' : ''}`}
+                    >
+                      <div className="auth-input-line-wrap">
+                        <label htmlFor="auth-signin-org-code" className="auth-floating-label">
+                          Organization Code
+                        </label>
+                        <input
+                          id="auth-signin-org-code"
+                          type="text"
+                          className="auth-input"
+                          value={signinForm.organizationCode}
+                          onChange={(e) => {
+                            setSigninForm((prev) => ({
+                              ...prev,
+                              organizationCode: e.target.value.toUpperCase(),
+                            }));
+                            setGeneralError('');
+                            if (signinErrors.organizationCode) {
+                              setSigninErrors((prev) => ({
+                                ...prev,
+                                organizationCode: '',
+                              }));
+                            }
+                          }}
+                          onFocus={() => setSigninFocused('organizationCode')}
+                          onBlur={() => {
+                            setSigninFocused(null);
+                            setSigninTouched((p) => ({ ...p, organizationCode: true }));
+                            if (!String(signinForm.organizationCode || '').trim()) {
+                              setSigninErrors((p) => ({
+                                ...p,
+                                organizationCode: 'Organization Code is required',
+                              }));
+                            }
+                          }}
+                          autoComplete="organization"
+                          placeholder="e.g. ACME"
+                        />
+                        <FiBriefcase className="auth-input-icon" />
+                        <div className="auth-focus-underline" />
+                      </div>
+                      {signinTouched.organizationCode && signinErrors.organizationCode && (
+                        <span className="auth-error-msg">{signinErrors.organizationCode}</span>
+                      )}
+                    </div>
+                  )}
 
                   {/* Row: Checkbox "Keep me signed in" & "Forgot password?" */}
                   <div className="auth-remember-row auth-stagger-item stagger-form-4">

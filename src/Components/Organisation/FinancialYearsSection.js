@@ -69,7 +69,7 @@ function FinancialYearsSection({ lockedBranchId }) {
   const currentYear = new Date().getFullYear();
   const initialForm = {
     name: `FY ${currentYear}-${currentYear + 1}`,
-    code: `FY${String(currentYear).slice(2)}${String(currentYear + 1).slice(2)}`,
+    code: "",
     branchId: lockedBranchId || "",
     startDate: `${currentYear}-04-01`,
     endDate: `${currentYear + 1}-03-31`,
@@ -334,7 +334,9 @@ function FinancialYearsSection({ lockedBranchId }) {
               render: (fy) => (
                 <>
                   <div className="fw-semibold text-dark">{fy.name}</div>
-                  <div className="small font-monospace text-muted">{fy.code}</div>
+                  <span className="badge bg-light text-secondary border font-monospace fw-normal mt-1">
+                    {fy.code || "—"}
+                  </span>
                 </>
               ),
             },
@@ -467,10 +469,9 @@ function FinancialYearsSection({ lockedBranchId }) {
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label>Financial Year Code <span className="text-danger">*</span></Form.Label>
+                  <Form.Label>Financial Year Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
                   <Form.Control
-                    required
-                    placeholder="e.g. FY2627"
+                    placeholder="Auto — e.g. FY2627"
                     value={formData.code}
                     onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
                   />

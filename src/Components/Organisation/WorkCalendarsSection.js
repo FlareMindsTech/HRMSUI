@@ -348,7 +348,9 @@ function WorkCalendarsSection({ lockedBranchId }) {
                   render: (cal) => (
                     <>
                       <div className="fw-semibold text-dark">{cal.calendarName}</div>
-                      <div className="small font-monospace text-muted">{cal.calendarCode}</div>
+                      <span className="badge bg-light text-secondary border font-monospace fw-normal mt-1">
+                        {cal.calendarCode || "—"}
+                      </span>
                     </>
                   ),
                 },
@@ -489,10 +491,9 @@ function WorkCalendarsSection({ lockedBranchId }) {
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label>Calendar Code <span className="text-danger">*</span></Form.Label>
+                  <Form.Label>Calendar Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
                   <Form.Control
-                    required
-                    placeholder="e.g. CAL-STD-5D"
+                    placeholder="Auto — e.g. CAL-STD-5D"
                     value={formData.calendarCode}
                     onChange={(e) => setFormData({ ...formData, calendarCode: e.target.value.toUpperCase() })}
                   />
