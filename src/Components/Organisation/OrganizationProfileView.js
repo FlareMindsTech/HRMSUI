@@ -22,6 +22,8 @@ import {
   resolveMediaUrl,
   compressImageFile,
   uploadOrganizationLogo,
+  ORGANIZATION_TYPES,
+  getOrganizationTypeLabel,
 } from "../../services/organizationService";
 import { useSelector, useDispatch } from "react-redux";
 import { selectAuthUser, useHasPermission, updateAuthUser } from "../../redux/slices/authSlice";
@@ -36,18 +38,6 @@ import FeedbackAlert from "../Common/FeedbackAlert";
 import { toast } from "../Common/StateToast";
 import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
-
-const ORG_TYPES = [
-  { value: "COMPANY", label: "Private Limited Company (Pvt Ltd)" },
-  { value: "PUBLIC_LIMITED", label: "Public Limited Company (Ltd)" },
-  { value: "LLP", label: "Limited Liability Partnership (LLP)" },
-  { value: "PARTNERSHIP", label: "Partnership Firm" },
-  { value: "PROPRIETORSHIP", label: "Sole Proprietorship" },
-  { value: "TRUST", label: "Trust / Society" },
-  { value: "NGO", label: "Non-Profit / Section 8" },
-  { value: "STARTUP", label: "Startup / Incubated" },
-  { value: "OTHER", label: "Other Corporate Entity" },
-];
 
 const CURRENCIES = [
   { code: "INR", label: "INR (₹) - Indian Rupee" },
@@ -566,7 +556,7 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
                     <FaCheckCircle size={10} /> {formData.status || "ACTIVE"}
                   </Badge>
                   <Badge bg="light" text="dark" className="border">
-                    {formData.organizationType?.replace("_", " ") || "COMPANY"}
+                    {getOrganizationTypeLabel(formData.organizationType || "COMPANY")}
                   </Badge>
                 </div>
                 <div className="d-flex align-items-center gap-3 mt-1 text-muted small flex-wrap">
@@ -653,12 +643,12 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
                           value={formData.organizationType}
                           onChange={(e) => setFormData({ ...formData, organizationType: e.target.value })}
                         >
-                          {ORG_TYPES.map((t) => (
+                          {ORGANIZATION_TYPES.map((t) => (
                             <option key={t.value} value={t.value}>{t.label}</option>
                           ))}
                         </Form.Select>
                       ) : (
-                        <div className="text-dark">{formData.organizationType?.replace("_", " ") || "COMPANY"}</div>
+                        <div className="text-dark">{getOrganizationTypeLabel(formData.organizationType || "COMPANY")}</div>
                       )}
                     </Form.Group>
                   </Col>

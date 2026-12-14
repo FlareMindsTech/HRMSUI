@@ -199,8 +199,14 @@
   margin: 14px 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 767.98px) {
+  .setup-checklist-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 .setup-checklist-item {

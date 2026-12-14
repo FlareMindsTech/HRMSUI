@@ -9,6 +9,25 @@ import { resolveMediaUrl } from "../config/brand";
 
 export { resolveMediaUrl };
 
+export const ORGANIZATION_TYPES = [
+  { value: "COMPANY", label: "Private Limited Company (Pvt Ltd)" },
+  { value: "PUBLIC_LIMITED", label: "Public Limited Company (Ltd)" },
+  { value: "LLP", label: "Limited Liability Partnership (LLP)" },
+  { value: "PARTNERSHIP", label: "Partnership Firm" },
+  { value: "PROPRIETORSHIP", label: "Sole Proprietorship" },
+  { value: "TRUST", label: "Trust / Society" },
+  { value: "NGO", label: "Non-Profit / NGO (Section 8)" },
+  { value: "STARTUP", label: "Startup / Incubated Entity" },
+  { value: "GOVERNMENT", label: "Government / PSU" },
+  { value: "OTHER", label: "Other Corporate Enterprise" },
+];
+
+export const getOrganizationTypeLabel = (value) => {
+  if (!value) return "—";
+  const match = ORGANIZATION_TYPES.find((item) => item.value === String(value).toUpperCase());
+  return match ? match.label : String(value).replace(/_/g, " ");
+};
+
 /**
  * Compresses an image file in-browser using HTML5 Canvas before uploading or storing
  * as base64, preventing HTTP 413 Payload Too Large errors and slow transfers.

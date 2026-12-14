@@ -45,6 +45,7 @@ import {
   provisionUserAccount,
   updateAccountStatus,
   resetAccountCredentials,
+  updateUserAttendanceMode,
   canAssignRole,
   validateRolePayload,
   minCreatablePriority,
@@ -94,6 +95,13 @@ import {
 } from "../../utils/roleModalAccess";
 import { getEmployeeRoleMeta } from "../../utils/employeeDisplay";
 import "./UserManagement.css";
+
+const ATTENDANCE_MODE_OPTIONS = [
+  { value: "INHERIT", label: "Inherit Branch Default" },
+  { value: "IP", label: "Office Static IP" },
+  { value: "GPS", label: "Office GPS Geofence" },
+  { value: "NONE", label: "Field / Manual (No IP Lock)" },
+];
 
 function UserManagement({ initialTab = "users" }) {
   const navigate = useNavigate();
@@ -304,6 +312,7 @@ function UserManagement({ initialTab = "users" }) {
   const [manageModalTab, setManageModalTab] = useState("account"); // "account" | "access"
   const [manageForm, setManageForm] = useState({
     roleId: "",
+    attendanceMode: "INHERIT",
     isActive: true,
     isBlocked: false,
     newPassword: "",
@@ -765,6 +774,7 @@ function UserManagement({ initialTab = "users" }) {
     setManageModalTab("account");
     setManageForm({
       roleId: employee.role?._id || employee.role || "",
+      attendanceMode: employee.attendanceMode || "INHERIT",
       isActive: employee.isActive !== false,
       isBlocked: employee.isBlocked === true,
       newPassword: "",
@@ -833,6 +843,12 @@ function UserManagement({ initialTab = "users" }) {
       const currentRoleId = managingUser.role?._id || managingUser.role;
       if (!isFoundingOwner(managingUser) && manageForm.roleId && manageForm.roleId !== currentRoleId) {
         await assignUserRole(userId, manageForm.roleId);
+      }
+
+      // 1b. Update member attendance mode override if changed.
+      const currentAttendanceMode = managingUser.attendanceMode || "INHERIT";
+      if (manageForm.attendanceMode && manageForm.attendanceMode !== currentAttendanceMode) {
+        await updateUserAttendanceMode(userId, manageForm.attendanceMode);
       }
 
       // 2. Update status if changed — the founding OWNER stays active/unblocked.
@@ -2407,6 +2423,25 @@ function UserManagement({ initialTab = "users" }) {
                       The founding OWNER role is permanent and cannot be reassigned.
                     </div>
                   )}
+                </Form.Group>
+
+                {/* Member Attendance Mode Override */}
+                <Form.Group className="mb-3">
+                  <Form.Label className="rw-label"><FaCog className="rw-label-icon" /> Attendance Mode</Form.Label>
+                  <Form.Select
+                    value={manageForm.attendanceMode || "INHERIT"}
+                    onChange={(e) => setManageForm({ ...manageForm, attendanceMode: e.target.value })}
+                    className="shadow-none rw-control rw-field"
+                  >
+                    {ATTENDANCE_MODE_OPTIONS.map((mode) => (
+                      <option key={mode.value} value={mode.value}>
+                        {mode.label}
+                      </option>
+                    ))}
+                  </Form.Select>
+                  <div className="text-muted extra-small mt-1">
+                    Field employees can punch in without IP/geofence locks. Office staff should inherit the branch policy.
+                  </div>
                 </Form.Group>
 
                 {/* Status Checks */}

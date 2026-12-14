@@ -24,7 +24,6 @@ import {
   FaInfoCircle,
   FaExternalLinkAlt,
   FaMoneyBillWave,
-  FaBriefcase,
   FaUserTie,
 } from "react-icons/fa";
 import {
@@ -34,6 +33,8 @@ import {
   resolveMediaUrl,
   compressImageFile,
   uploadOrganizationLogo,
+  ORGANIZATION_TYPES,
+  getOrganizationTypeLabel,
 } from "../../services/organizationService";
 import { useSelector, useDispatch } from 'react-redux';
 import { useHasPermission, selectAuthUser, updateAuthUser } from '../../redux/slices/authSlice';
@@ -47,19 +48,6 @@ import FeedbackAlert from "../Common/FeedbackAlert";
 import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
 import "./EditOrgProfilePage.css";
-
-const ORG_TYPES = [
-  { value: "COMPANY", label: "Private Limited Company (Pvt Ltd)", icon: FaBuilding },
-  { value: "PUBLIC_LIMITED", label: "Public Limited Company (Ltd)", icon: FaBuilding },
-  { value: "LLP", label: "Limited Liability Partnership (LLP)", icon: FaBriefcase },
-  { value: "PARTNERSHIP", label: "Partnership Firm", icon: FaBriefcase },
-  { value: "PROPRIETORSHIP", label: "Sole Proprietorship", icon: FaBuilding },
-  { value: "TRUST", label: "Trust / Society", icon: FaBuilding },
-  { value: "NGO", label: "Non-Profit / NGO (Section 8)", icon: FaBuilding },
-  { value: "STARTUP", label: "Startup / Incubated Entity", icon: FaBuilding },
-  { value: "GOVERNMENT", label: "Government / PSU", icon: FaBuilding },
-  { value: "OTHER", label: "Other Corporate Entity", icon: FaBuilding },
-];
 
 const ORG_STATUSES = [
   { value: "ACTIVE", label: "Active & Operational", color: "#16a34a" },
@@ -558,7 +546,7 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                   </div>
                 </div>
                 <div className="edit-org-preview-meta">
-                  <div><strong>Type:</strong> {formData.organizationType || "COMPANY"}</div>
+                  <div><strong>Type:</strong> {getOrganizationTypeLabel(formData.organizationType || "COMPANY")}</div>
                   <div><strong>Sector:</strong> {formData.industry || "Information Technology"}</div>
                   <div><strong>Currency:</strong> {formData.currency} ({formData.timeZone})</div>
                   {formData.city && <div><strong>Location:</strong> {[formData.city, formData.country].filter(Boolean).join(", ")}</div>}
@@ -669,7 +657,7 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                           value={formData.organizationType}
                           onChange={(e) => setFormData({ ...formData, organizationType: e.target.value })}
                         >
-                          {ORG_TYPES.map((t) => (
+                          {ORGANIZATION_TYPES.map((t) => (
                             <option key={t.value} value={t.value}>
                               {t.label}
                             </option>

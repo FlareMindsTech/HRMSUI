@@ -37,6 +37,8 @@ import {
   normalizeOrganization,
   resolveMediaUrl,
   compressImageFile,
+  ORGANIZATION_TYPES,
+  getOrganizationTypeLabel,
 } from "../../services/organizationService";
 import { useSelector, useDispatch } from 'react-redux';
 import { useHasPermission, selectAuthUser } from '../../redux/slices/authSlice';
@@ -51,7 +53,6 @@ import FeedbackAlert from "../Common/FeedbackAlert";
 import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
 
-const ORG_TYPES = ["COMPANY", "LLP", "PARTNERSHIP", "PROPRIETORSHIP", "OTHER"];
 const ORG_STATUSES = ["ACTIVE", "SUSPENDED", "INACTIVE"];
 
 const INITIAL_FORM_STATE = {
@@ -695,7 +696,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
 
                   <div className="org-data-tile">
                     <span className="org-tile-label">Entity Classification</span>
-                    <span className="org-badge-entity">{getStr(activeOrg.organizationType || activeOrg.entityType || activeOrg.type, "—")}</span>
+                    <span className="org-badge-entity">{getOrganizationTypeLabel(activeOrg.organizationType || activeOrg.entityType || activeOrg.type)}</span>
                   </div>
 
                   <div className="org-data-tile">
@@ -1180,9 +1181,9 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                           }
                         >
                           <option value="">Select Organization Type</option>
-                          {ORG_TYPES.map((type) => (
-                            <option key={type} value={type}>
-                              {type}
+                          {ORGANIZATION_TYPES.map((type) => (
+                            <option key={type.value} value={type.value}>
+                              {type.label}
                             </option>
                           ))}
                         </Form.Select>

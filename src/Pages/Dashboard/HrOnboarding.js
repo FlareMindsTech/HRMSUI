@@ -599,6 +599,7 @@ const INITIAL_ONBOARDING_FORM_DATA = {
   hasLoginAccess: true,
   organizationId: "",
   accessLevel: "ORGANIZATION",
+  attendanceMode: "INHERIT",
   primaryBranchId: null,
   branchIds: [],
   skills: [],
@@ -765,6 +766,13 @@ const INITIAL_ONBOARDING_FORM_DATA = {
     { name: "", relationship: "Father", phone: "", email: "", occupation: "" },
   ],
 };
+
+const ATTENDANCE_MODE_OPTIONS = [
+  { value: "INHERIT", label: "Inherit Branch Default" },
+  { value: "IP", label: "Office Static IP" },
+  { value: "GPS", label: "Office GPS Geofence" },
+  { value: "NONE", label: "Field / Manual (No IP Lock)" },
+];
 
 function HrOnboarding() {
   const navigate = useNavigate();
@@ -3188,6 +3196,7 @@ function HrOnboarding() {
         roleId: emp.roleId?._id || emp.roleId || emp.role?._id || profile?.roleId || onbRecord?.roleId || "",
         employeeCode: emp.employeeCode || profile?.employeeCode || onbRecord?.employeeCode || "",
         hasLoginAccess: emp.hasLoginAccess !== undefined ? emp.hasLoginAccess : true,
+        attendanceMode: emp.attendanceMode || onbRecord?.attendanceMode || "INHERIT",
         skills: Array.isArray(emp.skills) ? emp.skills : [],
         isFresher: Boolean(profile?.isFresher || emp.isFresher || onbRecord?.isFresher),
         isUnpaid: isCandidateUnpaid,
@@ -3642,6 +3651,7 @@ function HrOnboarding() {
           primaryBranchId: editBranchId,
           branchId: editBranchId,
           branchIds: editBranchId ? [editBranchId] : [],
+          attendanceMode: formData.attendanceMode || "INHERIT",
           isFresher: Boolean(formData.isFresher),
           professional: normalizedProf,
           currentCompany: normalizedProf[0] || {},
@@ -4047,6 +4057,7 @@ function HrOnboarding() {
         primaryBranchId: assignedBranchId,
         branchId: assignedBranchId,
         branchIds: assignedBranchId ? [assignedBranchId] : (Array.isArray(formData.branchIds) ? formData.branchIds : []),
+        attendanceMode: formData.attendanceMode || "INHERIT",
         isFresher: Boolean(isFresher),
         professional: normalizedProfessional,
         currentCompany: normalizedProfessional[0] || {},
@@ -4631,6 +4642,7 @@ function HrOnboarding() {
       bloodGroup: "",
       employeeCode: "",
       hasLoginAccess: true,
+      attendanceMode: "INHERIT",
       skills: [],
       isFresher: false,
       isUnpaid: false,
@@ -6489,6 +6501,33 @@ function HrOnboarding() {
                                     {formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`]}
                                   </Form.Control.Feedback>
                                 )}
+                              </Form.Group>
+                            </Col>
+                          </Row>
+
+                          {/* Row 2b: Member-level attendance mode override */}
+                          <Row className="g-3 mb-3">
+                            <Col md={6} xs={12}>
+                              <Form.Group>
+                                <Form.Label className="extra-small fw-bold text-uppercase">
+                                  Attendance Mode
+                                </Form.Label>
+                                <Form.Select
+                                  size="sm"
+                                  value={formData.attendanceMode || "INHERIT"}
+                                  onChange={(e) => {
+                                    setFormData({ ...formData, attendanceMode: e.target.value });
+                                  }}
+                                >
+                                  {ATTENDANCE_MODE_OPTIONS.map((mode) => (
+                                    <option key={mode.value} value={mode.value}>
+                                      {mode.label}
+                                    </option>
+                                  ))}
+                                </Form.Select>
+                                <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
+                                  Field employees can punch in from anywhere. Office staff should inherit the branch IP/geofence policy.
+                                </Form.Text>
                               </Form.Group>
                             </Col>
                           </Row>

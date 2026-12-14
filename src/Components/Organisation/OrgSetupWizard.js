@@ -6,8 +6,6 @@ import {
   FaBuilding,
   FaShieldAlt,
   FaMapMarkerAlt,
-  FaSitemap,
-  FaCalendarAlt,
   FaCrown,
   FaCheckCircle,
   FaArrowRight,
@@ -18,15 +16,9 @@ import {
   FaUpload,
   FaTrash,
   FaLock,
-  FaExclamationTriangle,
-  FaBarcode,
   FaQuestionCircle,
   FaTimes,
-  FaPlus,
   FaRocket,
-  FaCrosshairs,
-  FaNetworkWired,
-  FaUserCheck,
 } from "react-icons/fa";
 import {
   createOrganization,
@@ -37,6 +29,7 @@ import {
   setupHeadOffice as saveHeadOfficeSetup,
   fetchPostalCodesForCity,
   checkOrganizationAvailability,
+  ORGANIZATION_TYPES,
 } from "../../services/organizationService";
 import { useDispatch, useSelector } from "react-redux";
 import { selectAuthUser, fetchAuth, updateAuthUser } from "../../redux/slices/authSlice";
@@ -44,69 +37,17 @@ import { invalidateOrgResource } from "../../redux/slices/organizationSlice";
 import { toast } from "../Common/StateToast";
 import { useBranch } from "../../context/BranchContext";
 import { setAuthToken } from "../../config/api";
-import { getCurrentCoordinates } from "../../utils/geolocation";
 import {
   searchPlaces,
-  reverseGeocode,
   formatPlaceAddress,
-  fetchPublicIp,
   stripLeadingStreetNumber,
 } from "../../utils/locationLookup";
 import "../../Pages/Dashboard/HrOnboarding.css";
 import "./OrgSetupHero.css";
 
-const DEFAULT_LOCATION_NAME = "Head Office Workplace";
-
 /** A freshly picked logo is an in-memory data URI; persisted logos are CDN URLs. */
 const isLocalLogoValue = (value) =>
   typeof value === "string" && value.trim().startsWith("data:");
-
-const PRIVATE_IP_ERROR =
-  "This is a local router/LAN IP (e.g. 192.168.x.x). Enter your public Static IPv4 assigned by your ISP.";
-
-const isPrivateOrReservedIpv4 = (value) => {
-  const ip = String(value || "").trim();
-  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) return false;
-  const parts = ip.split(".").map(Number);
-  if (parts.some((part) => part < 0 || part > 255)) return false;
-  const [a, b] = parts;
-  if (a === 10) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 127) return true;
-  if (ip === "0.0.0.0" || a === 0) return true;
-  return false;
-};
-
-const isValidIp = (value) => {
-  const ip = String(value || "").trim();
-  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
-    const parts = ip.split(".").map(Number);
-    if (!parts.every((part) => part >= 0 && part <= 255)) return false;
-    return !isPrivateOrReservedIpv4(ip);
-  }
-  // Basic IPv6 shape (colon-separated hex groups).
-  return /^[0-9a-fA-F:]+$/.test(ip) && ip.includes(":");
-};
-
-const isCoordinate = (value, min, max) => {
-  if (value === "" || value === undefined || value === null) return false;
-  const number = Number(value);
-  return Number.isFinite(number) && number >= min && number <= max;
-};
-
-const ORG_TYPES = [
-  { value: "COMPANY", label: "Private / Public Limited Company" },
-  { value: "PUBLIC_LIMITED", label: "Public Limited Company" },
-  { value: "LLP", label: "Limited Liability Partnership (LLP)" },
-  { value: "PARTNERSHIP", label: "Partnership Firm" },
-  { value: "PROPRIETORSHIP", label: "Sole Proprietorship" },
-  { value: "TRUST", label: "Trust / Society" },
-  { value: "NGO", label: "Non-Profit / NGO (Section 8)" },
-  { value: "STARTUP", label: "Startup / Incubated Entity" },
-  { value: "GOVERNMENT", label: "Government / PSU" },
-  { value: "OTHER", label: "Other Corporate Enterprise" },
-];
 
 const FALLBACK_CURRENCY_OPTIONS = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "CAD", "AUD"];
 
@@ -480,176 +421,8 @@ const STEP_LABELS = [
   { num: 1, label: "Entity & Brand", subtitle: "Legal identity, logo and brand essentials", icon: FaBuilding },
   { num: 2, label: "Tax & Compliance", subtitle: "GST, PAN, TAN and statutory registrations", icon: FaShieldAlt },
   { num: 3, label: "HQ & Localization", subtitle: "Head Office address, timezone and locale", icon: FaMapMarkerAlt },
-  { num: 4, label: "Org Structure", subtitle: "Departments, designations and teams", icon: FaSitemap },
-  { num: 5, label: "Shifts & Policies", subtitle: "Shifts, calendars, holidays and leave types", icon: FaCalendarAlt },
-  { num: 6, label: "Owner & Launch", subtitle: "Permanent Owner and final go-live", icon: FaCrown },
+  { num: 4, label: "Owner & Launch", subtitle: "Permanent Owner and final go-live", icon: FaCrown },
 ];
-
-/**
- * One-click standard templates for Head Office masters. Every master is
- * optional; templates only save time when the Owner wants them.
- */
-export const HQ_STANDARD_PRESETS = {
-  departments: [
-    { name: "Human Resources" },
-    { name: "Operations" },
-    { name: "Finance" },
-  ],
-  designations: [
-    { name: "Manager" },
-    { name: "Executive" },
-  ],
-  teams: [{ name: "Core Team" }],
-  shifts: [{ name: "General Shift", startTime: "09:00", endTime: "18:00" }],
-  workCalendars: [{
-    name: "Standard 5-Day Week",
-    workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
-  }],
-  holidayCalendars: [{ name: "National Holidays", year: String(new Date().getFullYear()) }],
-  leaveTypes: [
-    { name: "Casual Leave", category: "CASUAL" },
-    { name: "Sick Leave", category: "SICK" },
-    { name: "Earned Leave", category: "EARNED" },
-  ],
-};
-
-export const DEFAULT_LEAVE_ENTITLEMENTS = { "Casual Leave": 12, "Sick Leave": 10, "Earned Leave": 15 };
-
-const MASTER_SECTIONS = [
-  {
-    key: "departments",
-    label: "Departments",
-    required: false,
-    grid: "two",
-    fields: [
-      { key: "name", label: "Department Name", placeholder: "e.g. Human Resources" },
-    ],
-  },
-  {
-    key: "designations",
-    label: "Designations",
-    required: false,
-    grid: "three",
-    fields: [
-      { key: "name", label: "Designation Name", placeholder: "e.g. Manager" },
-      { key: "departmentCode", label: "Department" },
-    ],
-  },
-  {
-    key: "teams",
-    label: "Teams",
-    required: false,
-    grid: "three",
-    fields: [
-      { key: "name", label: "Team Name", placeholder: "e.g. Operations Team" },
-      { key: "departmentCode", label: "Department" },
-    ],
-  },
-  {
-    key: "shifts",
-    label: "Shifts",
-    required: false,
-    grid: "four",
-    fields: [
-      { key: "name", label: "Shift Name", placeholder: "e.g. General Shift" },
-      { key: "startTime", label: "Start Time", type: "time" },
-      { key: "endTime", label: "End Time", type: "time" },
-    ],
-  },
-  {
-    key: "workCalendars",
-    label: "Work Calendar",
-    required: false,
-    grid: "two",
-    fields: [
-      { key: "name", label: "Calendar Name", placeholder: "e.g. Standard 5-Day Week" },
-    ],
-  },
-  {
-    key: "holidayCalendars",
-    label: "Holiday Calendar",
-    subtitle: "Company-wide closed days (public holidays & festivals). Everyone gets these days off automatically.",
-    required: false,
-    grid: "three",
-    fields: [
-      { key: "name", label: "Calendar Name", placeholder: "e.g. 2026 Office Holidays" },
-      { key: "year", label: "Year", type: "number", placeholder: String(new Date().getFullYear()) },
-    ],
-  },
-  {
-    key: "leaveTypes",
-    label: "Leave Types",
-    required: false,
-    grid: "four",
-    fields: [
-      { key: "name", label: "Leave Name", placeholder: "e.g. Casual Leave" },
-      { key: "category", label: "Category", type: "category" },
-      { key: "daysPerYear", label: "Days / Year", type: "days" },
-    ],
-  },
-];
-
-const CURRENT_YEAR = new Date().getFullYear();
-const HOLIDAY_YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => CURRENT_YEAR - 1 + i);
-
-const PART_A_KEYS = ["departments", "designations", "teams"];
-const PART_B_KEYS = ["shifts", "workCalendars", "holidayCalendars", "leaveTypes"];
-const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const WEEKDAY_SHORT = { Monday: "Mon", Tuesday: "Tue", Wednesday: "Wed", Thursday: "Thu", Friday: "Fri", Saturday: "Sat", Sunday: "Sun" };
-
-const LEAVE_CATEGORIES = ["CASUAL", "SICK", "EARNED", "UNPAID", "MATERNITY", "PATERNITY", "COMPENSATORY", "OTHER"];
-
-const INDIA_NATIONAL_HOLIDAY_TEMPLATE = [
-  { monthDay: "01-26", name: "Republic Day", type: "NATIONAL" },
-  { monthDay: "03-04", name: "Holi", type: "REGIONAL" },
-  { monthDay: "04-03", name: "Good Friday", type: "NATIONAL" },
-  { monthDay: "08-15", name: "Independence Day", type: "NATIONAL" },
-  { monthDay: "10-02", name: "Gandhi Jayanti", type: "NATIONAL" },
-  { monthDay: "11-08", name: "Diwali", type: "REGIONAL" },
-  { monthDay: "12-25", name: "Christmas", type: "NATIONAL" },
-];
-
-const resolveCalendarYear = (rawYear) => {
-  const parsed = Number.parseInt(String(rawYear || "").trim(), 10);
-  return Number.isFinite(parsed) && parsed >= 2000 && parsed <= 2100
-    ? parsed
-    : new Date().getFullYear();
-};
-
-const buildIndiaHolidaysForYear = (rawYear) => {
-  const yr = resolveCalendarYear(rawYear);
-  return INDIA_NATIONAL_HOLIDAY_TEMPLATE.map((item) => ({
-    date: `${yr}-${item.monthDay}`,
-    name: item.name,
-    type: item.type,
-  }));
-};
-
-const SETUP_HOLIDAY_TYPES = [
-  { value: "NATIONAL", label: "National" },
-  { value: "REGIONAL", label: "Regional / Festival" },
-  { value: "COMPANY_HOLIDAY", label: "Company" },
-  { value: "OPTIONAL", label: "Optional" },
-];
-
-const createBlankMasterRow = (key) => {
-  if (key === "shifts") {
-    return { name: "", startTime: "09:00", endTime: "18:00" };
-  }
-  if (key === "workCalendars") {
-    return { name: "", workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] };
-  }
-  if (key === "holidayCalendars") {
-    return { name: "", year: String(new Date().getFullYear()), holidays: [] };
-  }
-  if (key === "leaveTypes") {
-    return { name: "", category: "CASUAL", daysPerYear: 12 };
-  }
-  if (key === "designations" || key === "teams") {
-    return { name: "", departmentCode: "" };
-  }
-  return { name: "" };
-};
 
 const emptyMasters = () => ({
   departments: [],
@@ -669,7 +442,6 @@ const createInitialMasters = () => emptyMasters();
 const INITIAL_FORM = {
   // Step 1 — Entity & Brand Identity
   organizationName: "",
-  organizationCode: "",
   legalName: "",
   displayName: "",
   organizationType: "",
@@ -704,16 +476,8 @@ const INITIAL_FORM = {
   currency: "INR",
   timeZone: "Asia/Kolkata",
   financialYearStart: "04-01",
-  locationName: DEFAULT_LOCATION_NAME,
-  locationCode: "",
-  locationAddress: "",
-  latitude: "",
-  longitude: "",
-  radiusMeters: "200",
-  staticIp: "",
-  attendanceVerificationMode: "GEOFENCE",
 
-  // Step 4 — Head Office Structure & Policies (blank starter rows — no auto-filled sample data)
+  // Head Office masters (defaults empty — configured from Dashboard checklist after launch)
   masters: createInitialMasters(),
 };
 
@@ -733,8 +497,6 @@ const readStoredForm = () => {
     return {
       ...INITIAL_FORM,
       ...parsed,
-      // Keep a usable default when an older draft saved an empty location name.
-      locationName: parsed.locationName || DEFAULT_LOCATION_NAME,
       masters,
     };
   } catch (e) {
@@ -775,7 +537,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   const [stage, setStage] = useState(() => sessionStorage.getItem("org_setup_stage") || "welcome");
   const [currentStep, setCurrentStep] = useState(() => {
     const saved = parseInt(sessionStorage.getItem("org_setup_step") || "1", 10);
-    return saved >= 1 && saved <= 6 ? saved : 1;
+    if (!Number.isFinite(saved) || saved < 1) return 1;
+    return Math.min(4, saved);
   });
   const [formData, setFormData] = useState(readStoredForm);
   const [ownerForm, setOwnerForm] = useState(() => ({
@@ -791,20 +554,10 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   const [validationErrors, setValidationErrors] = useState({});
   const [logoError, setLogoError] = useState("");
   const [showHelpModal, setShowHelpModal] = useState(false);
-  const [expandedHolidayCalendars, setExpandedHolidayCalendars] = useState({ 0: true });
   const fileInputRef = useRef(null);
   const logoFileRef = useRef(null);
 
-  // Step 3 — shared, Light-Mode attendance verification / GPS / IP / Manual helpers
-  const [locationNotice, setLocationNotice] = useState(null);
-  const [locationMode, setLocationMode] = useState(() => {
-    const savedMode = String(formData.attendanceVerificationMode || "").trim().toUpperCase();
-    if (["NONE", "MANUAL", "STANDARD", "UNRESTRICTED"].includes(savedMode)) return "manual";
-    if (savedMode === "STATIC_IP") return "staticIp";
-    return "gps";
-  });
-  const [locating, setLocating] = useState(false);
-  const [detectingIp, setDetectingIp] = useState(false);
+  // Step 3 — HQ address & localization helpers
   const hqStreetRequestRef = useRef(null);
   const [hqStreetSuggestions, setHqStreetSuggestions] = useState([]);
   const [hqStreetSuggestionsOpen, setHqStreetSuggestionsOpen] = useState(false);
@@ -821,12 +574,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   useEffect(() => {
     if (successMessage) toast.success("Setup complete", successMessage);
   }, [successMessage]);
-
-  useEffect(() => {
-    if (!locationNotice?.message) return;
-    const kind = locationNotice.variant === "danger" ? "error" : "success";
-    toast[kind]("Location", locationNotice.message);
-  }, [locationNotice]);
 
   useEffect(() => {
     fetchSystemSetupStatus()
@@ -1077,14 +824,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     return () => controller.abort();
   }, [currentStep, countryIso, formData.country, formData.state, formData.city, selectedStateObj?.isoCode]);
 
-  const clearFieldErrors = (keys) => {
-    setValidationErrors((prev) => {
-      const next = { ...prev };
-      keys.forEach((key) => delete next[key]);
-      return next;
-    });
-  };
-
   const updateOwnerField = (field, value) => {
     setOwnerForm((prev) => ({ ...prev, [field]: value }));
     updateField(field === "firstName" ? "ownerFirstName" : "ownerLastName", value);
@@ -1154,271 +893,15 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     };
   }, [currentStep, formData.address, formData.city, formData.state, formData.country, countryIso, filterPlacesByCountry]);
 
-  const handleSelectLocationMode = (nextMode) => {
-    const resolvedVerificationMode =
-      nextMode === "manual" ? "NONE" : nextMode === "staticIp" ? "STATIC_IP" : "GEOFENCE";
-    setLocationMode(nextMode);
-    setLocationNotice(null);
-    updateFields({ attendanceVerificationMode: resolvedVerificationMode });
-    clearFieldErrors(["locationName", "locationCode", "latitude", "longitude", "radiusMeters", "staticIp"]);
-  };
-
-  const handleUseCurrentLocation = async () => {
-    setLocating(true);
-    setLocationNotice(null);
-    try {
-      const { latitude, longitude } = await getCurrentCoordinates({ purpose: "fill your Head Office location" });
-      const lat = Number(Number(latitude).toFixed(6));
-      const lng = Number(Number(longitude).toFixed(6));
-
-      // Best-effort reverse geocoding in English populates ONLY attendance/geofence
-      // fields. It must never overwrite the official HQ postal address above.
-      let place = null;
-      try {
-        place = await reverseGeocode(lat, lng, { acceptLanguage: "en" });
-      } catch (e) {
-        /* coordinates are still usable */
-      }
-      const addressLine = place ? formatPlaceAddress(place) || place.displayName || "" : "";
-      const fallbackCoordLabel = `GPS Coordinates Captured (${lat}, ${lng})`;
-
-      setFormData((prev) => {
-        const next = {
-          ...prev,
-          latitude: lat,
-          longitude: lng,
-          staticIp: "",
-          attendanceVerificationMode: "GEOFENCE",
-          locationAddress: addressLine || fallbackCoordLabel,
-          workplaceAddress: addressLine || fallbackCoordLabel,
-          ...(place
-            ? {
-                locationName: place.name || prev.locationName || DEFAULT_LOCATION_NAME,
-              }
-            : {}),
-        };
-        return persistForm(next);
-      });
-
-      clearFieldErrors(["locationName", "locationCode", "latitude", "longitude", "radiusMeters", "staticIp"]);
-      setLocationNotice({
-        variant: "success",
-        message: addressLine
-          ? `Current location captured: ${addressLine}`
-          : `Current location captured (${lat}, ${lng}).`,
-      });
-    } catch (err) {
-      setLocationNotice({
-        variant: "danger",
-        message: err.message || "Unable to capture your current location. Enter coordinates manually.",
-      });
-    } finally {
-      setLocating(false);
-    }
-  };
-
-  const handleUseCurrentIp = async () => {
-    setDetectingIp(true);
-    setLocationNotice(null);
-    try {
-      const ip = await fetchPublicIp();
-      setFormData((prev) => persistForm({ ...prev, staticIp: ip, latitude: "", longitude: "" }));
-      clearFieldErrors(["staticIp", "latitude", "longitude", "radiusMeters"]);
-      toast.warning(
-        "Verify this is your office Static IP",
-        "Detected IP will change on router restart if you are on standard broadband, hotspot, or VPN."
-      );
-    } catch (err) {
-      setLocationNotice({ variant: "danger", message: err.message || "Unable to detect your public IP. Enter it manually." });
-    } finally {
-      setDetectingIp(false);
-    }
-  };
-
   const setStagePersisted = (next) => {
     setStage(next);
     sessionStorage.setItem("org_setup_stage", next);
   };
 
   const setStepPersisted = (next) => {
-    const step = Math.max(1, Math.min(6, next));
+    const step = Math.max(1, Math.min(4, next));
     setCurrentStep(step);
     sessionStorage.setItem("org_setup_step", String(step));
-  };
-
-  const updateMasterRow = (key, index, field, value) => {
-    setFormData((prev) => {
-      const rows = (prev.masters[key] || []).map((row, i) =>
-        i === index ? { ...row, [field]: value } : row
-      );
-      const nextMasters = { ...prev.masters, [key]: rows };
-      if (key === "leaveTypes" && field === "name") {
-        const currentRow = rows[index] || {};
-        const previousName = String(prev.masters.leaveTypes?.[index]?.name || "").trim();
-        const entitlements = { ...(prev.masters.leaveEntitlements || {}) };
-        if (previousName && entitlements[previousName] !== undefined) {
-          delete entitlements[previousName];
-        }
-        if (String(value || "").trim()) {
-          entitlements[String(value).trim()] = Number(currentRow.daysPerYear ?? 12);
-        }
-        nextMasters.leaveEntitlements = entitlements;
-      }
-      return persistForm({ ...prev, masters: nextMasters });
-    });
-    if (validationErrors[key]) clearFieldErrors([key]);
-  };
-
-  const addMasterRow = (key) => {
-    const blankRow = createBlankMasterRow(key);
-    let addedIndex = 0;
-    setFormData((prev) => {
-      const currentRows = prev.masters[key] || [];
-      addedIndex = currentRows.length;
-      const rows = [...currentRows, blankRow];
-      return persistForm({ ...prev, masters: { ...prev.masters, [key]: rows } });
-    });
-    if (key === "holidayCalendars") {
-      setExpandedHolidayCalendars((prev) => ({ ...prev, [addedIndex]: true }));
-    }
-    if (validationErrors[key]) clearFieldErrors([key]);
-  };
-
-  const removeMasterRow = (key, index) => {
-    setFormData((prev) => {
-      const rows = (prev.masters[key] || []).filter((_, i) => i !== index);
-      return persistForm({ ...prev, masters: { ...prev.masters, [key]: rows } });
-    });
-    if (key === "holidayCalendars") {
-      setExpandedHolidayCalendars((prev) => {
-        const next = {};
-        Object.entries(prev).forEach(([k, v]) => {
-          const num = Number(k);
-          if (num < index) next[num] = v;
-          else if (num > index) next[num - 1] = v;
-        });
-        return next;
-      });
-    }
-  };
-
-  const toggleWorkingDay = (index, day) => {
-    setFormData((prev) => {
-      const current = Array.isArray(prev.masters.workCalendars?.[index]?.workingDays)
-        ? prev.masters.workCalendars[index].workingDays
-        : [];
-      const nextDays = current.includes(day)
-        ? current.filter((item) => item !== day)
-        : WEEKDAYS.filter((item) => current.includes(item) || item === day);
-      const rows = (prev.masters.workCalendars || []).map((row, i) =>
-        i === index ? { ...row, workingDays: nextDays } : row
-      );
-      return persistForm({ ...prev, masters: { ...prev.masters, workCalendars: rows } });
-    });
-  };
-
-  const updateLeaveEntitlement = (index, name, value) => {
-    const numericVal = value === "" ? "" : Number(value);
-    const key = String(name || "").trim();
-    setFormData((prev) => {
-      const rows = (prev.masters.leaveTypes || []).map((row, i) =>
-        i === index ? { ...row, daysPerYear: numericVal } : row
-      );
-      const entitlements = { ...(prev.masters.leaveEntitlements || {}) };
-      if (key) entitlements[key] = numericVal;
-      return persistForm({
-        ...prev,
-        masters: {
-          ...prev.masters,
-          leaveTypes: rows,
-          leaveEntitlements: entitlements,
-        },
-      });
-    });
-  };
-
-  const addHolidayDateRow = (calIndex) => {
-    setFormData((prev) => {
-      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
-        if (i !== calIndex) return row;
-        const yearStr = String(row.year || new Date().getFullYear());
-        const existingHolidays = Array.isArray(row.holidays) ? row.holidays : [];
-        return {
-          ...row,
-          holidays: [...existingHolidays, { date: `${yearStr}-01-01`, name: "", type: "NATIONAL" }],
-        };
-      });
-      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
-    });
-  };
-
-  const updateHolidayDateRow = (calIndex, holidayIndex, field, value) => {
-    setFormData((prev) => {
-      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
-        if (i !== calIndex) return row;
-        const nextHolidays = (row.holidays || []).map((h, hIdx) =>
-          hIdx === holidayIndex ? { ...h, [field]: value } : h
-        );
-        return { ...row, holidays: nextHolidays };
-      });
-      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
-    });
-  };
-
-  const removeHolidayDateRow = (calIndex, holidayIndex) => {
-    setFormData((prev) => {
-      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
-        if (i !== calIndex) return row;
-        return {
-          ...row,
-          holidays: (row.holidays || []).filter((_, hIdx) => hIdx !== holidayIndex),
-        };
-      });
-      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
-    });
-  };
-
-  const applyIndiaNationalHolidays = (calIndex) => {
-    let appliedYear = new Date().getFullYear();
-    setFormData((prev) => {
-      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
-        if (i !== calIndex) return row;
-        appliedYear = resolveCalendarYear(row.year);
-        const presets = buildIndiaHolidaysForYear(appliedYear);
-        const existing = Array.isArray(row.holidays) ? row.holidays : [];
-        const existingDates = new Set(existing.map((h) => h.date));
-        const merged = [
-          ...existing.filter((h) => h.date || h.name),
-          ...presets.filter((h) => !existingDates.has(h.date)).map((h) => ({ ...h })),
-        ].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
-        return {
-          ...row,
-          year: String(row.year || appliedYear),
-          holidays: merged,
-        };
-      });
-      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
-    });
-    toast.success(`India ${appliedYear} National Holidays added. You can edit or remove any row before saving.`);
-  };
-
-  const syncHolidayDatesToYear = (calIndex, targetYear) => {
-    const yr = resolveCalendarYear(targetYear);
-    setFormData((prev) => {
-      const rows = (prev.masters.holidayCalendars || []).map((row, i) => {
-        if (i !== calIndex) return row;
-        const nextHolidays = (row.holidays || []).map((h) => {
-          const dStr = String(h?.date || "").trim();
-          if (/^\d{4}-\d{2}-\d{2}$/.test(dStr)) {
-            return { ...h, date: `${yr}-${dStr.slice(5)}` };
-          }
-          return h;
-        });
-        return { ...row, year: String(yr), holidays: nextHolidays };
-      });
-      return persistForm({ ...prev, masters: { ...prev.masters, holidayCalendars: rows } });
-    });
-    toast.success(`Holiday dates updated to ${yr}.`);
   };
 
   const handleLogoFileChange = async (e) => {
@@ -1444,10 +927,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     if (step === 1) {
       for (const [key, label] of [
         ["organizationName", "Organization Name"],
-        ["organizationCode", "Organization Code"],
         ["legalName", "Legal Registered Name"],
         ["displayName", "Brand / Display Title"],
-        ["organizationType", "Organization Type"],
         ["industry", "Industry Sector"],
         ["email", "Corporate Email"],
         ["phone", "Contact Phone"],
@@ -1560,83 +1041,9 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       ]) {
         if (!String(formData[key] || "").trim()) errs[key] = `${label} is required.`;
       }
-
-      if (locationMode === "manual") {
-        return errs;
-      }
-
-      if (!String(formData.locationName || "").trim()) {
-        errs.locationName = "HQ Workplace Location name is required.";
-      }
-
-      if (locationMode === "gps") {
-        const latValid = isCoordinate(formData.latitude, -90, 90);
-        const lngValid = isCoordinate(formData.longitude, -180, 180);
-        const radius = formData.radiusMeters === "" ? 200 : Number(formData.radiusMeters);
-        const hasRadius = Number.isFinite(radius) && radius >= 10;
-
-        if (!latValid) {
-          errs.latitude =
-            formData.latitude === "" || formData.latitude === undefined || formData.latitude === null
-              ? "Click 'Use Current Location' (or enter Latitude & Longitude in Advanced) to capture office coordinates."
-              : "Latitude must be a number between -90 and 90.";
-        }
-        if (!lngValid) {
-          errs.longitude =
-            formData.longitude === "" || formData.longitude === undefined || formData.longitude === null
-              ? "Longitude is required for GPS geofence attendance."
-              : "Longitude must be a number between -180 and 180.";
-        }
-        if (latValid && lngValid && !hasRadius) {
-          errs.radiusMeters = "Radius must be at least 10 metres.";
-        }
-      } else if (locationMode === "staticIp") {
-        const trimmedStaticIp = String(formData.staticIp || "").trim();
-        const isPrivateIp = isPrivateOrReservedIpv4(trimmedStaticIp);
-        const hasStaticIp = isValidIp(trimmedStaticIp);
-        if (!trimmedStaticIp) {
-          errs.staticIp = "Enter a valid public Static IPv4 address for Static IP mode.";
-        } else if (isPrivateIp) {
-          errs.staticIp = PRIVATE_IP_ERROR;
-        } else if (!hasStaticIp) {
-          errs.staticIp = "Enter a valid public IPv4 or IPv6 address.";
-        }
-      }
     }
 
     if (step === 4) {
-      for (const section of MASTER_SECTIONS.filter((s) => PART_A_KEYS.includes(s.key))) {
-        // Every master is optional. Rows without a name are treated as empty
-        // starter rows and ignored by both the UI and the backend.
-        const rows = (formData.masters[section.key] || []).filter((row) =>
-          String(row.name || "").trim()
-        );
-        if (rows.some((row) => !String(row.name || "").trim())) {
-          errs[section.key] = `Every ${section.label.toLowerCase()} entry needs a name.`;
-        }
-      }
-    }
-
-    if (step === 5) {
-      for (const section of MASTER_SECTIONS.filter((s) => PART_B_KEYS.includes(s.key))) {
-        const rows = (formData.masters[section.key] || []).filter((row) =>
-          String(row.name || "").trim()
-        );
-        if (rows.some((row) => !String(row.name || "").trim())) {
-          errs[section.key] = `Every ${section.label.toLowerCase()} entry needs a name.`;
-        } else if (
-          section.key === "holidayCalendars" &&
-          rows.some((row) => {
-            const yr = Number.parseInt(String(row.year || "").trim(), 10);
-            return !Number.isFinite(yr) || yr < 2000 || yr > 2100;
-          })
-        ) {
-          errs[section.key] = "Please select a valid 4-digit year for every holiday calendar.";
-        }
-      }
-    }
-
-    if (step === 6) {
       if (!String(ownerForm.firstName || "").trim()) {
         errs.ownerFirstName = "First Name is required.";
       }
@@ -1653,8 +1060,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       "Entity & Brand Identity",
       "Tax & Compliance",
       "HQ & Localization",
-      "Organization Structure",
-      "Shifts, Calendars & Leave Policies",
       "Owner Confirmation",
     ];
     const summary =
@@ -1679,10 +1084,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       setCheckingAvailability(true);
       try {
         const cleanName = formData.organizationName.trim();
-        const cleanCode = formData.organizationCode.trim().toUpperCase().replace(/\s+/g, "_");
         const availability = await checkOrganizationAvailability({
           organizationName: cleanName,
-          organizationCode: cleanCode,
         });
         if (availability && availability.available === false) {
           const availErrs = {};
@@ -1691,19 +1094,14 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               availability.errors?.organizationName ||
               `Organization name '${cleanName}' is already taken.`;
           }
-          if (availability.codeTaken) {
-            availErrs.organizationCode =
-              availability.errors?.organizationCode ||
-              `Organization code '${cleanCode}' is already taken.`;
-          }
           if (Object.keys(availErrs).length === 0) {
             availErrs.organizationName =
-              availability.message || "Organization name or code is already taken.";
+              availability.message || "Organization name is already taken.";
           }
           setValidationErrors((prev) => ({ ...prev, ...availErrs }));
           toast.error(
-            "Organization name or code unavailable",
-            availability.message || "Please choose another organization name or code.",
+            "Organization name unavailable",
+            availability.message || "Please choose another organization name.",
             { id: "org-setup-step-validation" }
           );
           return;
@@ -1727,17 +1125,9 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const getResolvedAttendanceMode = () => {
-    if (locationMode === "manual") return "NONE";
-    if (locationMode === "staticIp") return "STATIC_IP";
-    return "GEOFENCE";
-  };
-
   const buildOrganizationPayload = () => {
-    const resolvedAttendanceMode = getResolvedAttendanceMode();
     return {
       organizationName: formData.organizationName.trim(),
-      organizationCode: formData.organizationCode.trim().toUpperCase().replace(/\s+/g, "_"),
       legalName: formData.legalName.trim(),
       displayName: formData.displayName.trim(),
       organizationType: formData.organizationType || "COMPANY",
@@ -1764,12 +1154,9 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       currency: formData.currency || "INR",
       timeZone: formData.timeZone || "Asia/Kolkata",
       financialYearStart: formData.financialYearStart || "04-01",
-      attendanceMode: resolvedAttendanceMode,
-      attendanceVerificationMode: resolvedAttendanceMode,
-      ...(resolvedAttendanceMode === "STATIC_IP" && formData.staticIp?.trim()
-        ? { staticIp: formData.staticIp.trim() }
-        : {}),
-      // Creator identity from Step 5 editable fields — no password is sent.
+      attendanceMode: "NONE",
+      attendanceVerificationMode: "NONE",
+      // Creator identity from Step 4 editable fields — no password is sent.
       firstName: String(ownerForm.firstName || "").trim() || ownerNameParts.firstName,
       lastName: String(ownerForm.lastName || "").trim(),
       ownerFirstName: String(ownerForm.firstName || "").trim() || ownerNameParts.firstName,
@@ -1785,7 +1172,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
     if (loading) return;
-    for (let step = 1; step <= 6; step += 1) {
+    for (let step = 1; step <= 4; step += 1) {
       const stepErrs = getStepValidationErrors(step);
       if (Object.keys(stepErrs).length > 0) {
         setValidationErrors(stepErrs);
@@ -1868,8 +1255,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
         );
       }
 
-      // Optional HQ masters — saved under the organization's Head Office branch.
-      const resolvedAttendanceMode = getResolvedAttendanceMode();
+      // Head Office details — attendance defaults to standard/manual ("NONE")
+      // until GPS geofence or Static IP policies are configured later.
       const computedEntitlements = { ...(formData.masters.leaveEntitlements || {}) };
       (formData.masters.leaveTypes || []).forEach((row) => {
         const name = String(row?.name || "").trim();
@@ -1877,33 +1264,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
           computedEntitlements[name] = Number(row.daysPerYear);
         }
       });
-      // A workplace location is meaningful only when attendance verification is
-      // active. Manual/standard attendance skips the location master entirely.
-      const shouldSendLocation = locationMode !== "manual";
-      const locationPayload = shouldSendLocation
-        ? {
-            locationName: formData.locationName.trim() || DEFAULT_LOCATION_NAME,
-            locationCode: formData.locationCode.trim().toUpperCase(),
-            locationAddress: formData.workplaceAddress?.trim() || formData.locationAddress?.trim() || formData.address.trim(),
-            address: formData.workplaceAddress?.trim() || formData.locationAddress?.trim() || formData.address.trim(),
-            city: formData.city.trim(),
-            state: formData.state.trim(),
-            country: formData.country.trim(),
-            pincode: formData.pincode.trim(),
-            latitude:
-              resolvedAttendanceMode === "GEOFENCE" && formData.latitude !== ""
-                ? Number(formData.latitude)
-                : undefined,
-            longitude:
-              resolvedAttendanceMode === "GEOFENCE" && formData.longitude !== ""
-                ? Number(formData.longitude)
-                : undefined,
-            radiusMeters: Number(formData.radiusMeters || 200),
-            staticIp: resolvedAttendanceMode === "STATIC_IP" ? formData.staticIp?.trim() || "" : "",
-            verificationMode: resolvedAttendanceMode,
-            timeZone: formData.timeZone,
-          }
-        : null;
       await saveHeadOfficeSetup({
         organizationId: orgId,
         headOfficeBranchId:
@@ -1919,9 +1279,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
         currency: formData.currency,
         timeZone: formData.timeZone,
         financialYearStart: formData.financialYearStart,
-        attendanceMode: resolvedAttendanceMode,
-        attendanceVerificationMode: resolvedAttendanceMode,
-        ...(locationPayload ? { location: locationPayload } : {}),
+        attendanceMode: "NONE",
+        attendanceVerificationMode: "NONE",
         ...formData.masters,
         leaveEntitlements: computedEntitlements,
       });
@@ -1968,10 +1327,9 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
           ? `${backendMessage}: ${detailMessages}`
           : backendMessage;
 
-      const step1Fields = ["organizationName", "organizationCode", "email"];
+      const step1Fields = ["organizationName", "email"];
       const hasStep1FieldErrors =
         err?.data?.nameTaken ||
-        err?.data?.codeTaken ||
         err?.data?.emailTaken ||
         (backendErrors && Object.keys(backendErrors).some((key) => step1Fields.includes(key)));
       const hasStep2FieldErrors =
@@ -1984,9 +1342,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       const step1FallbackErrs = {};
       if (err?.data?.nameTaken && !backendErrors?.organizationName) {
         step1FallbackErrs.organizationName = backendMessage;
-      }
-      if (err?.data?.codeTaken && !backendErrors?.organizationCode) {
-        step1FallbackErrs.organizationCode = backendMessage;
       }
       if (err?.data?.emailTaken && !backendErrors?.email) {
         step1FallbackErrs.email = backendMessage;
@@ -2005,338 +1360,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     } finally {
       setLoading(false);
     }
-  };
-
-  /** One master section: single header row, aligned inputs, explicit status. */
-  const renderMasterSection = (key) => {
-    const section = MASTER_SECTIONS.find((item) => item.key === key);
-    if (!section) return null;
-    const rows = formData.masters[key] || [];
-    const filledRows = rows.filter((row) => String(row.name || "").trim());
-    const complete = filledRows.length > 0;
-    const statusText = complete ? `${filledRows.length} ready` : "Optional";
-    const hasSectionError = Boolean(validationErrors[key]);
-    const departments = formData.masters.departments || [];
-
-    return (
-      <div className={`org-master-section${hasSectionError ? " has-error" : ""}`} key={key}>
-        <div className="org-master-section-header">
-          <div>
-            <div className="d-flex align-items-center gap-2 flex-wrap">
-              <span className="fw-bold text-dark small">{section.label}</span>
-              <span className="text-muted extra-small">(optional — code generated automatically)</span>
-            </div>
-            {section.subtitle && (
-              <div className="text-muted extra-small mt-1">{section.subtitle}</div>
-            )}
-          </div>
-          <span className={`org-master-status ${complete ? "is-complete" : "is-optional"}`}>
-            {statusText}
-          </span>
-        </div>
-
-        {hasSectionError && (
-          <div className="text-danger small mb-2 d-flex align-items-center gap-1" role="alert">
-            <FaExclamationTriangle size={11} /> {validationErrors[key]}
-          </div>
-        )}
-
-        {key !== "holidayCalendars" && rows.length > 0 && (
-          <div className={`org-master-grid org-master-grid--${section.grid} org-master-head`}>
-            {section.fields.map((field) => <span key={field.key}>{field.label}</span>)}
-            <span>Action</span>
-          </div>
-        )}
-
-        {rows.length === 0 && (
-          <div className="org-master-empty">No {section.label.toLowerCase()} added yet — click Add below if needed.</div>
-        )}
-
-        {key !== "holidayCalendars" && rows.map((row, index) => (
-          <div className={`org-master-grid org-master-grid--${section.grid} org-master-row`} key={`${key}-${index}`}>
-            {section.fields.map((field) => {
-              if (field.type === "category") {
-                return (
-                  <Form.Select
-                    key={field.key}
-                    size="sm"
-                    value={row[field.key] || "OTHER"}
-                    onChange={(e) => updateMasterRow(key, index, field.key, e.target.value)}
-                  >
-                    {LEAVE_CATEGORIES.map((category) => (
-                      <option key={category} value={category}>{category}</option>
-                    ))}
-                  </Form.Select>
-                );
-              }
-              if (field.type === "days") {
-                const daysVal =
-                  row.daysPerYear !== undefined
-                    ? row.daysPerYear
-                    : (formData.masters.leaveEntitlements || {})[row.name?.trim()] ?? 12;
-                return (
-                  <Form.Control
-                    key={field.key}
-                    size="sm"
-                    type="number"
-                    min="0"
-                    value={daysVal}
-                    placeholder="12"
-                    onChange={(e) => updateLeaveEntitlement(index, row.name?.trim(), e.target.value)}
-                  />
-                );
-              }
-              if (field.key === "departmentCode") {
-                return (
-                  <Form.Select
-                    key={field.key}
-                    size="sm"
-                    value={row.departmentCode || ""}
-                    onChange={(e) => updateMasterRow(key, index, field.key, e.target.value)}
-                  >
-                    <option value="">All / General</option>
-                    {departments
-                      .filter((department) => String(department?.name || "").trim())
-                      .map((department, departmentIndex) => (
-                        <option key={`${department.name}-${departmentIndex}`} value={department.name}>
-                          {department.name}
-                        </option>
-                      ))}
-                  </Form.Select>
-                );
-              }
-              const isRequiredInputInvalid =
-                hasSectionError && field.key === "name" && !String(row[field.key] || "").trim();
-              return (
-                <Form.Control
-                  key={field.key}
-                  size="sm"
-                  type={field.type || "text"}
-                  isInvalid={isRequiredInputInvalid}
-                  value={row[field.key] || ""}
-                  placeholder={field.placeholder || field.label}
-                  onChange={(e) => updateMasterRow(key, index, field.key, e.target.value)}
-                />
-              );
-            })}
-            <Button
-              variant="outline-danger"
-              size="sm"
-              icon={FaTrash}
-              ariaLabel={`Remove ${section.label} entry`}
-              disabled={section.required && rows.length <= 1}
-              onClick={() => removeMasterRow(key, index)}
-            />
-          </div>
-        ))}
-
-        {key === "workCalendars" && rows.map((row, index) => (
-          <div className="org-weekday-row" key={`${key}-weekdays-${index}`}>
-            <span className="extra-small fw-bold text-muted">Working days</span>
-            <div className="org-weekday-pills">
-              {WEEKDAYS.map((day) => (
-                <button
-                  type="button"
-                  key={day}
-                  className={`org-weekday-pill ${(row.workingDays || []).includes(day) ? "is-active" : ""}`}
-                  onClick={() => toggleWorkingDay(index, day)}
-                >
-                  {WEEKDAY_SHORT[day]}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-
-        {key === "holidayCalendars" && rows.map((row, index) => {
-          const calHolidays = Array.isArray(row.holidays) ? row.holidays : [];
-          const targetYear = resolveCalendarYear(row.year);
-          const hasMismatchedYear = calHolidays.some((h) => {
-            const dStr = String(h?.date || "").trim();
-            return /^\d{4}-\d{2}-\d{2}$/.test(dStr) && dStr.slice(0, 4) !== String(targetYear);
-          });
-          const isDatesExpanded =
-            expandedHolidayCalendars[index] !== undefined
-              ? expandedHolidayCalendars[index]
-              : index === 0 || calHolidays.length > 0;
-          const isNameInvalid = hasSectionError && !String(row.name || "").trim();
-
-          return (
-            <div className="org-setup-holiday-card" key={`${key}-card-${index}`}>
-              <div className="org-setup-holiday-card-head">
-                <div className="org-setup-holiday-card-title-row">
-                  <span className="org-setup-holiday-card-badge">Calendar #{index + 1}</span>
-                  <span className="extra-small text-muted">
-                    {row.name?.trim() || "Configure calendar name, year & holiday dates"}
-                  </span>
-                </div>
-
-                <div className={`org-master-grid org-master-grid--${section.grid} org-master-head`}>
-                  <span>Calendar Name</span>
-                  <span>Year</span>
-                  <span>Action</span>
-                </div>
-
-                <div className={`org-master-grid org-master-grid--${section.grid} org-master-row mb-0`}>
-                  <Form.Control
-                    size="sm"
-                    type="text"
-                    isInvalid={isNameInvalid}
-                    value={row.name || ""}
-                    placeholder="e.g. 2026 Office Holidays"
-                    onChange={(e) => updateMasterRow(key, index, "name", e.target.value)}
-                    aria-label={`Calendar #${index + 1} Name`}
-                  />
-                  <Form.Select
-                    size="sm"
-                    value={String(targetYear)}
-                    onChange={(e) => updateMasterRow(key, index, "year", e.target.value)}
-                    aria-label={`Calendar #${index + 1} Year`}
-                  >
-                    {(!HOLIDAY_YEAR_OPTIONS.includes(targetYear)
-                      ? [targetYear, ...HOLIDAY_YEAR_OPTIONS].sort((a, b) => a - b)
-                      : HOLIDAY_YEAR_OPTIONS
-                    ).map((yr) => (
-                      <option key={yr} value={String(yr)}>{yr}</option>
-                    ))}
-                  </Form.Select>
-                  <Button
-                    variant="outline-danger"
-                    size="sm"
-                    icon={FaTrash}
-                    ariaLabel={`Remove Calendar #${index + 1}`}
-                    disabled={section.required && rows.length <= 1}
-                    onClick={() => removeMasterRow(key, index)}
-                  />
-                </div>
-              </div>
-
-              <div className="org-setup-holiday-dates-box org-setup-holiday-dates-box--inside">
-                <button
-                  type="button"
-                  className="org-setup-holiday-dates-toggle"
-                  onClick={() =>
-                    setExpandedHolidayCalendars((prev) => ({
-                      ...prev,
-                      [index]: !isDatesExpanded,
-                    }))
-                  }
-                  aria-expanded={isDatesExpanded}
-                >
-                  <span className="d-inline-flex align-items-center gap-2">
-                    {isDatesExpanded ? <FaChevronDown size={11} /> : <FaChevronRight size={11} />}
-                    <span>
-                      Holiday Dates for <strong>{row.name?.trim() || `Calendar #${index + 1}`}</strong>
-                    </span>
-                  </span>
-                  <span className="d-inline-flex align-items-center gap-2">
-                    <span className="org-setup-holiday-count-pill">
-                      {calHolidays.length} {calHolidays.length === 1 ? "date" : "dates"}
-                    </span>
-                    <span className="org-setup-holiday-toggle-label">
-                      {isDatesExpanded ? "Hide Dates" : "Edit Dates"}
-                    </span>
-                  </span>
-                </button>
-
-                {isDatesExpanded && (
-                  <div className="org-setup-holiday-dates-body">
-                    <div className="org-setup-holiday-actions">
-                      <button
-                        type="button"
-                        className="org-setup-holiday-preset-btn"
-                        onClick={() => applyIndiaNationalHolidays(index)}
-                      >
-                        + Add India {targetYear} National Holidays
-                      </button>
-                      <button
-                        type="button"
-                        className="org-master-add-link"
-                        onClick={() => addHolidayDateRow(index)}
-                      >
-                        <FaPlus size={10} /> Add Holiday Date
-                      </button>
-                    </div>
-
-                    {hasMismatchedYear && (
-                      <div className="org-setup-holiday-year-warn" role="status">
-                        <span>
-                          Some holiday dates belong to a different year than <strong>{targetYear}</strong>.
-                        </span>
-                        <button
-                          type="button"
-                          className="org-setup-holiday-sync-btn"
-                          onClick={() => syncHolidayDatesToYear(index, targetYear)}
-                        >
-                          Update dates to {targetYear}
-                        </button>
-                      </div>
-                    )}
-
-                    {calHolidays.length === 0 ? (
-                      <div className="text-muted extra-small">
-                        Optional — add closed holiday dates now or click &ldquo;+ Add India {targetYear} National Holidays&rdquo; above. You can also manage dates anytime later under Holiday Calendars.
-                      </div>
-                    ) : (
-                      <div className="org-setup-holiday-rows">
-                        <div className="org-setup-holiday-row org-setup-holiday-head">
-                          <span>DATE</span>
-                          <span>HOLIDAY / FESTIVAL NAME</span>
-                          <span>HOLIDAY TYPE</span>
-                          <span>REMOVE</span>
-                        </div>
-                        {calHolidays.map((hRow, hIdx) => (
-                          <div className="org-setup-holiday-row" key={`${index}-h-${hIdx}`}>
-                            <Form.Control
-                              size="sm"
-                              type="date"
-                              value={hRow.date || ""}
-                              onChange={(e) => updateHolidayDateRow(index, hIdx, "date", e.target.value)}
-                              aria-label="Holiday Date"
-                            />
-                            <Form.Control
-                              size="sm"
-                              type="text"
-                              placeholder="Holiday Name (e.g. Republic Day)"
-                              value={hRow.name || ""}
-                              onChange={(e) => updateHolidayDateRow(index, hIdx, "name", e.target.value)}
-                              aria-label="Holiday Name"
-                            />
-                            <Form.Select
-                              size="sm"
-                              value={hRow.type || "NATIONAL"}
-                              onChange={(e) => updateHolidayDateRow(index, hIdx, "type", e.target.value)}
-                              aria-label="Holiday Type"
-                            >
-                              {SETUP_HOLIDAY_TYPES.map((opt) => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </Form.Select>
-                            <Button
-                              variant="outline-danger"
-                              size="sm"
-                              icon={FaTrash}
-                              ariaLabel="Remove holiday date"
-                              onClick={() => removeHolidayDateRow(index, hIdx)}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-
-        <div className="org-master-section-footer">
-          <button type="button" className="org-master-add-link" onClick={() => addMasterRow(key)}>
-            <FaPlus size={11} /> Add {section.label.replace(/s$/, "")}
-          </button>
-        </div>
-      </div>
-    );
   };
 
   /* ---------------------------------------------------------------------- */
@@ -2371,7 +1394,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 <span className="org-setup-gold-gradient-text">Progress.</span>
               </h1>
               <p className="org-setup-left-hero-desc">
-                Set up your organization in six guided steps, including the Head Office masters required before you add Members &amp; Staff.
+                Set up your organization in four quick steps and launch directly into your HRMS dashboard.
               </p>
             </div>
             <div className="org-setup-quote-card">
@@ -2402,7 +1425,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               <div className="org-setup-title-accent-dash" />
             </div>
             <p className="org-setup-card-desc">
-              Complete the guided steps to configure your entity, statutory registrations, Head Office and permanent Owner. Departments, designations and workplace policies are optional and can be completed later.
+              Complete four guided steps to configure your entity identity, statutory registrations, Head Office and Owner account. Departments, shifts, holidays and leave policies can be set up anytime from your Dashboard checklist.
             </p>
 
             <div className="org-setup-cards-grid">
@@ -2465,7 +1488,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 <li>Corporate identity, legal name, brand and contact details</li>
                 <li>Statutory registrations (CIN, PAN, TAN, GSTIN, EPFO, ESIC, MSME, LIN, Professional Tax)</li>
                 <li>Head Office address, currency, time zone and workplace location</li>
-                <li>Optional Departments, Designations, Shifts, Work Calendars, Holiday Calendars and Leave Types (codes generated automatically)</li>
+                <li>Departments, shifts, holidays and leave policies can be configured anytime from your Dashboard checklist</li>
                 <li>Confirmation of the permanent Owner account — no password is requested during setup</li>
               </ul>
               <div className="p-3 rounded bg-light border mb-3">
@@ -2483,7 +1506,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* 5-STEP WIZARD                                                          */
+  /* 4-STEP WIZARD                                                          */
   /* ---------------------------------------------------------------------- */
   return (
     <div className={`org-setup-form-page ${isStandalone ? "org-setup-form-standalone" : ""}`}>
@@ -2515,9 +1538,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               <div className="onboarding-section-icon-badge">
                 {currentStep === 1 ? <FaBuilding size={16} /> :
                   currentStep === 2 ? <FaShieldAlt size={16} /> :
-                    currentStep === 3 ? <FaMapMarkerAlt size={16} /> :
-                      currentStep === 4 ? <FaSitemap size={16} /> :
-                        currentStep === 5 ? <FaCalendarAlt size={16} /> : <FaCrown size={16} />}
+                    currentStep === 3 ? <FaMapMarkerAlt size={16} /> : <FaCrown size={16} />}
               </div>
               <div>
                 <h5 className="fw-bold mb-1 text-dark" style={{ fontSize: "16px" }}>
@@ -2526,17 +1547,15 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                     "Step 1: Entity & Brand Identity",
                     "Step 2: Tax & Regulatory Compliance",
                     "Step 3: Head Office (HQ) & Localization",
-                    "Step 4: Organization Structure",
-                    "Step 5: Shifts, Calendars & Leave Policies",
-                    "Step 6: Root Owner Confirmation & Launch",
+                    "Step 4: Owner Confirmation & Launch",
                   ][currentStep]}
                 </h5>
                 <span className="extra-small text-muted d-block">
-                  Fields marked with <span className="text-danger fw-bold">*</span> are mandatory. All 6 steps are required before entering HRMS.
+                  Fields marked with <span className="text-danger fw-bold">*</span> are required.
                 </span>
               </div>
             </div>
-            <span className="onboarding-enterprise-pill">Step {currentStep} of 6</span>
+            <span className="onboarding-enterprise-pill">Step {currentStep} of 4</span>
           </div>
 
           {/* STEP 1 — ENTITY & BRAND IDENTITY */}
@@ -2553,60 +1572,50 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                   {validationErrors.organizationName && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.organizationName}</Form.Text>}
                 </Col>
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">ORGANIZATION CODE <span className="text-danger">*</span></Form.Label>
-                  <InputGroup hasValidation>
-                    <InputGroup.Text className="bg-light text-muted px-3 border-end-0"><FaBarcode size={14} /></InputGroup.Text>
-                    <Form.Control required className="font-monospace text-uppercase" placeholder="e.g. ACME"
-                      value={formData.organizationCode} isInvalid={!!validationErrors.organizationCode}
-                      onChange={(e) => updateField("organizationCode", e.target.value.toUpperCase().replace(/\s+/g, "_"))} />
-                  </InputGroup>
-                  {validationErrors.organizationCode && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.organizationCode}</Form.Text>}
-                </Col>
-              </Row>
-              <Row className="g-4 mb-4">
-                <Col md={6}>
                   <Form.Label className="small fw-bold text-dark">LEGAL REGISTERED NAME <span className="text-danger">*</span></Form.Label>
                   <Form.Control required placeholder="Full legal registered name" value={formData.legalName}
                     isInvalid={!!validationErrors.legalName} onChange={(e) => updateField("legalName", e.target.value)} />
                   {validationErrors.legalName && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.legalName}</Form.Text>}
                 </Col>
+              </Row>
+              <Row className="g-4 mb-4">
                 <Col md={6}>
                   <Form.Label className="small fw-bold text-dark">BRAND / DISPLAY TITLE <span className="text-danger">*</span></Form.Label>
                   <Form.Control required placeholder="Brand or display name" value={formData.displayName}
                     isInvalid={!!validationErrors.displayName} onChange={(e) => updateField("displayName", e.target.value)} />
                   {validationErrors.displayName && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.displayName}</Form.Text>}
                 </Col>
-              </Row>
-              <Row className="g-4 mb-4">
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">ORGANIZATION TYPE <span className="text-danger">*</span></Form.Label>
-                  <Form.Select required value={formData.organizationType} isInvalid={!!validationErrors.organizationType}
+                  <Form.Label className="small fw-bold text-dark">ORGANIZATION TYPE <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Select value={formData.organizationType} isInvalid={!!validationErrors.organizationType}
                     className="onboarding-dash-select" onChange={(e) => updateField("organizationType", e.target.value)}>
                     <option value="">Select Organization Type</option>
-                    {ORG_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+                    {ORGANIZATION_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
                   </Form.Select>
                   {validationErrors.organizationType && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.organizationType}</Form.Text>}
                 </Col>
+              </Row>
+              <Row className="g-4 mb-4">
                 <Col md={6}>
                   <Form.Label className="small fw-bold text-dark">INDUSTRY SECTOR <span className="text-danger">*</span></Form.Label>
                   <Form.Control required placeholder="Enter industry sector" value={formData.industry}
                     isInvalid={!!validationErrors.industry} onChange={(e) => updateField("industry", e.target.value)} />
                   {validationErrors.industry && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.industry}</Form.Text>}
                 </Col>
-              </Row>
-              <Row className="g-4 mb-4">
-                <Col md={4}>
+                <Col md={6}>
                   <Form.Label className="small fw-bold text-dark">WEBSITE</Form.Label>
                   <Form.Control type="url" placeholder="https://www.company.com" value={formData.website}
                     onChange={(e) => updateField("website", e.target.value)} />
                 </Col>
-                <Col md={4}>
+              </Row>
+              <Row className="g-4 mb-4">
+                <Col md={6}>
                   <Form.Label className="small fw-bold text-dark">CORPORATE EMAIL <span className="text-danger">*</span></Form.Label>
                   <Form.Control type="email" required placeholder="contact@company.com" value={formData.email}
                     isInvalid={!!validationErrors.email} onChange={(e) => updateField("email", e.target.value)} />
                   {validationErrors.email && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.email}</Form.Text>}
                 </Col>
-                <Col md={4}>
+                <Col md={6}>
                   <Form.Label className="small fw-bold text-dark">CONTACT PHONE <span className="text-danger">*</span></Form.Label>
                   <Form.Control type="tel" inputMode="tel" maxLength={18} required placeholder="e.g. +91 9876543210" value={formData.phone}
                     isInvalid={!!validationErrors.phone} onChange={(e) => updateField("phone", e.target.value)} />
@@ -2886,282 +1895,18 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                   </Form.Select>
                 </Col>
               </Row>
-
-              <div className="p-3 mb-3 rounded-3 bg-light border org-workplace-location-card">
-                <div className="fw-bold text-dark small mb-1">Office Attendance Verification (HQ Location) *</div>
-                <div className="text-muted extra-small mb-3">
-                  Configure how employees verify daily attendance check-in/out at Head Office (separate from your official HQ postal address above).
-                </div>
-                <div className="org-setup-seg-group mb-4" role="tablist" aria-label="HQ Location mode selector">
-                  <button
-                    type="button"
-                    className={`org-setup-seg-btn${locationMode === "gps" ? " is-active" : ""}`}
-                    onClick={() => handleSelectLocationMode("gps")}
-                    role="tab"
-                    aria-controls="gps-mode"
-                    aria-selected={locationMode === "gps"}
-                  >
-                    <span className="org-setup-seg-title">GPS Radius</span>
-                    <small className="org-setup-seg-sub">Geofence check-in</small>
-                  </button>
-                  <button
-                    type="button"
-                    className={`org-setup-seg-btn${locationMode === "staticIp" ? " is-active" : ""}`}
-                    onClick={() => handleSelectLocationMode("staticIp")}
-                    role="tab"
-                    aria-controls="static-ip-mode"
-                    aria-selected={locationMode === "staticIp"}
-                  >
-                    <span className="org-setup-seg-title">Static IP</span>
-                    <small className="org-setup-seg-sub">Fixed office Wi-Fi / ISP IP</small>
-                  </button>
-                  <button
-                    type="button"
-                    className={`org-setup-seg-btn${locationMode === "manual" ? " is-active" : ""}`}
-                    onClick={() => handleSelectLocationMode("manual")}
-                    role="tab"
-                    aria-controls="manual-mode"
-                    aria-selected={locationMode === "manual"}
-                  >
-                    <span className="org-setup-seg-title">Manual Attendance</span>
-                    <small className="org-setup-seg-sub">No GPS or IP restriction</small>
-                  </button>
-                </div>
-
-                {locationMode === "gps" && (
-                  <div id="gps-mode" className="gps-mode-card p-4 rounded-3 bg-white border">
-                    <p className="text-muted extra-small mb-3">Set a geofence around your Head Office. Employees punching in must be within this radius.</p>
-                    <div className="mb-3">
-                      <Form.Label className="small fw-bold text-dark">Detected Office Attendance Location</Form.Label>
-                      <div className="org-place-search">
-                        <div className="org-place-search-input">
-                          <InputGroup>
-                            <InputGroup.Text className="bg-white text-muted px-3 border-end-0"><FaMapMarkerAlt size={14} /></InputGroup.Text>
-                            <Form.Control
-                              readOnly
-                              className="org-place-readonly-input"
-                              value={formData.workplaceAddress || formData.locationAddress || ""}
-                              placeholder="Click 'Use Current Location' to capture office attendance coordinates"
-                              isInvalid={Boolean(validationErrors.latitude || validationErrors.longitude)}
-                            />
-                          </InputGroup>
-                        </div>
-                        <Button variant="outline-secondary" size="sm" icon={FaCrosshairs} loading={locating}
-                          className="org-place-locate-btn"
-                          loadingText="Locating..." onClick={handleUseCurrentLocation}>Use Current Location</Button>
-                      </div>
-                      {(validationErrors.latitude || validationErrors.longitude) && (
-                        <div className="text-danger extra-small mt-2 d-flex align-items-center gap-1" role="alert">
-                          <FaExclamationTriangle size={11} />
-                          <span>{validationErrors.latitude || validationErrors.longitude}</span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="org-setup-radius-row mb-3">
-                      {[
-                        { value: "100", label: "100 m", title: "100 m" },
-                        { value: "200", label: "200 m", title: "200 m (Recommended)" },
-                        { value: "500", label: "500 m", title: "500 m" },
-                      ].map((preset) => {
-                        const isSelected = String(formData.radiusMeters) === preset.value;
-                        return (
-                          <button
-                            key={preset.value}
-                            type="button"
-                            className={`org-setup-radius-pill ${isSelected ? "is-active" : ""}`}
-                            onClick={() => updateField("radiusMeters", preset.value)}
-                            aria-pressed={isSelected}
-                            title={preset.title}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                      <Form.Control type="number" step="any" placeholder="e.g. 200" value={formData.radiusMeters}
-                        onChange={(e) => updateField("radiusMeters", e.target.value)} min="10" max="5000"
-                        className="org-setup-radius-input" aria-label="Custom radius in metres" />
-                    </div>
-                    {formData.latitude && formData.longitude && (
-                      <div className="org-location-notice is-success mt-3 p-3 rounded-3 bg-white border">
-                        <FaCheckCircle size={16} className="me-2" /><strong>Office GPS boundary set</strong>
-                        <div>Address: {formData.workplaceAddress || formData.locationName || "Head Office"} - Radius: {formData.radiusMeters || "200"} m</div>
-                      </div>
-                    )}
-                    <details className="mt-3">
-                      <summary className="fw-bold text-dark small cursor-pointer">Advanced: Location Name, Code &amp; Coordinates</summary>
-                      <Row className="g-3 mt-2 small">
-                        <Col md={4}><Form.Label className="form-label small">Location name</Form.Label>
-                          <Form.Control placeholder="e.g. Head Office Workplace" value={formData.locationName}
-                            onChange={(e) => updateField("locationName", e.target.value)} /></Col>
-                        <Col md={4}><Form.Label className="form-label small">Location code <span className="text-muted extra-small">(auto)</span></Form.Label>
-                          <Form.Control className="font-monospace text-uppercase" placeholder="Auto-generated" value={formData.locationCode}
-                            onChange={(e) => updateField("locationCode", e.target.value.toUpperCase())} /></Col>
-                        <Col md={4}><Form.Label className="form-label small">Workplace address</Form.Label>
-                          <Form.Control placeholder="Auto-filled via Use Current Location" value={formData.workplaceAddress || formData.locationAddress || ""}
-                            onChange={(e) => updateField("workplaceAddress", e.target.value)} /></Col>
-                        <Col md={4}><Form.Label className="form-label small">Latitude</Form.Label>
-                          <Form.Control type="number" step="0.000001" placeholder="e.g. 12.9716" value={formData.latitude}
-                            onChange={(e) => updateField("latitude", e.target.value)} /></Col>
-                        <Col md={4}><Form.Label className="form-label small">Longitude</Form.Label>
-                          <Form.Control type="number" step="0.000001" placeholder="e.g. 77.5946" value={formData.longitude}
-                            onChange={(e) => updateField("longitude", e.target.value)} /></Col>
-                      </Row>
-                    </details>
-                  </div>
-                )}
-
-                {locationMode === "staticIp" && (() => {
-                  const staticIpError = isPrivateOrReservedIpv4(formData.staticIp)
-                    ? PRIVATE_IP_ERROR
-                    : validationErrors.staticIp;
-                  const staticIpValid = Boolean(String(formData.staticIp || "").trim()) && isValidIp(formData.staticIp);
-                  return (
-                    <div id="static-ip-mode" className="static-ip-mode-card p-4 rounded-3 bg-white border">
-                      <p className="text-muted extra-small mb-3">Only choose this if your office internet router has a permanent Static IP from your ISP (standard home/mobile broadband changes IP on restart).</p>
-                      <div className="mb-3">
-                        <Form.Label className="small fw-bold text-dark">Office Public IPv4</Form.Label>
-                        <Form.Control
-                          placeholder="Enter ISP Static IPv4, e.g. 203.0.113.10"
-                          value={formData.staticIp}
-                          isInvalid={Boolean(staticIpError)}
-                          onChange={(e) => updateField("staticIp", e.target.value)}
-                        />
-                        {staticIpError && (
-                          <div className="text-danger extra-small mt-1 d-flex align-items-center gap-1" role="alert">
-                            <FaExclamationTriangle size={11} />
-                            <span>{staticIpError}</span>
-                          </div>
-                        )}
-                        <div className="text-muted extra-small mt-1">
-                          Enter the permanent Public Static IPv4 assigned by your office ISP (found on your broadband bill or router WAN status).
-                        </div>
-                        <div className="mt-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="org-static-ip-autodetect-btn"
-                            loading={detectingIp}
-                            loadingText="Checking..."
-                            onClick={handleUseCurrentIp}
-                          >
-                            Fill my current connection&apos;s IP
-                          </Button>
-                        </div>
-                      </div>
-                      <Row className="g-3 mb-3">
-                        <Col md={6}><Form.Label className="small fw-bold text-dark">Location name</Form.Label>
-                          <Form.Control placeholder="e.g. Head Office Workplace" value={formData.locationName}
-                            onChange={(e) => updateField("locationName", e.target.value)} /></Col>
-                        <Col md={6}><Form.Label className="small fw-bold text-dark">Location code <span className="text-muted extra-small">(auto)</span></Form.Label>
-                          <Form.Control className="font-monospace text-uppercase" placeholder="Auto-generated" value={formData.locationCode}
-                            onChange={(e) => updateField("locationCode", e.target.value.toUpperCase())} /></Col>
-                      </Row>
-                      {staticIpValid && (
-                        <div className="org-location-notice is-success mt-3 p-3 rounded-3 bg-white border">
-                          <FaNetworkWired size={16} className="me-2" /><strong>Static IP recorded</strong>
-                          <div>IP: {formData.staticIp}. Static IP attendance is ready.</div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-
-                {locationMode === "manual" && (
-                  <div id="manual-mode" className="manual-mode-card p-4 rounded-3 bg-white border">
-                    <div className="org-location-notice is-success mt-0 p-3 rounded-3 bg-white border d-flex align-items-start gap-2">
-                      <FaUserCheck size={18} className="mt-1 flex-shrink-0" />
-                      <div>
-                        <div className="fw-bold text-dark small mb-1">
-                          Standard / Manual Attendance Active (No GPS or IP Lock)
-                        </div>
-                        <div className="text-muted extra-small">
-                          Employees can punch in and punch out normally from web or mobile without GPS geofencing or a Static Office IP. You can enable location or Wi-Fi restrictions anytime later in Organization Settings.
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
             </div>
           )}
 
-          {/* STEP 4 — ORGANIZATION STRUCTURE */}
-          {currentStep === 4 && (() => {
-            const configuredCount = PART_A_KEYS.filter((k) =>
-              (formData.masters[k] || []).some((row) => String(row.name || "").trim())
-            ).length;
-            return (
-              <div className="org-master-setup">
-                <div className="org-master-toolbar">
-                  <div>
-                    <div className="fw-bold text-dark small">Configure your Organization Structure</div>
-                    <div className="text-muted extra-small">
-                      Add Head Office departments, job designations and teams now, or anytime later from the dashboard setup checklist.
-                    </div>
-                  </div>
-                  <span className="org-master-status is-optional">
-                    {configuredCount} configured · optional
-                  </span>
-                </div>
-
-                <div className="org-master-card">
-                  <div className="org-master-card-header">
-                    <div>
-                      <span className="fw-bold text-dark small d-block">Departments, Designations &amp; Teams</span>
-                      <span className="text-muted extra-small">Every section is optional. Codes are generated automatically and blank rows are ignored.</span>
-                    </div>
-                  </div>
-                  <div className="org-master-card-body">
-                    {PART_A_KEYS.map((key) => renderMasterSection(key))}
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* STEP 5 — SHIFTS, CALENDARS & LEAVE POLICIES */}
-          {currentStep === 5 && (() => {
-            const configuredCount = PART_B_KEYS.filter((k) =>
-              (formData.masters[k] || []).some((row) => String(row.name || "").trim())
-            ).length;
-            return (
-              <div className="org-master-setup">
-                <div className="org-master-toolbar">
-                  <div>
-                    <div className="fw-bold text-dark small">Configure Shifts, Calendars &amp; Leave Policies</div>
-                    <div className="text-muted extra-small">
-                      Set working shifts, work calendars, holiday dates and leave allowances now, or later from the dashboard setup checklist.
-                    </div>
-                  </div>
-                  <span className="org-master-status is-optional">
-                    {configuredCount} configured · optional
-                  </span>
-                </div>
-
-                <div className="org-master-card">
-                  <div className="org-master-card-header">
-                    <div>
-                      <span className="fw-bold text-dark small d-block">Schedules, Workdays, Holidays &amp; Leave Rules</span>
-                      <span className="text-muted extra-small">Every section is optional. Only filled rows are saved; codes are generated automatically.</span>
-                    </div>
-                  </div>
-                  <div className="org-master-card-body">
-                    {PART_B_KEYS.map((key) => renderMasterSection(key))}
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* STEP 6 — ROOT OWNER CONFIRMATION & LAUNCH */}
-          {currentStep === 6 && (
+          {/* STEP 4 — OWNER CONFIRMATION & LAUNCH */}
+          {currentStep === 4 && (
             <div>
               <div className="p-4 mb-4 rounded-3 bg-light border">
                 <div className="d-flex align-items-center gap-3 mb-3">
                   <div className="onboarding-section-icon-badge"><FaCrown size={16} /></div>
                   <div>
-                    <div className="fw-bold text-dark">Root Owner Confirmation</div>
-                    <div className="text-muted extra-small">This account was created at signup and is bound automatically — no password is requested here.</div>
+                    <div className="fw-bold text-dark">Owner Account Confirmation</div>
+                    <div className="text-muted extra-small">This account was created at signup and is linked automatically — no password is needed here.</div>
                   </div>
                 </div>
                 <Row className="g-3">
@@ -3213,8 +1958,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
 
               <div className="p-3 rounded-3 bg-light border">
                 <div className="fw-bold text-dark small mb-2">Ready to launch</div>
-                <div className="text-muted small">
-                  Entity identity, statutory registrations, Head Office location and all mandatory workplace policies will be saved. You will land on <strong>/dashboard</strong> when setup completes.
+                <div className="text-muted small" style={{ lineHeight: 1.6 }}>
+                  Your organization profile, statutory registrations, Head Office location and Owner account will be saved. Right after launch, you can set up departments, designations, shifts, holidays and leave policies directly from the Dashboard Setup Checklist.
                 </div>
               </div>
             </div>
@@ -3226,7 +1971,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               <FaChevronLeft size={10} className="me-1" /> Back
             </Button>
             <div>
-              {currentStep < 6 ? (
+              {currentStep < 4 ? (
                 <Button
                   type="button"
                   className="onboarding-nav-btn onboarding-next-btn"

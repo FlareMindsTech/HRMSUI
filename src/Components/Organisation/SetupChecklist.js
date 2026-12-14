@@ -2,69 +2,48 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FaArrowRight,
-  FaBriefcase,
-  FaBuilding,
   FaCalendarCheck,
   FaCalendarWeek,
   FaCheck,
   FaClipboardCheck,
   FaClock,
   FaExclamationTriangle,
-  FaLayerGroup,
-  FaSitemap,
   FaSyncAlt,
   FaUmbrellaBeach,
-  FaUsers,
 } from "react-icons/fa";
 import { useHasPermission } from "../../redux/slices/authSlice";
 import { fetchSetupChecklist } from "../../services/organizationService";
 import "./SetupChecklist.css";
 
 /**
- * Progressive organization setup checklist.
+ * Progressive organization setup checklist (4 essential operational modules).
  *
- * Every optional organization master (branches, departments, designations,
- * job grades, teams, shifts, work calendars, holiday calendars, leave types)
- * plus attendance is tracked with a live count. The card:
- *  - never blocks the dashboard: failures render a small retry notice;
- *  - is RBAC-aware: rows without a matching permission are not rendered;
- *  - refreshes on demand and re-checks status after navigation.
+ * Tracks Shifts, Work Calendars, Holiday Calendars, and Leave Types needed
+ * for daily Attendance and Leave tracking. Automatically hides once completed
+ * or when the current user lacks permissions for any of the 4 modules.
  */
 
 const ICONS = {
-  branches: FaBuilding,
-  departments: FaSitemap,
-  designations: FaBriefcase,
-  jobGrades: FaLayerGroup,
-  teams: FaUsers,
   shifts: FaClock,
   workCalendars: FaCalendarWeek,
   holidayCalendars: FaUmbrellaBeach,
   leaveTypes: FaCalendarCheck,
-  attendance: FaClipboardCheck,
 };
 
 const ALL_PERMISSIONS = [
-  "branch.view",
-  "department.view",
-  "designation.view",
-  "jobGrade.view",
-  "team.view",
   "shift.view",
   "workCalendar.view",
   "holidayCalendar.view",
   "leave.policy.manage",
-  "organizationSettings.update",
-  "attendance.modify",
 ];
 
 export default function SetupChecklist({ className = "", compact = false }) {
   const navigate = useNavigate();
   const hasPermission = useHasPermission();
   const [modules, setModules] = useState(null);
+  const [serverSummary, setServerSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [expanded, setExpanded] = useState(false);
 
   const canSeeAny = useMemo(
     () => ALL_PERMISSIONS.some((permission) => hasPermission(permission)),
@@ -91,6 +70,11 @@ export default function SetupChecklist({ className = "", compact = false }) {
     try {
       const data = await fetchSetupChecklist();
       setModules(Array.isArray(data?.modules) ? data.modules : []);
+      setServerSummary({
+        completedCount: typeof data?.completedCount === "number" ? data.completedCount : null,
+        totalCount: typeof data?.totalCount === "number" ? data.totalCount : null,
+        isComplete: typeof data?.isComplete === "boolean" ? data.isComplete : null,
+      });
     } catch (err) {
       setError(err?.message || "Could not load your setup checklist.");
     } finally {
@@ -124,36 +108,34 @@ export default function SetupChecklist({ className = "", compact = false }) {
     );
   }
 
-  const doneCount = visibleModules.filter((module) => module.done).length;
-  const total = visibleModules.length;
-  const allDone = total > 0 && doneCount === total;
+  const total = serverSummary?.totalCount ?? visibleModules.length;
+  const doneCount = serverSummary?.completedCount ?? visibleModules.filter((module) => module.done).length;
+  const allDone =
+    visibleModules.length > 0 &&
+    (serverSummary?.isComplete === true || doneCount >= visibleModules.length);
 
-  if (total === 0) return null;
+  if (visibleModules.length === 0 || allDone) return null;
 
   return (
     <section
-      className={`setup-checklist${allDone ? " is-complete" : ""}${compact ? " is-compact" : ""} ${className}`.trim()}
+      className={`setup-checklist${compact ? " is-compact" : ""} ${className}`.trim()}
       aria-label="Organization setup checklist"
     >
       <header className="setup-checklist-head">
         <div className="setup-checklist-heading">
           <span className="setup-checklist-icon" aria-hidden="true">
-            {allDone ? <FaCheck /> : <FaClipboardCheck />}
+            <FaClipboardCheck />
           </span>
           <div>
-            <h3 className="setup-checklist-title">
-              {allDone ? "Organization setup complete" : "Finish setting up your organization"}
-            </h3>
+            <h3 className="setup-checklist-title">Finish your attendance &amp; leave setup</h3>
             <p className="setup-checklist-sub">
-              {allDone
-                ? "Every organization master you can manage has data. Review or extend it anytime."
-                : "Optional masters — complete them now or later. Your dashboard is already live."}
+              Core settings required for daily attendance and leave tracking. Optional masters like Departments, Designations, Job Grades, and Teams can be configured anytime under Organization.
             </p>
           </div>
         </div>
 
         <div className="setup-checklist-actions">
-          <span className={`setup-checklist-count${allDone ? " is-complete" : ""}`}>
+          <span className="setup-checklist-count">
             {doneCount}/{total} done
           </span>
           <button
@@ -166,15 +148,6 @@ export default function SetupChecklist({ className = "", compact = false }) {
           >
             <FaSyncAlt className={loading ? "setup-checklist-spin" : ""} />
           </button>
-          {allDone && (
-            <button
-              type="button"
-              className="setup-checklist-link"
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? "Hide" : "Review setup"}
-            </button>
-          )}
         </div>
       </header>
 
@@ -195,45 +168,43 @@ export default function SetupChecklist({ className = "", compact = false }) {
         />
       </div>
 
-      {(!allDone || expanded) && (
-        <ul className="setup-checklist-list">
-          {visibleModules.map((module) => {
-            const Icon = ICONS[module.key] || FaClipboardCheck;
-            const count = Number(module.count) || 0;
-            return (
-              <li
-                key={module.key}
-                className={`setup-checklist-item${module.done ? " is-done" : ""}`}
+      <ul className="setup-checklist-list">
+        {visibleModules.map((module) => {
+          const Icon = ICONS[module.key] || FaClipboardCheck;
+          const count = Number(module.count) || 0;
+          return (
+            <li
+              key={module.key}
+              className={`setup-checklist-item${module.done ? " is-done" : ""}`}
+            >
+              <span className="setup-checklist-item-icon" aria-hidden="true">
+                <Icon />
+              </span>
+              <span className="setup-checklist-item-body">
+                <span className="setup-checklist-item-label">
+                  {module.label}
+                  {module.done ? (
+                    <span className="setup-checklist-badge is-done">
+                      <FaCheck aria-hidden="true" /> {count} configured
+                    </span>
+                  ) : (
+                    <span className="setup-checklist-badge">Not set up</span>
+                  )}
+                </span>
+                <span className="setup-checklist-item-desc">{module.description}</span>
+              </span>
+              <button
+                type="button"
+                className={`setup-checklist-cta${module.done ? " is-muted" : ""}`}
+                onClick={() => navigate(module.href)}
               >
-                <span className="setup-checklist-item-icon" aria-hidden="true">
-                  <Icon />
-                </span>
-                <span className="setup-checklist-item-body">
-                  <span className="setup-checklist-item-label">
-                    {module.label}
-                    {module.done ? (
-                      <span className="setup-checklist-badge is-done">
-                        <FaCheck aria-hidden="true" /> {count} configured
-                      </span>
-                    ) : (
-                      <span className="setup-checklist-badge">Not set up</span>
-                    )}
-                  </span>
-                  <span className="setup-checklist-item-desc">{module.description}</span>
-                </span>
-                <button
-                  type="button"
-                  className={`setup-checklist-cta${module.done ? " is-muted" : ""}`}
-                  onClick={() => navigate(module.href)}
-                >
-                  {module.done ? "Manage" : "Set up"}
-                  <FaArrowRight aria-hidden="true" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                {module.done ? "Manage" : "Set up"}
+                <FaArrowRight aria-hidden="true" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

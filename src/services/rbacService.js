@@ -287,6 +287,20 @@ export const resetAccountCredentials = async (userId, password) => {
 };
 
 /**
+ * Update Member-Level Attendance Mode Override (admin-managed).
+ */
+export const updateUserAttendanceMode = async (userId, attendanceMode) => {
+  const res = await apiFetch(`/user/${userId}`, {
+    method: "PUT",
+    body: JSON.stringify({ attendanceMode }),
+  });
+  if (!res.ok) {
+    throw apiError(res, "Failed to update attendance mode");
+  }
+  return res.data;
+};
+
+/**
  * Assign Role to User (hierarchy enforced server-side via canAssignRole).
  */
 export const assignUserRole = async (userId, roleId) => {
