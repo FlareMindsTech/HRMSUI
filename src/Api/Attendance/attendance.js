@@ -540,4 +540,15 @@ export const fetchMyOptionalHolidayOptIns = async (params = {}) => {
   return result.data;
 };
 
+/**
+ * Detect the caller's public IPv4 address for 1-click Static IP office capture.
+ */
+export const fetchMyIp = async () => {
+  const result = await apiFetch("/attendance/my-ip", { method: "GET" });
+  if (!result.ok) {
+    throw apiError(result, "Failed to detect current Wi-Fi IP.");
+  }
+  return result.data?.data?.ip || result.data?.ip || "";
+};
+
 

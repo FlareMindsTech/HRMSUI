@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import Button from "../Common/Button";
 import {
   Form,
@@ -21,6 +22,7 @@ import {
   FaNetworkWired,
   FaUserEdit,
   FaFingerprint,
+  FaCheckCircle,
 } from "react-icons/fa";
 import {
   updateOrganizationSettings,
@@ -85,9 +87,18 @@ export const VERIFICATION_OPTIONS = [
     iconClass: "verification-icon--biometric",
     desc: "Direct synchronization from physical biometric fingerprint or facial recognition hardware terminals.",
   },
+  {
+    key: "NONE",
+    title: "Manual / Standard Attendance",
+    badge: "No GPS / IP Lock",
+    icon: FaCheckCircle,
+    iconClass: "verification-icon--geofence",
+    desc: "Employees can punch in/out normally from web or mobile without GPS geofence or Static IP checks.",
+  },
 ];
 
 function OrganizationSettingsSection({ onNavigateTab }) {
+  const [searchParams] = useSearchParams();
   const authUser = useSelector(selectAuthUser);
   const isOwner = authUser?.priority === 1 || (authUser?.roleCode || authUser?.roleName || "").toUpperCase() === "OWNER";
   const hasPermission = useHasPermission();
@@ -135,6 +146,9 @@ function OrganizationSettingsSection({ onNavigateTab }) {
 
     // Organization-Level Attendance Policy & Shifts (Single Source of Truth)
     attendanceMode: "GEOFENCE",
+    latitude: "",
+    longitude: "",
+    officeRadiusMeters: 100,
     staticIp: {
       enabled: false,
       allowedIps: [],
@@ -258,6 +272,12 @@ function OrganizationSettingsSection({ onNavigateTab }) {
 
           // Attendance Policy fields preserved from single source of truth
           attendanceMode: pol?.attendanceMode || sett?.attendanceMode || "GEOFENCE",
+          latitude: pol?.latitude !== null && pol?.latitude !== undefined ? String(pol.latitude) : "",
+          longitude: pol?.longitude !== null && pol?.longitude !== undefined ? String(pol.longitude) : "",
+          officeRadiusMeters:
+            pol?.officeRadiusMeters !== null && pol?.officeRadiusMeters !== undefined
+              ? String(pol.officeRadiusMeters)
+              : "100",
           staticIp: pol?.staticIp || { enabled: false, allowedIps: [] },
           standardWorkingMinutes: standardMins,
           halfDayMinutes: halfDayMins,
@@ -352,6 +372,22 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         defaultHolidayCalendarId: formData.defaultHolidayCalendarId || null,
       };
 
+      const isGeoRequired = formData.attendanceMode === "GEOFENCE" || formData.attendanceMode === "BOTH";
+      const isIpRequired = formData.attendanceMode === "STATIC_IP" || formData.attendanceMode === "BOTH";
+
+      if (activeTab === "attendance") {
+        if (isGeoRequired && !hasValidAttendanceCoords) {
+          setError("Latitude, Longitude, and a positive Radius (meters) are required for Geofence mode.");
+          setSaveLoading(false);
+          return;
+        }
+        if (isIpRequired && (!formData.staticIp?.allowedIps || formData.staticIp.allowedIps.length === 0)) {
+          setError("At least one valid static public IP address is required for Static IP mode.");
+          setSaveLoading(false);
+          return;
+        }
+      }
+
       const attendancePayload = {
         timeZone: formData.timeZone || "Asia/Kolkata",
         standardWorkingMinutes: standardMins,
@@ -365,6 +401,12 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         autoCloseEnabled: Boolean(formData.autoCloseEnabled),
         autoCloseCutoffHours: Number(formData.autoCloseCutoffHours) || 12,
         attendanceMode: formData.attendanceMode || "GEOFENCE",
+        latitude: formData.latitude !== "" && formData.latitude !== null ? Number(formData.latitude) : null,
+        longitude: formData.longitude !== "" && formData.longitude !== null ? Number(formData.longitude) : null,
+        officeRadiusMeters:
+          formData.officeRadiusMeters !== "" && formData.officeRadiusMeters !== null
+            ? Number(formData.officeRadiusMeters)
+            : 100,
         staticIp: formData.staticIp || { enabled: false, allowedIps: [] },
         weekStartDay: formData.weekStartDay || "Monday",
       };
@@ -372,25 +414,24 @@ function OrganizationSettingsSection({ onNavigateTab }) {
       let orgRes = null;
       let attRes = null;
 
-      if (canUpdateGeneral) {
+      if (canUpdateGeneral && activeTab !== "attendance") {
         orgRes = await updateOrganizationSettings(orgPayload);
       }
 
-      if (canUpdateAttendance) {
-        attRes = await updateAttendanceSettings(attendancePayload).catch((err) => {
-          if (!canUpdateGeneral) throw err;
-          console.warn("Attendance policy update warning:", err);
-          return null;
-        });
+      if (activeTab === "attendance") {
+        if (canUpdateGeneral) {
+          orgRes = await updateOrganizationSettings(orgPayload);
+        }
+        if (canUpdateAttendance) {
+          attRes = await updateAttendanceSettings(attendancePayload);
+        }
       }
 
       setSuccess(
-        orgRes?.message ||
         attRes?.message ||
-        "Organization settings and Attendance Policy updated successfully"
+        orgRes?.message ||
+        "Organization settings updated successfully"
       );
-      // The saved settings/policy changed shared data: invalidate so the
-      // reload below (and other consumers) fetch fresh instead of TTL cache.
       dispatch(invalidateOrgResource(["settings", "attendancePolicy"]));
       loadData();
       setTimeout(() => setSuccess(""), 4000);
@@ -401,7 +442,50 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     }
   };
 
-  const [activeTab, setActiveTab] = useState("general");
+  const validTabKeys = ["general", "appearance", "attendance", "leave", "payroll", "system", "alerts"];
+  const requestedTab = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState(
+    validTabKeys.includes(requestedTab) ? requestedTab : "general"
+  );
+
+  useEffect(() => {
+    const t = searchParams.get("tab");
+    if (t && validTabKeys.includes(t)) {
+      setActiveTab(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  const parsedLat = Number(formData.latitude);
+  const parsedLon = Number(formData.longitude);
+  const parsedRadius = Number(formData.officeRadiusMeters);
+  const hasValidAttendanceCoords =
+    formData.latitude !== "" &&
+    formData.latitude !== null &&
+    formData.latitude !== undefined &&
+    formData.longitude !== "" &&
+    formData.longitude !== null &&
+    formData.longitude !== undefined &&
+    Number.isFinite(parsedLat) &&
+    parsedLat >= -90 &&
+    parsedLat <= 90 &&
+    Number.isFinite(parsedLon) &&
+    parsedLon >= -180 &&
+    parsedLon <= 180 &&
+    Number.isFinite(parsedRadius) &&
+    parsedRadius > 0;
+
+  const hasValidStaticIps =
+    Array.isArray(formData.staticIp?.allowedIps) && formData.staticIp.allowedIps.length > 0;
+
+  const isAttendanceValidForSave = (() => {
+    if (activeTab !== "attendance") return true;
+    const mode = formData.attendanceMode || "GEOFENCE";
+    if (mode === "GEOFENCE") return hasValidAttendanceCoords;
+    if (mode === "STATIC_IP") return hasValidStaticIps;
+    if (mode === "BOTH") return hasValidAttendanceCoords && hasValidStaticIps;
+    return true;
+  })();
 
   const canUpdateActiveTab =
     activeTab === "general" ? canUpdateGeneral :
@@ -692,10 +776,23 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                       })}
                     </div>
 
-                    {/* Contextual verification config panel for Geofence preview & Allowed Static IPs */}
+                    {/* Contextual verification config panel for Geofence coordinates & Allowed Static IPs */}
                     <AttendanceVerificationMethodConfig
                       value={formData.attendanceMode}
                       staticIp={formData.staticIp}
+                      geofence={{
+                        latitude: formData.latitude,
+                        longitude: formData.longitude,
+                        radiusMeters: formData.officeRadiusMeters,
+                      }}
+                      onGeofenceChange={(geo) => {
+                        setFormData((prev) => ({
+                          ...prev,
+                          latitude: geo.latitude,
+                          longitude: geo.longitude,
+                          officeRadiusMeters: geo.radiusMeters,
+                        }));
+                      }}
                       onChange={(newMode, updatedStaticIp) => {
                         setFormData((prev) => ({
                           ...prev,
@@ -1255,7 +1352,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                     variant="success"
                     className="org-action-btn"
                     type="submit"
-                    disabled={saveLoading}
+                    disabled={saveLoading || !isAttendanceValidForSave}
                   >
                     <FaSave className="me-2" />
                     {saveLoading ? "Saving Settings..." : "Save Settings"}

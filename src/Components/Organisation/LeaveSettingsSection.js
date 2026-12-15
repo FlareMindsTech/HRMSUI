@@ -21,6 +21,7 @@ import {
   FaToggleOff,
   FaToggleOn,
   FaUndo,
+  FaUmbrellaBeach,
 } from "react-icons/fa";
 import {
   fetchLeaveTypesApi,
@@ -33,18 +34,107 @@ import {
 } from "../../Api/leave/leave";
 import { fetchBranchesDropdown } from "../../services/organizationService";
 import { useSelector } from "react-redux";
-import { useHasPermission, selectIsSystemAdmin } from "../../redux/slices/authSlice";
+import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from "../../redux/slices/authSlice";
 import FeedbackAlert from "../Common/FeedbackAlert";
 import EmptyState from "../Common/EmptyState";
+import QuickStartTemplates from "./QuickStartTemplates";
 import DataTable from "../Common/DataTable";
 import SearchInput from "../Common/SearchInput";
 import ConfirmModal from "../Common/ConfirmModal";
 import "./LeaveSettingsSection.css";
 import CrudModal from "../Common/CrudModal";
 
+const LEAVE_TYPE_TEMPLATES = [
+  {
+    id: "casual-leave",
+    title: "Casual Leave (CL - 12/yr, Paid)",
+    badge: "12 Days/Yr · Paid",
+    badgeTone: "info",
+    subtitle: "Short personal time off with 12 paid days per year.",
+    highlights: ["Category: Casual", "Paid Leave", "12/yr entitlement"],
+    icon: <FaUmbrellaBeach />,
+    matchNames: ["Casual Leave", "Casual Leave (CL)"],
+    entitlement: 12,
+    payload: {
+      name: "Casual Leave",
+      code: "",
+      category: "CASUAL",
+      isPaid: true,
+      isActive: true,
+      color: "#3B82F6",
+      description: "Paid casual leave for short personal needs (12 days/year).",
+    },
+  },
+  {
+    id: "sick-leave",
+    title: "Sick Leave (SL - 12/yr, Paid)",
+    badge: "12 Days/Yr · Paid",
+    badgeTone: "success",
+    subtitle: "Paid medical and health recovery leave (12 days/year).",
+    highlights: ["Category: Sick", "Paid Leave", "12/yr entitlement"],
+    icon: <FaCalendarCheck />,
+    matchNames: ["Sick Leave", "Sick Leave (SL)"],
+    entitlement: 12,
+    payload: {
+      name: "Sick Leave",
+      code: "",
+      category: "SICK",
+      isPaid: true,
+      isActive: true,
+      color: "#10B981",
+      description: "Paid medical and sick leave (12 days/year).",
+    },
+  },
+  {
+    id: "earned-leave",
+    title: "Earned Leave (EL - 15/yr, Paid)",
+    badge: "15 Days/Yr · Paid",
+    badgeTone: "warning",
+    subtitle: "Planned privilege or annual vacation leave (15 days/year).",
+    highlights: ["Category: Earned", "Paid Leave", "15/yr entitlement"],
+    icon: <FaLayerGroup />,
+    matchNames: ["Earned Leave", "Earned Leave (EL)", "Privilege Leave"],
+    entitlement: 15,
+    payload: {
+      name: "Earned Leave",
+      code: "",
+      category: "EARNED",
+      isPaid: true,
+      isActive: true,
+      color: "#8B5CF6",
+      description: "Paid earned / privilege leave (15 days/year).",
+    },
+  },
+  {
+    id: "loss-of-pay",
+    title: "Loss of Pay (LOP - Unpaid)",
+    badge: "Unpaid",
+    badgeTone: "neutral",
+    subtitle: "Unpaid leave applied when paid leave balances are exhausted.",
+    highlights: ["Category: Unpaid / LOP", "Unpaid Leave"],
+    icon: <FaTimesCircle />,
+    matchNames: ["Loss of Pay", "Loss of Pay (LOP)", "Unpaid Leave"],
+    entitlement: 0,
+    payload: {
+      name: "Loss of Pay",
+      code: "",
+      category: "UNPAID",
+      isPaid: false,
+      isActive: true,
+      color: "#EF4444",
+      description: "Unpaid leave when paid leave balances are exhausted.",
+    },
+  },
+];
+
 function LeaveSettingsSection({ lockedBranchId }) {
   const hasPermission = useHasPermission();
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
+  const authUser = useSelector(selectAuthUser);
+  const accessLevel = useSelector(selectAuthAccessLevel);
+  const isOwnerUser = authUser?.isOwner === true || String(authUser?.roleCode || "").toUpperCase() === "OWNER" || authUser?.priority === 1;
+  const isBranchScoped = !isOwnerUser && (accessLevel === "BRANCH" || Boolean(lockedBranchId) || Boolean(authUser?.branchId));
+  const [applyingTemplateId, setApplyingTemplateId] = useState(null);
 
   const canManage = isSystemAdmin || hasPermission("leave.policy.manage") || hasPermission("*");
   const canRead = canManage || hasPermission("leave.policy.read") || hasPermission("leave.read.own");
@@ -238,6 +328,50 @@ function LeaveSettingsSection({ lockedBranchId }) {
       setModalError(err.message || "Failed to save leave type.");
     } finally {
       setModalLoading(false);
+    }
+  };
+
+  const handleUseLeaveTemplate = async (tpl) => {
+    if (!canManage || !tpl?.payload) return;
+    try {
+      setApplyingTemplateId(tpl.id);
+      setError("");
+      const scopedBranchId =
+        lockedBranchId ||
+        (filterBranchId && filterBranchId !== "all" && filterBranchId !== "org" ? filterBranchId : "") ||
+        (isBranchScoped ? (authUser?.branchId?._id || authUser?.branchId || "") : "") ||
+        null;
+
+      const createdRes = await createLeaveTypeApi({
+        ...tpl.payload,
+        branchId: scopedBranchId,
+      });
+
+      const createdLeaveTypeId = createdRes?.data?._id || createdRes?._id || null;
+      if (createdLeaveTypeId && tpl.entitlement > 0) {
+        try {
+          await createOrUpdateLeavePolicyApi({
+            leaveTypeId: createdLeaveTypeId,
+            branchId: scopedBranchId,
+            entitlement: tpl.entitlement,
+            accrualFrequency: "Yearly",
+            accrualAmount: 0,
+            maximumBalance: tpl.entitlement * 2,
+            allowHalfDay: true,
+            isActive: true,
+          });
+        } catch (policyErr) {
+          console.warn("Leave type created, default policy skipped:", policyErr?.message || policyErr);
+        }
+      }
+
+      setSuccess(`${tpl.title} added successfully.`);
+      loadData();
+      setTimeout(() => setSuccess(""), 4000);
+    } catch (err) {
+      setError(err.message || `Failed to create ${tpl.title}.`);
+    } finally {
+      setApplyingTemplateId(null);
     }
   };
 
@@ -447,7 +581,17 @@ function LeaveSettingsSection({ lockedBranchId }) {
             </Nav>
 
             {canManage && (
-              <div>
+              <div className="d-flex align-items-center gap-2 flex-wrap">
+                {activeSubTab === "types" && (
+                  <QuickStartTemplates
+                    variant="dropdown"
+                    templates={LEAVE_TYPE_TEMPLATES}
+                    onUseTemplate={handleUseLeaveTemplate}
+                    applyingId={applyingTemplateId}
+                    disabled={!canManage}
+                    existingKeys={leaveTypes.map((lt) => lt.name)}
+                  />
+                )}
                 {activeSubTab === "types" ? (
                   <Button
                     variant="primary"
@@ -538,16 +682,28 @@ function LeaveSettingsSection({ lockedBranchId }) {
                 </tr>
               }
               emptyComponent={
-                <EmptyState
-                  variant="table"
-                  colSpan={6}
-                  icon={FaLayerGroup}
-                  title="No Leave Types Found"
-                  description="Create customized organization and branch leave types."
-                  actionLabel={canManage ? "+ Add Leave Type" : null}
-                  onAction={canManage ? () => handleOpenTypeModal() : null}
-                  actionClassName="leave-settings-empty-action"
-                />
+                <tr>
+                  <td colSpan={6} className="p-0">
+                    <EmptyState
+                      variant="block"
+                      icon={FaLayerGroup}
+                      title="No Leave Types Found"
+                      description="Use a 1-click Quick-Start Template below or create custom leave types manually."
+                      actionLabel={canManage ? "+ Add Leave Type" : null}
+                      onAction={canManage ? () => handleOpenTypeModal() : null}
+                      actionClassName="leave-settings-empty-action"
+                    />
+                    {canManage && (
+                      <QuickStartTemplates
+                        variant="cards"
+                        templates={LEAVE_TYPE_TEMPLATES}
+                        onUseTemplate={handleUseLeaveTemplate}
+                        applyingId={applyingTemplateId}
+                        existingKeys={leaveTypes.map((lt) => lt.name)}
+                      />
+                    )}
+                  </td>
+                </tr>
               }
               columns={[
                 {

@@ -1,27 +1,47 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { FiKey, FiEye, FiEyeOff } from "react-icons/fi";
 import { resetPassword } from "../services/passwordResetService";
 import { toast } from "../Components/Common/StateToast";
 import { SAAS_NAME, SAAS_LOGO } from "../config/brand";
 import "./Login.css";
+import "./Signup.css";
+
+const isStrongPassword = (value) =>
+  typeof value === "string" &&
+  value.length >= 10 &&
+  value.length <= 64 &&
+  /[A-Z]/.test(value) &&
+  /[a-z]/.test(value) &&
+  /[0-9]/.test(value) &&
+  /[^A-Za-z0-9]/.test(value);
+
+const getPasswordStrengthScore = (value = "") => {
+  let score = 0;
+  if (value.length >= 10) score += 1;
+  if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score += 1;
+  if (/[0-9]/.test(value) && /[^A-Za-z0-9]/.test(value)) score += 1;
+  return score;
+};
 
 const ResetPassword = () => {
   const navigate = useNavigate();
+  const tokenInputRef = useRef(null);
+
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [focused, setFocused] = useState("resetToken");
+  const [autoFocusDone, setAutoFocusDone] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const isStrongPassword = (value) =>
-    typeof value === "string" &&
-    value.length >= 10 &&
-    value.length <= 64 &&
-    /[A-Z]/.test(value) &&
-    /[a-z]/.test(value) &&
-    /[0-9]/.test(value) &&
-    /[^A-Za-z0-9]/.test(value);
+  useEffect(() => {
+    tokenInputRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     if (error) toast.error("Unable to reset password", error);
@@ -68,70 +88,198 @@ const ResetPassword = () => {
     }
   };
 
+  const strengthScore = getPasswordStrengthScore(newPassword);
+  const strengthClass =
+    strengthScore >= 3
+      ? "is-active-strong"
+      : strengthScore === 2
+        ? "is-active-good"
+        : strengthScore === 1
+          ? "is-active-warn"
+          : "";
+
   return (
-    <div className="auth-shell">
-      <div className="auth-card">
-        <div className="d-flex align-items-center gap-2 mb-3">
-          <img
-            src={SAAS_LOGO}
-            alt={SAAS_NAME}
-            style={{ width: 28, height: 28, objectFit: "contain", borderRadius: 6 }}
-          />
-          <span className="fw-bold" style={{ fontSize: 14, letterSpacing: "0.02em" }}>
-            {SAAS_NAME}
-          </span>
+    <div className="auth-page">
+      <div className="auth-bg-noise" aria-hidden="true" />
+
+      <div
+        className="auth-card signup-auth-card recovery-auth-card"
+        data-mode="signin"
+        data-phase="idle"
+      >
+        {/* Dark Editorial Brand Panel (Right on desktop) */}
+        <div className="auth-layer-wrapper auth-layer-wrapper-dark">
+          <div className="auth-layer auth-layer-dark">
+            <div className="auth-brand-content is-right">
+              <div className="auth-brand-badge-row auth-stagger-item stagger-brand-0">
+                <img src={SAAS_LOGO} alt={SAAS_NAME} className="auth-brand-logo-img" />
+                <span className="auth-brand-tag">{SAAS_NAME}</span>
+              </div>
+              <div className="auth-brand-headline auth-stagger-item stagger-brand-1">
+                <span>Set a new</span>
+                <br />
+                <span className="auth-italic-gold">password.</span>
+              </div>
+              <p className="auth-brand-body auth-stagger-item stagger-brand-3">
+                Choose a strong password of at least 10 characters with upper and lowercase letters, a number, and a symbol.
+              </p>
+            </div>
+          </div>
         </div>
-        <h2 className="auth-title">Reset Password</h2>
-        <p className="auth-subtitle">
-          Enter the one-time reset code sent to your email and choose a new
-          password (10+ characters with upper/lowercase, number and symbol).
-        </p>
-        <form onSubmit={handleSubmit}>
-          <div className="auth-field">
-            <label>Reset Code / Token</label>
-            <input
-              type="text"
-              value={resetToken}
-              onChange={(e) => setResetToken(e.target.value)}
-              autoComplete="one-time-code"
-            />
+
+        {/* Cream Form Panel (Left on desktop) */}
+        <div className="auth-layer-wrapper auth-layer-wrapper-cream">
+          <div className="auth-layer auth-layer-cream">
+            <div className="auth-form-container is-left">
+              <form onSubmit={handleSubmit} className="auth-form" noValidate>
+                <div className="auth-form-header auth-stagger-item stagger-form-0">
+                  <h2 className="auth-form-title">Reset password</h2>
+                  <div className="auth-form-bar auth-stagger-item stagger-form-1" />
+                  <p className="recovery-form-subtitle">
+                    Enter the one-time reset code from your email and choose a new password.
+                  </p>
+                </div>
+
+                {success && (
+                  <div className="recovery-status-banner is-success auth-stagger-item stagger-form-2" role="status">
+                    <div>{success}</div>
+                    <button
+                      type="button"
+                      className="recovery-status-cta"
+                      onClick={() => navigate("/login")}
+                    >
+                      Continue to sign in →
+                    </button>
+                  </div>
+                )}
+
+                {error && (
+                  <div className="recovery-status-banner is-error auth-stagger-item stagger-form-2" role="alert">
+                    {error}
+                  </div>
+                )}
+
+                {/* Reset Code / Token */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-2 ${focused === "resetToken" ? `is-active${autoFocusDone ? " is-autofocused" : ""}` : ""} ${resetToken ? "has-value" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="reset-token" className="auth-floating-label">
+                      Reset code / OTP
+                    </label>
+                    <input
+                      ref={tokenInputRef}
+                      id="reset-token"
+                      type="text"
+                      className="auth-input"
+                      value={resetToken}
+                      onChange={(e) => setResetToken(e.target.value)}
+                      onFocus={() => setFocused("resetToken")}
+                      onBlur={() => {
+                        setFocused(null);
+                        setAutoFocusDone(false);
+                      }}
+                      autoComplete="one-time-code"
+                    />
+                    <FiKey className="auth-input-icon" />
+                    <div className="auth-focus-underline" />
+                  </div>
+                </div>
+
+                {/* New Password */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-3 ${focused === "newPassword" ? "is-active" : ""} ${newPassword ? "has-value" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="reset-new-password" className="auth-floating-label">
+                      New password
+                    </label>
+                    <input
+                      id="reset-new-password"
+                      type={showNewPassword ? "text" : "password"}
+                      className="auth-input"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      onFocus={() => setFocused("newPassword")}
+                      onBlur={() => setFocused(null)}
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      className="auth-eye-btn"
+                      onClick={() => setShowNewPassword((v) => !v)}
+                      tabIndex={-1}
+                      aria-label={showNewPassword ? "Hide new password" : "Show new password"}
+                    >
+                      {showNewPassword ? <FiEyeOff /> : <FiEye />}
+                    </button>
+                    <div className="auth-focus-underline" />
+                  </div>
+                  <div className="auth-password-hint-row">
+                    <span className="auth-password-hint-text">
+                      10+ chars · A-Z, a-z, 0-9 &amp; symbol
+                    </span>
+                    <div className="auth-strength-meter" aria-hidden="true">
+                      {[1, 2, 3].map((step) => (
+                        <span
+                          key={step}
+                          className={`auth-strength-bar ${strengthScore >= step ? strengthClass : ""}`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Confirm Password */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-4 ${focused === "confirmPassword" ? "is-active" : ""} ${confirmPassword ? "has-value" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="reset-confirm-password" className="auth-floating-label">
+                      Confirm password
+                    </label>
+                    <input
+                      id="reset-confirm-password"
+                      type={showConfirmPassword ? "text" : "password"}
+                      className="auth-input"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onFocus={() => setFocused("confirmPassword")}
+                      onBlur={() => setFocused(null)}
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      className="auth-eye-btn"
+                      onClick={() => setShowConfirmPassword((v) => !v)}
+                      tabIndex={-1}
+                      aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                    >
+                      {showConfirmPassword ? <FiEyeOff /> : <FiEye />}
+                    </button>
+                    <div className="auth-focus-underline" />
+                  </div>
+                </div>
+
+                <div className="auth-stagger-item stagger-form-5">
+                  <button type="submit" className="auth-submit-btn" disabled={loading}>
+                    {loading ? "Resetting..." : "Reset password"}
+                  </button>
+                </div>
+
+                <div className="auth-footer-text auth-footer-links auth-stagger-item stagger-form-6">
+                  <Link className="auth-mode-link" to="/forgot-password">
+                    Request a new code
+                  </Link>
+                  <span aria-hidden="true">·</span>
+                  <Link className="auth-mode-link" to="/login">
+                    Back to sign in
+                  </Link>
+                </div>
+              </form>
+            </div>
           </div>
-          <div className="auth-field">
-            <label>New Password</label>
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              autoComplete="new-password"
-            />
-          </div>
-          <div className="auth-field">
-            <label>Confirm Password</label>
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              autoComplete="new-password"
-            />
-          </div>
-          <button type="submit" className="auth-submit-btn" disabled={loading}>
-            {loading ? "Resetting..." : "Reset Password"}
-          </button>
-        </form>
-        <button
-          type="button"
-          className="auth-mode-link"
-          onClick={() => navigate("/forgot-password")}
-        >
-          Request a new code
-        </button>
-        <button
-          type="button"
-          className="auth-mode-link"
-          onClick={() => navigate("/login")}
-        >
-          Back to login
-        </button>
+        </div>
       </div>
     </div>
   );

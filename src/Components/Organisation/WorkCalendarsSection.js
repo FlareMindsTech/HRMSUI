@@ -28,10 +28,11 @@ import {
 } from "../../services/organizationService";
 import { useSelector, useDispatch } from 'react-redux';
 import { invalidateOrgResource } from '../../redux/slices/organizationSlice';
-import { useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
+import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
 import PaginationBar from "../Common/PaginationBar";
 import FeedbackAlert from "../Common/FeedbackAlert";
 import EmptyState from "../Common/EmptyState";
+import QuickStartTemplates from "./QuickStartTemplates";
 import DataTable from "../Common/DataTable";
 import SearchInput from "../Common/SearchInput";
 import ConfirmModal from "../Common/ConfirmModal";
@@ -48,11 +49,79 @@ const ALL_DAYS = [
   "Sunday",
 ];
 
+const WORK_CALENDAR_TEMPLATES = [
+  {
+    id: "six-day-week",
+    title: "6-Day Work Week (Sun Off)",
+    badge: "Mon – Sat",
+    badgeTone: "info",
+    subtitle: "Six working days per week with Sunday as the weekly off.",
+    highlights: ["Working: Mon–Sat", "Off: Sunday"],
+    icon: <FaCalendarWeek />,
+    matchNames: ["6-Day Work Week (Sun Off)", "6-Day Work Week"],
+    payload: {
+      calendarName: "6-Day Work Week (Sun Off)",
+      calendarCode: "",
+      description: "Six-day work schedule with Sunday weekly off.",
+      workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+      weeklyOffDays: ["Sunday"],
+      alternateSaturdays: false,
+      offSaturdays: [],
+      status: "ACTIVE",
+    },
+  },
+  {
+    id: "five-day-week",
+    title: "5-Day Work Week (Sat & Sun Off)",
+    badge: "Mon – Fri",
+    badgeTone: "success",
+    subtitle: "Standard Monday to Friday schedule with weekends off.",
+    highlights: ["Working: Mon–Fri", "Off: Sat & Sun"],
+    icon: <FaCalendarWeek />,
+    matchNames: ["5-Day Work Week (Sat & Sun Off)", "5-Day Work Week"],
+    payload: {
+      calendarName: "5-Day Work Week (Sat & Sun Off)",
+      calendarCode: "",
+      description: "Standard five-day work week with Saturday and Sunday off.",
+      workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+      weeklyOffDays: ["Saturday", "Sunday"],
+      alternateSaturdays: false,
+      offSaturdays: [],
+      status: "ACTIVE",
+    },
+  },
+  {
+    id: "alternate-sat",
+    title: "Alternate Saturday Off",
+    badge: "2nd & 4th Sat",
+    badgeTone: "warning",
+    subtitle: "2nd & 4th Saturdays plus Sundays off; 1st, 3rd & 5th Saturdays working.",
+    highlights: ["Off: 2nd & 4th Sat", "Off: Sunday"],
+    icon: <FaCalendarWeek />,
+    matchNames: ["Alternate Saturday Off", "Alternate Saturday Off (2nd & 4th Sat + Sun Off)"],
+    payload: {
+      calendarName: "Alternate Saturday Off (2nd & 4th Sat + Sun Off)",
+      calendarCode: "",
+      description: "Alternate Saturday schedule with 2nd & 4th Saturdays and all Sundays off.",
+      workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+      weeklyOffDays: ["Sunday"],
+      alternateSaturdays: true,
+      offSaturdays: [2, 4],
+      status: "ACTIVE",
+    },
+  },
+];
+
 function WorkCalendarsSection({ lockedBranchId }) {
   const hasPermission = useHasPermission(); const isSystemAdmin = useSelector(selectIsSystemAdmin); const dispatch = useDispatch();
+  const authUser = useSelector(selectAuthUser);
+  const accessLevel = useSelector(selectAuthAccessLevel);
+  const isOwnerUser = authUser?.isOwner === true || String(authUser?.roleCode || "").toUpperCase() === "OWNER" || authUser?.priority === 1;
+  const isBranchScoped = !isOwnerUser && (accessLevel === "BRANCH" || Boolean(lockedBranchId) || Boolean(authUser?.branchId));
   const [calendars, setCalendars] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [branches, setBranches] = useState([]);
+  const [applyingTemplateId, setApplyingTemplateId] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -83,6 +152,8 @@ function WorkCalendarsSection({ lockedBranchId }) {
     description: "",
     workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
     weeklyOffDays: ["Saturday", "Sunday"],
+    alternateSaturdays: false,
+    offSaturdays: [],
     defaultShiftId: "",
     branchId: lockedBranchId || "",
     status: "ACTIVE",
@@ -180,6 +251,8 @@ function WorkCalendarsSection({ lockedBranchId }) {
       description: cal.description || "",
       workingDays: Array.isArray(cal.workingDays) ? cal.workingDays : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
       weeklyOffDays: Array.isArray(cal.weeklyOffDays) ? cal.weeklyOffDays : ["Saturday", "Sunday"],
+      alternateSaturdays: Boolean(cal.alternateSaturdays),
+      offSaturdays: Array.isArray(cal.offSaturdays) ? cal.offSaturdays : [],
       defaultShiftId: cal.defaultShiftId?._id || cal.defaultShiftId || "",
       branchId: cal.branchId?._id || cal.branchId || "",
       status: cal.status || "ACTIVE",
@@ -187,6 +260,31 @@ function WorkCalendarsSection({ lockedBranchId }) {
     setModalError("");
     loadAuxiliaryData();
     setShowModal(true);
+  };
+
+  const handleUseCalendarTemplate = async (tpl) => {
+    if (!canCreate || !tpl?.payload) return;
+    try {
+      setApplyingTemplateId(tpl.id);
+      setError("");
+      const resolvedBranchId =
+        lockedBranchId ||
+        filterBranch ||
+        (isBranchScoped ? (authUser?.branchId?._id || authUser?.branchId || "") : "") ||
+        null;
+      const res = await createWorkCalendar({
+        ...tpl.payload,
+        branchId: resolvedBranchId,
+      });
+      setSuccess(res.message || `${tpl.title} added successfully.`);
+      dispatch(invalidateOrgResource("workCalendars"));
+      loadCalendars();
+      setTimeout(() => setSuccess(""), 4000);
+    } catch (err) {
+      setError(err.message || `Failed to create ${tpl.title}`);
+    } finally {
+      setApplyingTemplateId(null);
+    }
   };
 
   const toggleDaySelection = (day) => {
@@ -222,6 +320,8 @@ function WorkCalendarsSection({ lockedBranchId }) {
         description: formData.description,
         workingDays: formData.workingDays,
         weeklyOffDays: formData.weeklyOffDays,
+        alternateSaturdays: Boolean(formData.alternateSaturdays),
+        offSaturdays: formData.alternateSaturdays ? formData.offSaturdays : [],
         defaultShiftId: formData.defaultShiftId || null,
         branchId: formData.branchId || null,
         status: formData.status,
@@ -275,9 +375,19 @@ function WorkCalendarsSection({ lockedBranchId }) {
           </p>
         </div>
         {canCreate && (
-          <Button variant="success" className="org-action-btn" onClick={handleOpenCreate}>
-            <FaPlus className="me-2" /> Add Work Calendar
-          </Button>
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <QuickStartTemplates
+              variant="dropdown"
+              templates={WORK_CALENDAR_TEMPLATES}
+              onUseTemplate={handleUseCalendarTemplate}
+              applyingId={applyingTemplateId}
+              disabled={!canCreate}
+              existingKeys={calendars.map((c) => c.calendarName)}
+            />
+            <Button variant="success" className="org-action-btn" onClick={handleOpenCreate}>
+              <FaPlus className="me-2" /> Add Work Calendar
+            </Button>
+          </div>
         )}
       </div>
 
@@ -334,12 +444,27 @@ function WorkCalendarsSection({ lockedBranchId }) {
                 </tr>
               }
               emptyComponent={
-                <EmptyState
-                  variant="table"
-                  colSpan={7}
-                  className="text-center py-5 text-muted"
-                  title="No work calendars found."
-                />
+                <tr>
+                  <td colSpan={7} className="p-0">
+                    <EmptyState
+                      variant="block"
+                      icon={FaCalendarWeek}
+                      title="No work calendars configured yet."
+                      description="Use a 1-click Quick-Start Template below or create a custom calendar manually."
+                      actionLabel={canCreate ? "Add Work Calendar" : null}
+                      onAction={canCreate ? handleOpenCreate : null}
+                    />
+                    {canCreate && (
+                      <QuickStartTemplates
+                        variant="cards"
+                        templates={WORK_CALENDAR_TEMPLATES}
+                        onUseTemplate={handleUseCalendarTemplate}
+                        applyingId={applyingTemplateId}
+                        existingKeys={calendars.map((c) => c.calendarName)}
+                      />
+                    )}
+                  </td>
+                </tr>
               }
               columns={[
                 {
@@ -371,12 +496,17 @@ function WorkCalendarsSection({ lockedBranchId }) {
                   key: "weeklyOff",
                   header: "Weekly Off Days",
                   render: (cal) => (
-                    <div className="d-flex flex-wrap gap-1" style={{ maxWidth: "200px" }}>
+                    <div className="d-flex flex-wrap gap-1" style={{ maxWidth: "220px" }}>
                       {(cal.weeklyOffDays || []).map((d) => (
                         <span key={d} className="badge bg-secondary-subtle text-secondary border" style={{ fontSize: "0.7rem" }}>
                           {d.slice(0, 3)}
                         </span>
                       ))}
+                      {cal.alternateSaturdays && Array.isArray(cal.offSaturdays) && cal.offSaturdays.length > 0 && (
+                        <span className="badge bg-warning-subtle text-warning-emphasis border" style={{ fontSize: "0.7rem" }}>
+                          Sat #{cal.offSaturdays.join(", ")} Off
+                        </span>
+                      )}
                     </div>
                   ),
                 },
@@ -554,6 +684,56 @@ function WorkCalendarsSection({ lockedBranchId }) {
                       </Button>
                     );
                   })}
+                </div>
+                <div className="mt-2 p-2 px-3 bg-light rounded border d-flex flex-wrap align-items-center justify-content-between gap-2">
+                  <Form.Check
+                    type="switch"
+                    id="alternateSaturdaysSwitch"
+                    label="Alternate Saturdays Off (e.g., 2nd & 4th Saturday off)"
+                    checked={Boolean(formData.alternateSaturdays)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFormData((prev) => ({
+                        ...prev,
+                        alternateSaturdays: checked,
+                        offSaturdays: checked
+                          ? (prev.offSaturdays?.length ? prev.offSaturdays : [2, 4])
+                          : [],
+                        workingDays: checked && !prev.workingDays.includes("Saturday")
+                          ? [...prev.workingDays, "Saturday"]
+                          : prev.workingDays,
+                        weeklyOffDays: checked
+                          ? prev.weeklyOffDays.filter((d) => d !== "Saturday")
+                          : prev.weeklyOffDays,
+                      }));
+                    }}
+                  />
+                  {formData.alternateSaturdays && (
+                    <div className="d-flex flex-wrap gap-2">
+                      {[1, 2, 3, 4, 5].map((nth) => {
+                        const checked = (formData.offSaturdays || []).includes(nth);
+                        const label = nth === 1 ? "1st Sat" : nth === 2 ? "2nd Sat" : nth === 3 ? "3rd Sat" : nth === 4 ? "4th Sat" : "5th Sat";
+                        return (
+                          <Form.Check
+                            key={nth}
+                            type="checkbox"
+                            id={`offSat-${nth}`}
+                            label={label}
+                            checked={checked}
+                            onChange={() => {
+                              setFormData((prev) => {
+                                const current = prev.offSaturdays || [];
+                                const next = current.includes(nth)
+                                  ? current.filter((n) => n !== nth)
+                                  : [...current, nth].sort((a, b) => a - b);
+                                return { ...prev, offSaturdays: next };
+                              });
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </Col>
 

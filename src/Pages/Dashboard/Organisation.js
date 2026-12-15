@@ -541,6 +541,15 @@ function Organisation() {
         <Dropdown.Item onClick={() => handleTabSelect("shifts")}>
           <FaPlus className="me-2 text-danger" /> Configure Shift
         </Dropdown.Item>
+        <Dropdown.Item onClick={() => handleTabSelect("work-calendars")}>
+          <FaPlus className="me-2 text-success" /> Configure Work Calendar
+        </Dropdown.Item>
+        <Dropdown.Item onClick={() => handleTabSelect("holiday-calendars")}>
+          <FaPlus className="me-2 text-primary" /> Configure Holiday Calendar
+        </Dropdown.Item>
+        <Dropdown.Item onClick={() => handleTabSelect("leave-settings")}>
+          <FaPlus className="me-2 text-info" /> Configure Leave Types
+        </Dropdown.Item>
         {(canEdit || isOwnerUser || (hasPermission && hasPermission("organizationSettings.view"))) && (
           <Dropdown.Divider />
         )}

@@ -1,35 +1,55 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { FiMail, FiHash } from "react-icons/fi";
 import { requestPasswordReset } from "../services/passwordResetService";
+import { toast } from "../Components/Common/StateToast";
 import { SAAS_NAME, SAAS_LOGO } from "../config/brand";
 import "./Login.css";
+import "./Signup.css";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const ForgotPassword = () => {
   const navigate = useNavigate();
+  const emailInputRef = useRef(null);
+
   const [email, setEmail] = useState("");
   const [organizationCode, setOrganizationCode] = useState("");
+  const [focused, setFocused] = useState("email");
+  const [autoFocusDone, setAutoFocusDone] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [fieldError, setFieldError] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    emailInputRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (error) toast.error("Reset request failed", error);
+  }, [error]);
+
+  useEffect(() => {
+    if (success) toast.success("Reset code requested", success);
+  }, [success]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
-    setNotice("");
+    setFieldError("");
     setSuccess("");
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
-      setError("Email is required.");
+      setFieldError("Email address is required.");
       return;
     }
     if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      setError("Enter a valid email address.");
+      setFieldError("Enter a valid email address.");
       return;
     }
+
     setLoading(true);
     try {
       const response = await requestPasswordReset(
@@ -46,6 +66,13 @@ const ForgotPassword = () => {
         response?.message ||
           "If an account matches this email, a one-time reset code has been sent."
       );
+
+      navigate("/reset-password", {
+        state: {
+          email: trimmedEmail,
+          organizationCode: organizationCode.trim(),
+        },
+      });
     } catch (err) {
       setError(err?.message || "Failed to submit password reset request.");
     } finally {
@@ -54,81 +81,150 @@ const ForgotPassword = () => {
   };
 
   return (
-    <div className="auth-shell">
-      <div className="auth-card">
-        <div className="d-flex align-items-center gap-2 mb-3">
-          <img
-            src={SAAS_LOGO}
-            alt={SAAS_NAME}
-            style={{ width: 28, height: 28, objectFit: "contain", borderRadius: 6 }}
-          />
-          <span className="fw-bold" style={{ fontSize: 14, letterSpacing: "0.02em" }}>
-            {SAAS_NAME}
-          </span>
+    <div className="auth-page">
+      <div className="auth-bg-noise" aria-hidden="true" />
+
+      <div
+        className="auth-card signup-auth-card recovery-auth-card"
+        data-mode="signin"
+        data-phase="idle"
+      >
+        {/* Dark Editorial Brand Panel (Right on desktop) */}
+        <div className="auth-layer-wrapper auth-layer-wrapper-dark">
+          <div className="auth-layer auth-layer-dark">
+            <div className="auth-brand-content is-right">
+              <div className="auth-brand-badge-row auth-stagger-item stagger-brand-0">
+                <img src={SAAS_LOGO} alt={SAAS_NAME} className="auth-brand-logo-img" />
+                <span className="auth-brand-tag">{SAAS_NAME}</span>
+              </div>
+              <div className="auth-brand-headline auth-stagger-item stagger-brand-1">
+                <span>Recover your</span>
+                <br />
+                <span className="auth-italic-gold">access.</span>
+              </div>
+              <p className="auth-brand-body auth-stagger-item stagger-brand-3">
+                Verify with a one-time code to reset your credentials safely and return to your workspace.
+              </p>
+            </div>
+          </div>
         </div>
 
-        <h2 className="auth-title">Forgot Password</h2>
-        <p className="auth-subtitle">
-          Enter the email associated with your account. If it matches an active
-          account, we will send a one-time reset code.
-        </p>
+        {/* Cream Form Panel (Left on desktop) */}
+        <div className="auth-layer-wrapper auth-layer-wrapper-cream">
+          <div className="auth-layer auth-layer-cream">
+            <div className="auth-form-container is-left">
+              <form onSubmit={handleSubmit} className="auth-form" noValidate>
+                <div className="auth-form-header auth-stagger-item stagger-form-0">
+                  <h2 className="auth-form-title">Forgot password</h2>
+                  <div className="auth-form-bar auth-stagger-item stagger-form-1" />
+                  <p className="recovery-form-subtitle">
+                    Enter your account email and we will send a one-time reset code if a matching profile exists.
+                  </p>
+                </div>
 
-        {notice ? <div className="auth-info-msg">{notice}</div> : null}
-        {success ? <div className="auth-success-msg">{success}</div> : null}
-        {error ? <div className="auth-error-msg">{error}</div> : null}
+                {success && (
+                  <div className="recovery-status-banner is-success auth-stagger-item stagger-form-2" role="status">
+                    <div>{success}</div>
+                    <button
+                      type="button"
+                      className="recovery-status-cta"
+                      onClick={() => navigate("/reset-password")}
+                    >
+                      Enter reset code →
+                    </button>
+                  </div>
+                )}
 
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="auth-field">
-            <label htmlFor="forgot-email">Email</label>
-            <input
-              id="forgot-email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="email"
-              placeholder="you@organization.com"
-            />
+                {error && (
+                  <div className="recovery-status-banner is-error auth-stagger-item stagger-form-2" role="alert">
+                    {error}
+                  </div>
+                )}
+
+                {/* Email address */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-2 ${focused === "email" ? `is-active${autoFocusDone ? " is-autofocused" : ""}` : ""} ${email ? "has-value" : ""} ${fieldError ? "has-error" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="forgot-email" className="auth-floating-label">
+                      Email address
+                    </label>
+                    <input
+                      ref={emailInputRef}
+                      id="forgot-email"
+                      type="email"
+                      className="auth-input"
+                      aria-invalid={Boolean(fieldError)}
+                      value={email}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        if (fieldError) setFieldError("");
+                        if (error) setError("");
+                      }}
+                      onFocus={() => setFocused("email")}
+                      onBlur={() => {
+                        setFocused(null);
+                        setAutoFocusDone(false);
+                      }}
+                      autoComplete="email"
+                    />
+                    <FiMail className="auth-input-icon" />
+                    <div className="auth-focus-underline" />
+                  </div>
+                  {fieldError && (
+                    <span className="auth-error-msg" role="alert">
+                      {fieldError}
+                    </span>
+                  )}
+                </div>
+
+                {/* Organization Code (optional) */}
+                <div
+                  className={`auth-field auth-stagger-item stagger-form-3 ${focused === "organizationCode" ? "is-active" : ""} ${organizationCode ? "has-value" : ""}`}
+                >
+                  <div className="auth-input-line-wrap">
+                    <label htmlFor="forgot-organization-code" className="auth-floating-label">
+                      Organization code (optional)
+                    </label>
+                    <input
+                      id="forgot-organization-code"
+                      type="text"
+                      className="auth-input"
+                      value={organizationCode}
+                      onChange={(event) =>
+                        setOrganizationCode(event.target.value.toUpperCase())
+                      }
+                      onFocus={() => setFocused("organizationCode")}
+                      onBlur={() => setFocused(null)}
+                      autoComplete="organization"
+                    />
+                    <FiHash className="auth-input-icon" />
+                    <div className="auth-focus-underline" />
+                  </div>
+                  <span className="recovery-field-help">
+                    Add only if this email belongs to multiple organizations. The response stays identical whether or not an account exists.
+                  </span>
+                </div>
+
+                <div className="auth-stagger-item stagger-form-4">
+                  <button type="submit" className="auth-submit-btn" disabled={loading}>
+                    {loading ? "Sending..." : "Send reset code"}
+                  </button>
+                </div>
+
+                <div className="auth-footer-text auth-footer-links auth-stagger-item stagger-form-5">
+                  <Link className="auth-mode-link" to="/login">
+                    Back to sign in
+                  </Link>
+                  <span aria-hidden="true">·</span>
+                  <Link className="auth-mode-link" to="/reset-password">
+                    Have a reset code?
+                  </Link>
+                </div>
+              </form>
+            </div>
           </div>
-
-          <div className="auth-field">
-            <label htmlFor="forgot-organization-code">Organization Code (optional)</label>
-            <input
-              id="forgot-organization-code"
-              type="text"
-              value={organizationCode}
-              onChange={(event) => setOrganizationCode(event.target.value.toUpperCase())}
-              autoComplete="organization"
-              placeholder="e.g. ACME"
-            />
-            <span className="auth-help-text">
-              Enter this if the same email is registered with more than one
-              organization. The response is the same whether or not an account
-              exists.
-            </span>
-          </div>
-
-          <button type="submit" className="auth-submit-btn" disabled={loading}>
-            {loading ? "Sending..." : "Send Reset Code"}
-          </button>
-        </form>
-
-        {success ? (
-          <button
-            type="button"
-            className="auth-mode-link"
-            onClick={() => navigate("/reset-password")}
-          >
-            Enter reset code
-          </button>
-        ) : null}
-
-        <button
-          type="button"
-          className="auth-mode-link"
-          onClick={() => navigate("/login")}
-        >
-          Back to login
-        </button>
+        </div>
       </div>
     </div>
   );

@@ -129,6 +129,13 @@ import {
   fetchDesignationsDropdown,
   fetchDepartments,
   fetchDesignations,
+  fetchShiftsDropdown,
+  fetchWorkCalendarsDropdown,
+  fetchHolidayCalendarsDropdown,
+  fetchShifts,
+  fetchWorkCalendars,
+  fetchHolidayCalendars,
+  fetchSetupChecklist,
 } from "../../services/organizationService";
 import { isFoundingOwner } from "../../utils/roleModalAccess";
 import {
@@ -600,6 +607,9 @@ const INITIAL_ONBOARDING_FORM_DATA = {
   organizationId: "",
   accessLevel: "ORGANIZATION",
   attendanceMode: "INHERIT",
+  shiftId: "",
+  workCalendarId: "",
+  holidayCalendarId: "",
   primaryBranchId: null,
   branchIds: [],
   skills: [],
@@ -930,13 +940,66 @@ function HrOnboarding() {
   const allMenus = useSelector(selectAllMenus);
   const [showCreateRoleModal, setShowCreateRoleModal] = useState(false);
 
+  // ── Pre-Onboarding 5-Item Core Setup Blocker Gate ──
+  const [coreSetupState, setCoreSetupState] = useState({
+    loaded: false,
+    coreReady: false,
+    isComplete: false,
+    modules: [],
+    completedCount: 0,
+    totalCount: 5,
+    error: "",
+  });
+
+  const loadCoreSetupChecklist = useCallback(async () => {
+    try {
+      const data = await fetchSetupChecklist();
+      const modules = Array.isArray(data?.modules) ? data.modules : [];
+      const coreReady =
+        typeof data?.coreReady === "boolean"
+          ? data.coreReady
+          : Boolean(data?.isComplete);
+      setCoreSetupState({
+        loaded: true,
+        coreReady,
+        isComplete: Boolean(data?.isComplete),
+        modules,
+        completedCount:
+          typeof data?.completedCount === "number"
+            ? data.completedCount
+            : modules.filter((m) => m?.done).length,
+        totalCount:
+          typeof data?.totalCount === "number" ? data.totalCount : modules.length || 5,
+        error: "",
+      });
+    } catch (err) {
+      // Allow fallback open only if checklist endpoint itself fails unexpectedly, while keeping error noted
+      setCoreSetupState((prev) => ({
+        ...prev,
+        loaded: true,
+        coreReady: true,
+        error: err?.message || "Could not verify core setup checklist.",
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCoreSetupChecklist();
+  }, [loadCoreSetupChecklist]);
+
+  const isCoreSetupReady =
+    coreSetupState.loaded && Boolean(coreSetupState.coreReady || coreSetupState.isComplete);
+  const coreSetupBlocked = coreSetupState.loaded && !isCoreSetupReady;
+
   // ── Per-Organization Onboarding Validation & Proof Rules Modal ──
   const canEditPolicy = (isOwnerUser || isSystemAdmin || canUpdateOnboarding) && !isReadOnlyViewer;
   const [policyLoaded, setPolicyLoaded] = useState(false);
+  const autoOpenedPolicyGateRef = useRef(false);
   const [orgPolicy, setOrgPolicy] = useState(() => ({
     ...DEFAULT_ONBOARDING_POLICY,
     sectionRules: { ...DEFAULT_ONBOARDING_POLICY.sectionRules },
   }));
+  const hasConfiguredValidationRules = Boolean(orgPolicy?.isConfigured);
   const [orgDocRequirements, setOrgDocRequirements] = useState([]);
   const [showPolicyModal, setShowPolicyModal] = useState(false);
   const [loadingPolicy, setLoadingPolicy] = useState(false);
@@ -1016,6 +1079,16 @@ function HrOnboarding() {
       });
       setDocRules(loadedDocs);
       setPolicyLoaded(true);
+      if (
+        isCoreSetupReady &&
+        !res?.fallbackUsed &&
+        !loadedPolicy.isConfigured &&
+        canEditPolicy &&
+        !autoOpenedPolicyGateRef.current
+      ) {
+        autoOpenedPolicyGateRef.current = true;
+        setShowPolicyModal(true);
+      }
       return { policy: loadedPolicy, documentRequirements: loadedDocs };
     } catch (err) {
       setPolicyLoaded(true);
@@ -1026,7 +1099,7 @@ function HrOnboarding() {
     } finally {
       if (!silent) setLoadingPolicy(false);
     }
-  }, []);
+  }, [canEditPolicy, isCoreSetupReady]);
 
   useEffect(() => {
     loadOrgPolicy({ silent: true });
@@ -1036,6 +1109,17 @@ function HrOnboarding() {
     setShowPolicyModal(true);
     await loadOrgPolicy({ silent: false });
   };
+
+  const handleDismissPolicyModal = useCallback(() => {
+    setShowPolicyModal(false);
+    if (canEditPolicy && policyLoaded && !hasConfiguredValidationRules) {
+      if (window.history.length > 1) {
+        navigate(-1);
+      } else {
+        navigate("/dashboard", { replace: true });
+      }
+    }
+  }, [canEditPolicy, policyLoaded, hasConfiguredValidationRules, navigate]);
 
   const handleUseDefaultPolicy = async () => {
     if (!canEditPolicy) return;
@@ -2385,6 +2469,9 @@ function HrOnboarding() {
   const [orgDesignations, setOrgDesignations] = useState([]);
   const [branchDepartments, setBranchDepartments] = useState([]);
   const [branchDesignations, setBranchDesignations] = useState([]);
+  const [branchShifts, setBranchShifts] = useState([]);
+  const [branchWorkCalendars, setBranchWorkCalendars] = useState([]);
+  const [branchHolidayCalendars, setBranchHolidayCalendars] = useState([]);
   const [loadingBranchMasters, setLoadingBranchMasters] = useState(false);
   const [loadedBranchMastersId, setLoadedBranchMastersId] = useState("");
   const [branchDeptMismatchWarning, setBranchDeptMismatchWarning] = useState("");
@@ -2586,6 +2673,55 @@ function HrOnboarding() {
       isCurrent = false;
     };
   }, [activeOnboardingBranchId, editingOnboardingId, matchesTargetBranch]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    const loadScheduleOptions = async () => {
+      try {
+        const [shiftsRes, workCalRes, holidayCalRes] = await Promise.all([
+          fetchShiftsDropdown().catch(async () => {
+            const s = await fetchShifts({ status: "ACTIVE", limit: 100 }).catch(() => []);
+            return s?.data || s || [];
+          }),
+          fetchWorkCalendarsDropdown().catch(async () => {
+            const wc = await fetchWorkCalendars({ status: "ACTIVE", limit: 100 }).catch(() => []);
+            return wc?.data || wc || [];
+          }),
+          fetchHolidayCalendarsDropdown().catch(async () => {
+            const hc = await fetchHolidayCalendars({ status: "ACTIVE", limit: 100 }).catch(() => []);
+            return hc?.data || hc || [];
+          }),
+        ]);
+
+        if (!isCurrent) return;
+
+        setBranchShifts(
+          toArray(shiftsRes?.data || shiftsRes).filter(
+            (s) => matchesTargetBranch(s, effectiveBranchId) && s?.status !== "INACTIVE"
+          )
+        );
+        setBranchWorkCalendars(
+          toArray(workCalRes?.data || workCalRes).filter(
+            (wc) => matchesTargetBranch(wc, effectiveBranchId) && wc?.status !== "INACTIVE"
+          )
+        );
+        setBranchHolidayCalendars(
+          toArray(holidayCalRes?.data || holidayCalRes).filter(
+            (hc) => matchesTargetBranch(hc, effectiveBranchId) && hc?.status !== "INACTIVE"
+          )
+        );
+      } catch (err) {
+        if (isCurrent) {
+          console.warn("Failed to load schedule options:", err.message);
+        }
+      }
+    };
+
+    loadScheduleOptions();
+    return () => {
+      isCurrent = false;
+    };
+  }, [effectiveBranchId, matchesTargetBranch]);
 
   useEffect(() => {
     if (
@@ -3197,6 +3333,30 @@ function HrOnboarding() {
         employeeCode: emp.employeeCode || profile?.employeeCode || onbRecord?.employeeCode || "",
         hasLoginAccess: emp.hasLoginAccess !== undefined ? emp.hasLoginAccess : true,
         attendanceMode: emp.attendanceMode || onbRecord?.attendanceMode || "INHERIT",
+        shiftId:
+          profile?.companyRole?.shiftId?._id ||
+          profile?.companyRole?.shiftId ||
+          emp.shiftId?._id ||
+          emp.shiftId ||
+          onbRecord?.shiftId?._id ||
+          onbRecord?.shiftId ||
+          "",
+        workCalendarId:
+          profile?.companyRole?.workCalendarId?._id ||
+          profile?.companyRole?.workCalendarId ||
+          emp.workCalendarId?._id ||
+          emp.workCalendarId ||
+          onbRecord?.workCalendarId?._id ||
+          onbRecord?.workCalendarId ||
+          "",
+        holidayCalendarId:
+          profile?.companyRole?.holidayCalendarId?._id ||
+          profile?.companyRole?.holidayCalendarId ||
+          emp.holidayCalendarId?._id ||
+          emp.holidayCalendarId ||
+          onbRecord?.holidayCalendarId?._id ||
+          onbRecord?.holidayCalendarId ||
+          "",
         skills: Array.isArray(emp.skills) ? emp.skills : [],
         isFresher: Boolean(profile?.isFresher || emp.isFresher || onbRecord?.isFresher),
         isUnpaid: isCandidateUnpaid,
@@ -3652,6 +3812,9 @@ function HrOnboarding() {
           branchId: editBranchId,
           branchIds: editBranchId ? [editBranchId] : [],
           attendanceMode: formData.attendanceMode || "INHERIT",
+          shiftId: formData.shiftId || null,
+          workCalendarId: formData.workCalendarId || null,
+          holidayCalendarId: formData.holidayCalendarId || null,
           isFresher: Boolean(formData.isFresher),
           professional: normalizedProf,
           currentCompany: normalizedProf[0] || {},
@@ -4058,6 +4221,9 @@ function HrOnboarding() {
         branchId: assignedBranchId,
         branchIds: assignedBranchId ? [assignedBranchId] : (Array.isArray(formData.branchIds) ? formData.branchIds : []),
         attendanceMode: formData.attendanceMode || "INHERIT",
+        shiftId: formData.shiftId || null,
+        workCalendarId: formData.workCalendarId || null,
+        holidayCalendarId: formData.holidayCalendarId || null,
         isFresher: Boolean(isFresher),
         professional: normalizedProfessional,
         currentCompany: normalizedProfessional[0] || {},
@@ -5018,45 +5184,55 @@ function HrOnboarding() {
           </div>
 
           {/* Top Header Primary Action */}
-          <div className="d-flex align-items-center gap-2 flex-wrap">
-            <Button
-              allowReadOnly
-              variant="outline"
-              size="sm"
-              icon={FaShieldAlt}
-              className="rounded-pill px-3 fw-semibold text-nowrap"
-              onClick={handleOpenPolicyModal}
-              title={canEditPolicy ? "Customize mandatory vs optional onboarding rules for your company" : "View active company onboarding validation rules"}
-            >
-              {canEditPolicy ? "Validation Rules" : "View Rules"}
-            </Button>
-            <Button
-              allowReadOnly
-              variant="outline"
-              size="sm"
-              className="rounded-pill px-3 fw-semibold text-nowrap"
-              onClick={() => navigate("/people")}
-              title="Open Members & Staff Directory"
-            >
-              View Staff Directory &rarr;
-            </Button>
-            <Button
-              variant="primary"
-              icon={FaPlus}
-              className="onboarding-start-btn"
-              onClick={handleInitiateNewOnboarding}
-              title="Start onboarding for a new employee/candidate"
-            >
-              Start Onboarding
-            </Button>
-          </div>
+          {!coreSetupBlocked && coreSetupState.loaded && (
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <Button
+                allowReadOnly
+                variant="outline"
+                size="sm"
+                icon={FaShieldAlt}
+                className="rounded-pill px-3 fw-semibold text-nowrap"
+                onClick={handleOpenPolicyModal}
+                title={canEditPolicy ? "Customize mandatory vs optional onboarding rules for your company" : "View active company onboarding validation rules"}
+              >
+                {canEditPolicy ? "Validation Rules" : "View Rules"}
+              </Button>
+              <Button
+                allowReadOnly
+                variant="outline"
+                size="sm"
+                className="rounded-pill px-3 fw-semibold text-nowrap"
+                onClick={() => navigate("/people")}
+                title="Open Members & Staff Directory"
+              >
+                View Staff Directory &rarr;
+              </Button>
+              <Button
+                variant="primary"
+                icon={FaPlus}
+                className="onboarding-start-btn"
+                onClick={handleInitiateNewOnboarding}
+                title="Start onboarding for a new employee/candidate"
+              >
+                Start Onboarding
+              </Button>
+            </div>
+          )}
         </div>
+      )}
+
+      {/* ── CORE SETUP GATE: WAIT UNTIL 5-ITEM CHECKLIST RESOLVES ── */}
+      {!coreSetupState.loaded && (
+        <Card className="border-0 shadow-sm p-5 text-center my-4">
+          <LoadingSpinner size="sm" color="success" />
+          <div className="small text-muted mt-2">Checking core organization policies...</div>
+        </Card>
       )}
 
       {/* ========================================================
           VIEW 1: ACTIVE ONBOARDING PIPELINE & CANDIDATE TABLE (DASHBOARD)
           ======================================================== */}
-      {viewTab === "pipeline" && (
+      {isCoreSetupReady && viewTab === "pipeline" && (
         <>
           {/* ── FIRST-TIME POLICY SETUP CALLOUT BANNER ── */}
           {policyLoaded && !orgPolicy.isConfigured && (
@@ -5585,7 +5761,7 @@ function HrOnboarding() {
       {/* ========================================================
           VIEW 2: INITIATE ONBOARDING (MULTI-STEP FORM)
           ======================================================== */}
-      {viewTab === "onboard" && (
+      {isCoreSetupReady && viewTab === "onboard" && (
         <div className="onboarding-layout">
           {/* Left Sticky Guided Stepper Rail (Desktop lg+) */}
           <aside className="onboarding-sidebar d-none d-lg-block" aria-label="Onboarding Stepper">
@@ -6505,7 +6681,7 @@ function HrOnboarding() {
                             </Col>
                           </Row>
 
-                          {/* Row 2b: Member-level attendance mode override */}
+                          {/* Row 2b: Member-level attendance mode & schedule overrides */}
                           <Row className="g-3 mb-3">
                             <Col md={6} xs={12}>
                               <Form.Group>
@@ -6528,6 +6704,69 @@ function HrOnboarding() {
                                 <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
                                   Field employees can punch in from anywhere. Office staff should inherit the branch IP/geofence policy.
                                 </Form.Text>
+                              </Form.Group>
+                            </Col>
+                            <Col md={6} xs={12}>
+                              <Form.Group>
+                                <Form.Label className="extra-small fw-bold text-uppercase">
+                                  Shift
+                                </Form.Label>
+                                <Form.Select
+                                  size="sm"
+                                  value={formData.shiftId || ""}
+                                  onChange={(e) => {
+                                    setFormData({ ...formData, shiftId: e.target.value });
+                                  }}
+                                >
+                                  <option value="">Inherit Branch / Org Default</option>
+                                  {branchShifts.map((s) => (
+                                    <option key={s._id} value={s._id}>
+                                      {s.shiftName}{s.startTime && s.endTime ? ` (${s.startTime}–${s.endTime})` : ""}
+                                    </option>
+                                  ))}
+                                </Form.Select>
+                              </Form.Group>
+                            </Col>
+                            <Col md={6} xs={12}>
+                              <Form.Group>
+                                <Form.Label className="extra-small fw-bold text-uppercase">
+                                  Work Calendar
+                                </Form.Label>
+                                <Form.Select
+                                  size="sm"
+                                  value={formData.workCalendarId || ""}
+                                  onChange={(e) => {
+                                    setFormData({ ...formData, workCalendarId: e.target.value });
+                                  }}
+                                >
+                                  <option value="">Inherit Branch / Org Default</option>
+                                  {branchWorkCalendars.map((wc) => (
+                                    <option key={wc._id} value={wc._id}>
+                                      {wc.calendarName}{wc.calendarCode ? ` (${wc.calendarCode})` : ""}
+                                    </option>
+                                  ))}
+                                </Form.Select>
+                              </Form.Group>
+                            </Col>
+                            <Col md={6} xs={12}>
+                              <Form.Group>
+                                <Form.Label className="extra-small fw-bold text-uppercase">
+                                  Holiday Calendar
+                                </Form.Label>
+                                <Form.Select
+                                  size="sm"
+                                  value={formData.holidayCalendarId || ""}
+                                  onChange={(e) => {
+                                    setFormData({ ...formData, holidayCalendarId: e.target.value });
+                                  }}
+                                >
+                                  <option value="">Inherit Branch / Org Default</option>
+                                  {branchHolidayCalendars.map((hc) => (
+                                    <option key={hc._id} value={hc._id}>
+                                      {hc.calendarName}{hc.year ? ` (${hc.year})` : ""}
+                                    </option>
+                                  ))}
+                                </Form.Select>
                               </Form.Group>
                             </Col>
                           </Row>
@@ -9554,11 +9793,102 @@ function HrOnboarding() {
       </Modal>
 
       {/* ========================================================
+          MODAL: COMPLETE CORE SETUP FIRST (5-ITEM BLOCKER GATE)
+          ======================================================== */}
+      <Modal
+        show={coreSetupBlocked}
+        onHide={() => navigate("/dashboard")}
+        centered
+        size="lg"
+      >
+        <Modal.Header closeButton className="border-bottom py-3 px-4 bg-light">
+          <div className="min-w-0">
+            <Modal.Title className="h6 fw-bold d-flex align-items-center gap-2 mb-1">
+              <FaClipboardCheck className="text-warning" />
+              Complete Core Setup First
+            </Modal.Title>
+            <div className="extra-small text-muted">
+              Configure all 5 essential attendance &amp; leave policies before adding or onboarding employees ({coreSetupState.completedCount}/{coreSetupState.totalCount} complete).
+            </div>
+          </div>
+        </Modal.Header>
+        <Modal.Body className="p-4" style={{ maxHeight: "72vh", overflowY: "auto" }}>
+          {coreSetupState.modules.length > 0 ? (
+            <div className="d-flex flex-column gap-2">
+              {coreSetupState.modules.map((mod) => {
+                const canOpenOrgSettings =
+                  hasPermission("orgSettings.view") || hasPermission("organizationSettings.view");
+                const targetHref =
+                  mod.key === "attendancePolicy" && !canOpenOrgSettings
+                    ? "/settings/branches?tab=attendance"
+                    : mod.href;
+                return (
+                  <div
+                    key={mod.key}
+                    className={`d-flex align-items-center justify-content-between gap-3 px-3 py-2.5 rounded-3 border ${
+                      mod.done ? "bg-light" : "bg-white border-warning-subtle"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="fw-semibold small text-dark">{mod.label}</div>
+                      <div className="extra-small text-muted">{mod.description}</div>
+                    </div>
+                    <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                      <span
+                        className={`badge rounded-pill px-2.5 py-1 extra-small text-nowrap ${
+                          mod.done
+                            ? "bg-success-subtle text-success-emphasis border border-success-subtle"
+                            : "bg-warning-subtle text-warning-emphasis border border-warning-subtle"
+                        }`}
+                      >
+                        {mod.done ? "Configured" : "Not Set Up"}
+                      </span>
+                      <Button
+                        allowReadOnly
+                        variant={mod.done ? "outline" : "primary"}
+                        size="sm"
+                        className="text-nowrap"
+                        onClick={() => navigate(targetHref)}
+                      >
+                        {mod.done ? "Manage" : "Set up"} &rarr;
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="p-3 rounded-3 border bg-light text-muted small">
+              Your Organization Owner or Admin must finish configuring Shifts, Work Calendars, Holiday Calendars, Leave Types, and Attendance Policy before HR Onboarding is unlocked.
+            </div>
+          )}
+        </Modal.Body>
+        <Modal.Footer className="border-top py-2 px-4 bg-light d-flex justify-content-between">
+          <Button
+            allowReadOnly
+            variant="outline"
+            size="sm"
+            onClick={() => navigate("/dashboard")}
+          >
+            Back to Dashboard
+          </Button>
+          <Button
+            allowReadOnly
+            variant="primary"
+            size="sm"
+            onClick={loadCoreSetupChecklist}
+          >
+            <FaSyncAlt className="me-1" /> Re-check Status
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      {/* ========================================================
           MODAL: COMPANY VALIDATION & PROOF RULES
           ======================================================== */}
       <Modal
-        show={showPolicyModal}
-        onHide={() => setShowPolicyModal(false)}
+        show={isCoreSetupReady && showPolicyModal}
+        onHide={handleDismissPolicyModal}
         centered
         size="lg"
       >
@@ -9774,7 +10104,7 @@ function HrOnboarding() {
                 <Form.Check
                   type="switch"
                   id="policy-hr-checklist-gate"
-                  label="Require HR Verification Checklist completion before activating employee"
+                  label="Require HR verification checklist completion before activating an employee"
                   checked={Boolean(policyForm.requireHrChecklistBeforeComplete)}
                   disabled={!canEditPolicy}
                   onChange={(e) =>
@@ -9788,7 +10118,7 @@ function HrOnboarding() {
                 <Form.Check
                   type="switch"
                   id="policy-doc-verify-gate"
-                  label="Require uploaded mandatory documents to be explicitly marked VERIFIED by HR"
+                  label="Require uploaded mandatory documents to be verified by HR before activation"
                   checked={Boolean(policyForm.requireDocumentVerification)}
                   disabled={!canEditPolicy}
                   onChange={(e) =>
@@ -9801,12 +10131,11 @@ function HrOnboarding() {
                 />
               </div>
 
-              {/* 4. Independent Organization Masters */}
+              {/* 4. Organization Master Requirements */}
               <div className="p-3 rounded-3 border bg-light d-flex flex-column gap-2">
                 <div className="fw-bold small text-dark mb-1">4. Organization Master Requirements</div>
                 <div className="extra-small text-muted">
-                  Department and Designation are independent masters. They are never inferred from
-                  the System Role and stay optional unless enabled here.
+                  Optional by default so you can onboard admins and staff right away. Turn these on if every employee must have a Department or Designation.
                 </div>
                 <Form.Check
                   type="switch"
@@ -9843,7 +10172,7 @@ function HrOnboarding() {
         <Modal.Footer className="border-top py-2 px-4 bg-light d-flex justify-content-between">
           {canEditPolicy ? (
             <>
-              <Button variant="outline" size="sm" onClick={() => setShowPolicyModal(false)}>
+              <Button variant="outline" size="sm" onClick={handleDismissPolicyModal}>
                 Cancel
               </Button>
               <Button
@@ -9857,7 +10186,7 @@ function HrOnboarding() {
             </>
           ) : (
             <div className="w-100 d-flex justify-content-end">
-              <Button allowReadOnly variant="outline" size="sm" onClick={() => setShowPolicyModal(false)}>
+              <Button allowReadOnly variant="outline" size="sm" onClick={handleDismissPolicyModal}>
                 Close
               </Button>
             </div>

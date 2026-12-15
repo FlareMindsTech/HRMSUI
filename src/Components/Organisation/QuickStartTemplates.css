@@ -1,0 +1,240 @@
+.qst-empty-section {
+  text-align: left;
+  padding: 20px 24px 24px;
+  background: linear-gradient(180deg, #fafbfc 0%, #ffffff 100%);
+  border-top: 1px dashed #e2e8f0;
+}
+
+.qst-empty-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+
+.qst-empty-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.qst-empty-desc {
+  font-size: 13px;
+  color: #64748b;
+}
+
+.qst-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.qst-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.qst-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+  transform: translateY(-1px);
+}
+
+.qst-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qst-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.qst-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.qst-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.qst-card-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.qst-card-pill.tone-neutral {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.qst-card-pill.tone-success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.qst-card-pill.tone-warning {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.qst-card-pill.tone-info {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.qst-card-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #475569;
+}
+
+.qst-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.qst-card-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: #334155;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.qst-card-footer {
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.qst-use-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Header Quick Actions Dropdown */
+.qst-quick-actions-btn {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  border-color: #cbd5e1;
+  color: #1e293b;
+  background: #ffffff;
+}
+
+.qst-quick-actions-btn:hover,
+.qst-quick-actions-btn:focus {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.qst-bolt-icon {
+  color: #d97706;
+}
+
+.qst-dropdown-menu {
+  min-width: 290px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+}
+
+.qst-dropdown-header {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  padding: 6px 10px;
+}
+
+.qst-dropdown-item {
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.qst-dropdown-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.qst-dropdown-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qst-dropdown-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.qst-dropdown-item-sub {
+  font-size: 11px;
+  color: #64748b;
+  white-space: normal;
+}
+
+.qst-dropdown-action-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.qst-dropdown-action-pill.is-added {
+  background: #dcfce7;
+  color: #166534;
+}

@@ -99,3 +99,104 @@
     overflow-y: auto;
   }
 }
+
+/* ── Recovery Screens (Forgot Password / Reset Password) ── */
+.auth-card.recovery-auth-card .recovery-form-subtitle {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--auth-text-muted);
+}
+
+.auth-card.recovery-auth-card .recovery-field-help {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--auth-text-muted);
+}
+
+.auth-card.recovery-auth-card .recovery-status-banner {
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.auth-card.recovery-auth-card .recovery-status-banner.is-success {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  color: #047857;
+}
+
+.auth-card.recovery-auth-card .recovery-status-banner.is-error {
+  background: rgba(200, 56, 56, 0.08);
+  border: 1px solid rgba(200, 56, 56, 0.22);
+  color: #B42318;
+}
+
+.auth-card.recovery-auth-card .recovery-status-cta {
+  display: inline-block;
+  margin-top: 6px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--auth-text-dark);
+  text-decoration: underline;
+  text-decoration-color: var(--auth-gold-primary);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.auth-card.recovery-auth-card .recovery-status-cta:hover {
+  color: var(--auth-gold-primary);
+}
+
+.auth-card.recovery-auth-card .auth-footer-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .auth-card.recovery-auth-card {
+    height: auto;
+    min-height: 560px;
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .auth-card.recovery-auth-card .auth-layer-wrapper,
+  .auth-card.recovery-auth-card .auth-layer {
+    position: static;
+    clip-path: none !important;
+    filter: none !important;
+  }
+
+  .auth-card.recovery-auth-card .auth-layer-wrapper-cream {
+    order: 1;
+    border-bottom: 2px solid var(--auth-gold-blade);
+  }
+
+  .auth-card.recovery-auth-card .auth-layer-wrapper-dark {
+    order: 2;
+  }
+
+  .auth-card.recovery-auth-card .auth-form-container,
+  .auth-card.recovery-auth-card .auth-brand-content {
+    width: 100%;
+    max-width: 100%;
+    padding: 1.75rem 1.5rem;
+    overflow: visible;
+  }
+
+  .auth-card.recovery-auth-card .auth-form {
+    padding: 0;
+    gap: 16px;
+  }
+}

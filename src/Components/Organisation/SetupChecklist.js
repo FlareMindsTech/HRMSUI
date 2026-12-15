@@ -8,6 +8,7 @@ import {
   FaClipboardCheck,
   FaClock,
   FaExclamationTriangle,
+  FaShieldAlt,
   FaSyncAlt,
   FaUmbrellaBeach,
 } from "react-icons/fa";
@@ -16,11 +17,11 @@ import { fetchSetupChecklist } from "../../services/organizationService";
 import "./SetupChecklist.css";
 
 /**
- * Progressive organization setup checklist (4 essential operational modules).
+ * Progressive organization setup checklist (5 essential operational modules).
  *
- * Tracks Shifts, Work Calendars, Holiday Calendars, and Leave Types needed
- * for daily Attendance and Leave tracking. Automatically hides once completed
- * or when the current user lacks permissions for any of the 4 modules.
+ * Tracks Shifts, Work Calendars, Holiday Calendars, Leave Types, and Attendance Policy
+ * needed for daily Attendance/Leave tracking and prior to onboarding staff.
+ * Automatically hides once completed or when the current user lacks permissions.
  */
 
 const ICONS = {
@@ -28,6 +29,7 @@ const ICONS = {
   workCalendars: FaCalendarWeek,
   holidayCalendars: FaUmbrellaBeach,
   leaveTypes: FaCalendarCheck,
+  attendancePolicy: FaShieldAlt,
 };
 
 const ALL_PERMISSIONS = [
@@ -35,6 +37,10 @@ const ALL_PERMISSIONS = [
   "workCalendar.view",
   "holidayCalendar.view",
   "leave.policy.manage",
+  "orgSettings.view",
+  "organizationSettings.view",
+  "attendance.modify",
+  "branch.update",
 ];
 
 export default function SetupChecklist({ className = "", compact = false }) {
@@ -172,6 +178,12 @@ export default function SetupChecklist({ className = "", compact = false }) {
         {visibleModules.map((module) => {
           const Icon = ICONS[module.key] || FaClipboardCheck;
           const count = Number(module.count) || 0;
+          const canOpenOrgSettings =
+            hasPermission("orgSettings.view") || hasPermission("organizationSettings.view");
+          const targetHref =
+            module.key === "attendancePolicy" && !canOpenOrgSettings
+              ? "/settings/branches?tab=attendance"
+              : module.href;
           return (
             <li
               key={module.key}
@@ -185,7 +197,8 @@ export default function SetupChecklist({ className = "", compact = false }) {
                   {module.label}
                   {module.done ? (
                     <span className="setup-checklist-badge is-done">
-                      <FaCheck aria-hidden="true" /> {count} configured
+                      <FaCheck aria-hidden="true" />{" "}
+                      {module.key === "attendancePolicy" ? "Configured" : `${count} configured`}
                     </span>
                   ) : (
                     <span className="setup-checklist-badge">Not set up</span>
@@ -196,7 +209,7 @@ export default function SetupChecklist({ className = "", compact = false }) {
               <button
                 type="button"
                 className={`setup-checklist-cta${module.done ? " is-muted" : ""}`}
-                onClick={() => navigate(module.href)}
+                onClick={() => navigate(targetHref)}
               >
                 {module.done ? "Manage" : "Set up"}
                 <FaArrowRight aria-hidden="true" />

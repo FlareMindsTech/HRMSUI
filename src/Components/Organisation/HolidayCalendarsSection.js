@@ -31,18 +31,57 @@ import {
 } from "../../services/organizationService";
 import { useSelector, useDispatch } from 'react-redux';
 import { invalidateOrgResource } from '../../redux/slices/organizationSlice';
-import { useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
+import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
 import FeedbackAlert from "../Common/FeedbackAlert";
 import EmptyState from "../Common/EmptyState";
+import QuickStartTemplates from "./QuickStartTemplates";
 import DataTable from "../Common/DataTable";
 import SearchInput from "../Common/SearchInput";
 import ConfirmModal from "../Common/ConfirmModal";
 import "./HolidayCalendarsSection.css";
 import CrudModal from "../Common/CrudModal";
 
+const HOLIDAY_CALENDAR_TEMPLATES = [
+  {
+    id: "india-2026",
+    title: "India National & Festival Holidays 2026",
+    badge: "2026 · 10 Holidays",
+    badgeTone: "success",
+    subtitle: "Creates the 2026 annual calendar with core Indian public and festival holidays ready to edit or customize.",
+    highlights: ["Republic Day (Jan 26)", "Independence Day (Aug 15)", "Gandhi Jayanti (Oct 2)", "+7 Festival Holidays"],
+    icon: <FaUmbrellaBeach />,
+    matchNames: ["India National & Festival Holidays 2026", "India National & Festival Holidays"],
+    payload: {
+      calendarName: "India National & Festival Holidays 2026",
+      calendarCode: "",
+      year: 2026,
+      description: "Core Indian national and festival holidays for 2026.",
+      status: "ACTIVE",
+      holidays: [
+        { date: "2026-01-01", name: "New Year's Day", type: "COMPANY_HOLIDAY" },
+        { date: "2026-01-14", name: "Makar Sankranti / Pongal", type: "FESTIVAL" },
+        { date: "2026-01-26", name: "Republic Day", type: "NATIONAL" },
+        { date: "2026-03-04", name: "Holi", type: "FESTIVAL" },
+        { date: "2026-04-03", name: "Good Friday", type: "PUBLIC" },
+        { date: "2026-05-01", name: "May Day / Labour Day", type: "PUBLIC" },
+        { date: "2026-08-15", name: "Independence Day", type: "NATIONAL" },
+        { date: "2026-10-02", name: "Gandhi Jayanti", type: "NATIONAL" },
+        { date: "2026-10-20", name: "Dussehra / Vijayadashami", type: "FESTIVAL" },
+        { date: "2026-11-08", name: "Diwali / Deepavali", type: "FESTIVAL" },
+        { date: "2026-12-25", name: "Christmas Day", type: "PUBLIC" },
+      ],
+    },
+  },
+];
+
 function HolidayCalendarsSection({ lockedBranchId }) {
   const hasPermission = useHasPermission(); const isSystemAdmin = useSelector(selectIsSystemAdmin); const dispatch = useDispatch();
+  const authUser = useSelector(selectAuthUser);
+  const accessLevel = useSelector(selectAuthAccessLevel);
+  const isOwnerUser = authUser?.isOwner === true || String(authUser?.roleCode || "").toUpperCase() === "OWNER" || authUser?.priority === 1;
+  const isBranchScoped = !isOwnerUser && (accessLevel === "BRANCH" || Boolean(lockedBranchId) || Boolean(authUser?.branchId));
   const [activeSubTab, setActiveSubTab] = useState("holidays"); // "holidays" | "calendars"
+  const [applyingTemplateId, setApplyingTemplateId] = useState(null);
 
   const [holidayCalendars, setHolidayCalendars] = useState([]);
   const [calendarsDropdown, setCalendarsDropdown] = useState([]);
@@ -243,6 +282,37 @@ function HolidayCalendarsSection({ lockedBranchId }) {
     setPage(1);
   };
 
+  const handleUseHolidayTemplate = async (tpl) => {
+    if (!canManageCalendars || !tpl?.payload) return;
+    try {
+      setApplyingTemplateId(tpl.id);
+      setError("");
+      const resolvedBranchId =
+        lockedBranchId ||
+        (isBranchScoped ? (authUser?.branchId?._id || authUser?.branchId || "") : "") ||
+        null;
+      const res = await createHolidayCalendar({
+        ...tpl.payload,
+        branchId: resolvedBranchId,
+      });
+      const createdId = res?.data?._id || "";
+      setFilterYear(tpl.payload.year || 2026);
+      if (createdId) {
+        setCalendarFilterId(createdId);
+      }
+      setSuccess(res.message || `${tpl.title} added with editable holidays.`);
+      dispatch(invalidateOrgResource("holidayCalendars"));
+      dispatch(invalidateOrgResource("holidays"));
+      loadAuxiliaryData();
+      loadData();
+      setTimeout(() => setSuccess(""), 4000);
+    } catch (err) {
+      setError(err.message || `Failed to create ${tpl.title}`);
+    } finally {
+      setApplyingTemplateId(null);
+    }
+  };
+
   const handleSaveCalendar = async (e) => {
     e.preventDefault();
     try {
@@ -353,6 +423,19 @@ function HolidayCalendarsSection({ lockedBranchId }) {
               <Nav.Link eventKey="calendars" className="py-1 px-3">Annual Calendars</Nav.Link>
             </Nav.Item>
           </Nav>
+          {canManageCalendars && (
+            <QuickStartTemplates
+              variant="dropdown"
+              templates={HOLIDAY_CALENDAR_TEMPLATES}
+              onUseTemplate={handleUseHolidayTemplate}
+              applyingId={applyingTemplateId}
+              disabled={!canManageCalendars}
+              existingKeys={[
+                ...holidayCalendars.map((c) => c.calendarName),
+                ...calendarsDropdown.map((c) => c.calendarName),
+              ]}
+            />
+          )}
           {activeSubTab === "holidays" && canDeclareHoliday && (
             <Button variant="success" className="org-action-btn holiday-calendar-action-btn ms-2" onClick={handleOpenHolidayCreate}>
               <FaPlus className="me-2" /> Declare Holiday
@@ -450,12 +533,30 @@ function HolidayCalendarsSection({ lockedBranchId }) {
               </tr>
             }
             emptyComponent={
-              <EmptyState
-                variant="table"
-                colSpan={8}
-                className="text-center py-5 text-muted"
-                title={`No declared holidays for ${filterYear}.`}
-              />
+              <tr>
+                <td colSpan={9} className="p-0">
+                  <EmptyState
+                    variant="block"
+                    icon={FaUmbrellaBeach}
+                    title={`No declared holidays for ${filterYear}.`}
+                    description="Start quickly with the India 2026 Holiday Calendar template or declare individual holidays."
+                    actionLabel={canDeclareHoliday ? "Declare Holiday" : null}
+                    onAction={canDeclareHoliday ? () => handleOpenHolidayCreate() : null}
+                  />
+                  {canManageCalendars && (
+                    <QuickStartTemplates
+                      variant="cards"
+                      templates={HOLIDAY_CALENDAR_TEMPLATES}
+                      onUseTemplate={handleUseHolidayTemplate}
+                      applyingId={applyingTemplateId}
+                      existingKeys={[
+                        ...holidayCalendars.map((c) => c.calendarName),
+                        ...calendarsDropdown.map((c) => c.calendarName),
+                      ]}
+                    />
+                  )}
+                </td>
+              </tr>
             }
             columns={[
               {
@@ -581,12 +682,30 @@ function HolidayCalendarsSection({ lockedBranchId }) {
               </tr>
             }
             emptyComponent={
-              <EmptyState
-                variant="table"
-                colSpan={6}
-                className="text-center py-5 text-muted"
-                title={`No holiday calendars found for ${filterYear}.`}
-              />
+              <tr>
+                <td colSpan={6} className="p-0">
+                  <EmptyState
+                    variant="block"
+                    icon={FaCalendarAlt}
+                    title={`No holiday calendars found for ${filterYear}.`}
+                    description="Create your annual holiday calendar with 1 click or configure one manually."
+                    actionLabel={canManageCalendars ? "Add Calendar" : null}
+                    onAction={canManageCalendars ? handleOpenCalendarCreate : null}
+                  />
+                  {canManageCalendars && (
+                    <QuickStartTemplates
+                      variant="cards"
+                      templates={HOLIDAY_CALENDAR_TEMPLATES}
+                      onUseTemplate={handleUseHolidayTemplate}
+                      applyingId={applyingTemplateId}
+                      existingKeys={[
+                        ...holidayCalendars.map((c) => c.calendarName),
+                        ...calendarsDropdown.map((c) => c.calendarName),
+                      ]}
+                    />
+                  )}
+                </td>
+              </tr>
             }
             columns={[
               {

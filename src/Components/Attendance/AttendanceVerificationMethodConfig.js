@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import Button from "../Common/Button";
-import { Form, Row, Col } from "react-bootstrap";
+import { Form, Row, Col, Spinner } from "react-bootstrap";
 import {
   FaMapMarkerAlt,
   FaWifi,
@@ -14,6 +14,7 @@ import {
   FaCheckCircle,
 } from "react-icons/fa";
 import { fetchLocations } from "../../services/organizationService";
+import { fetchMyIp } from "../../Api/Attendance/attendance";
 import FeedbackAlert from "../Common/FeedbackAlert";
 import "./AttendanceVerificationMethodConfig.css";
 
@@ -42,12 +43,17 @@ const IPV4_REGEX =
 const AttendanceVerificationMethodConfig = ({
   value = "GEOFENCE",
   staticIp = { enabled: false, allowedIps: [] },
+  geofence = null,
+  onGeofenceChange = null,
   onChange,
   organizationId = "",
   disabled = false,
 }) => {
   const [newIpInput, setNewIpInput] = useState("");
   const [ipError, setIpError] = useState("");
+  const [detectingIp, setDetectingIp] = useState(false);
+  const [detectingLocation, setDetectingLocation] = useState(false);
+  const [geoError, setGeoError] = useState("");
 
   // Active locations for Geofence preview
   const [locations, setLocations] = useState([]);
@@ -135,21 +141,225 @@ const AttendanceVerificationMethodConfig = ({
     }
   };
 
+  // Detect current public Wi-Fi IP via backend helper
+  const handleUseCurrentIp = async () => {
+    if (disabled) return;
+    setIpError("");
+    try {
+      setDetectingIp(true);
+      const detected = String((await fetchMyIp()) || "").trim();
+      if (!detected || !IPV4_REGEX.test(detected)) {
+        setIpError(
+          detected
+            ? `Detected address "${detected}" is not a standard IPv4 address. Please enter your public IPv4 manually.`
+            : "Could not detect your current public IP. Please enter it manually."
+        );
+        return;
+      }
+      const currentIps = Array.isArray(staticIp?.allowedIps) ? staticIp.allowedIps : [];
+      if (currentIps.includes(detected)) {
+        setIpError(`Current IP "${detected}" is already added.`);
+        return;
+      }
+      if (onChange) {
+        onChange(value, {
+          enabled: true,
+          allowedIps: [...currentIps, detected],
+        });
+      }
+    } catch (err) {
+      setIpError(err?.message || "Failed to detect your current Wi-Fi IP.");
+    } finally {
+      setDetectingIp(false);
+    }
+  };
+
+  // Capture current browser coordinates for Geofence mode
+  const handleUseCurrentLocation = () => {
+    if (disabled || !onGeofenceChange) return;
+    setGeoError("");
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGeoError("Browser geolocation is not supported on this device. Please enter coordinates manually.");
+      return;
+    }
+    setDetectingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = Number(position.coords.latitude.toFixed(6));
+        const lon = Number(position.coords.longitude.toFixed(6));
+        const currentRadius =
+          geofence?.radiusMeters !== undefined &&
+          geofence?.radiusMeters !== "" &&
+          Number(geofence.radiusMeters) > 0
+            ? geofence.radiusMeters
+            : 100;
+        onGeofenceChange({
+          latitude: String(lat),
+          longitude: String(lon),
+          radiusMeters: currentRadius,
+        });
+        setDetectingLocation(false);
+      },
+      (err) => {
+        setDetectingLocation(false);
+        setGeoError(
+          err?.code === 1
+            ? "Location permission denied. Allow browser location access or enter Latitude & Longitude manually."
+            : "Unable to detect current GPS location. Please enter Latitude & Longitude manually."
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
+
   const allowedIps = Array.isArray(staticIp?.allowedIps) ? staticIp.allowedIps : [];
   const showGeofenceSection = value === "GEOFENCE" || value === "BOTH";
   const showWifiSection = value === "STATIC_IP" || value === "BOTH";
+
+  const latNum = Number(geofence?.latitude);
+  const lonNum = Number(geofence?.longitude);
+  const radNum = Number(geofence?.radiusMeters);
+  const hasValidGeoCoordinates =
+    geofence?.latitude !== "" &&
+    geofence?.latitude !== null &&
+    geofence?.latitude !== undefined &&
+    geofence?.longitude !== "" &&
+    geofence?.longitude !== null &&
+    geofence?.longitude !== undefined &&
+    Number.isFinite(latNum) &&
+    latNum >= -90 &&
+    latNum <= 90 &&
+    Number.isFinite(lonNum) &&
+    lonNum >= -180 &&
+    lonNum <= 180 &&
+    Number.isFinite(radNum) &&
+    radNum > 0;
 
   return (
     <div className="verification-methods-wrapper mt-2">
       {/* ── GEOFENCE CONFIGURATION SECTION ── */}
       {showGeofenceSection && (
         <div className="verification-detail-panel">
-          <div className="verification-detail-panel-title">
-            <FaMapMarkerAlt className="text-success" /> Geofence Configuration
+          <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+            <div className="verification-detail-panel-title mb-0">
+              <FaMapMarkerAlt className="text-success" /> Geofence Configuration
+            </div>
+            {onGeofenceChange && (
+              <Button
+                type="button"
+                variant="outline-success"
+                size="sm"
+                disabled={disabled || detectingLocation}
+                onClick={handleUseCurrentLocation}
+                className="d-inline-flex align-items-center gap-1"
+              >
+                {detectingLocation ? (
+                  <>
+                    <Spinner animation="border" size="sm" /> Detecting Location...
+                  </>
+                ) : (
+                  <>
+                    <FaCrosshairs size={12} /> Use Current Location
+                  </>
+                )}
+              </Button>
+            )}
           </div>
           <div className="verification-detail-panel-desc">
-            Verify attendance using office location. Attendance check-ins are validated against your active facility coordinates and allowed boundary radius (default: 200m).
+            Verify attendance using office GPS coordinates and allowed boundary perimeter (default: 100 meters).
           </div>
+
+          {onGeofenceChange && (
+            <div className="mb-3">
+              <Row className="g-2">
+                <Col md={4}>
+                  <Form.Group>
+                    <Form.Label className="extra-small fw-semibold">
+                      Latitude <span className="text-danger">*</span>
+                    </Form.Label>
+                    <Form.Control
+                      type="number"
+                      step="any"
+                      size="sm"
+                      min="-90"
+                      max="90"
+                      placeholder="e.g. 13.082680"
+                      value={geofence?.latitude ?? ""}
+                      disabled={disabled}
+                      onChange={(e) =>
+                        onGeofenceChange({
+                          latitude: e.target.value,
+                          longitude: geofence?.longitude ?? "",
+                          radiusMeters: geofence?.radiusMeters ?? 100,
+                        })
+                      }
+                    />
+                  </Form.Group>
+                </Col>
+                <Col md={4}>
+                  <Form.Group>
+                    <Form.Label className="extra-small fw-semibold">
+                      Longitude <span className="text-danger">*</span>
+                    </Form.Label>
+                    <Form.Control
+                      type="number"
+                      step="any"
+                      size="sm"
+                      min="-180"
+                      max="180"
+                      placeholder="e.g. 80.270718"
+                      value={geofence?.longitude ?? ""}
+                      disabled={disabled}
+                      onChange={(e) =>
+                        onGeofenceChange({
+                          latitude: geofence?.latitude ?? "",
+                          longitude: e.target.value,
+                          radiusMeters: geofence?.radiusMeters ?? 100,
+                        })
+                      }
+                    />
+                  </Form.Group>
+                </Col>
+                <Col md={4}>
+                  <Form.Group>
+                    <Form.Label className="extra-small fw-semibold">
+                      Allowed Radius (Meters) <span className="text-danger">*</span>
+                    </Form.Label>
+                    <Form.Control
+                      type="number"
+                      size="sm"
+                      min="10"
+                      max="5000"
+                      placeholder="100"
+                      value={geofence?.radiusMeters ?? 100}
+                      disabled={disabled}
+                      onChange={(e) =>
+                        onGeofenceChange({
+                          latitude: geofence?.latitude ?? "",
+                          longitude: geofence?.longitude ?? "",
+                          radiusMeters: e.target.value,
+                        })
+                      }
+                    />
+                  </Form.Group>
+                </Col>
+              </Row>
+
+              {geoError && (
+                <div className="text-danger extra-small mt-2 d-flex align-items-center gap-1">
+                  <FaExclamationTriangle size={11} /> {geoError}
+                </div>
+              )}
+
+              {!hasValidGeoCoordinates && (
+                <FeedbackAlert
+                  variant="warning"
+                  className="mt-2 mb-0"
+                  message="Enter valid office Latitude, Longitude, and positive Radius (meters) — or click Use Current Location — before saving Geofence mode."
+                />
+              )}
+            </div>
+          )}
 
           {loadingLocations ? (
             <div className="text-muted small py-2">Loading configured office locations...</div>
@@ -171,7 +381,7 @@ const AttendanceVerificationMethodConfig = ({
                         </div>
                       </div>
                       <span className="location-radius-badge">
-                        {loc.radiusMeters || 200}m radius
+                        {loc.radiusMeters || 100}m radius
                       </span>
                     </div>
                   </Col>
@@ -183,19 +393,39 @@ const AttendanceVerificationMethodConfig = ({
                 </div>
               )}
             </div>
-          ) : (
+          ) : !onGeofenceChange ? (
             <div className="p-3 bg-light rounded-3 text-muted extra-small">
-              <FaInfoCircle className="me-1 text-primary" /> Default office boundary radius is <strong>200 meters</strong>. Coordinates are dynamically derived from employee&apos;s assigned office location or branch.
+              <FaInfoCircle className="me-1 text-primary" /> Default office boundary radius is <strong>100 meters</strong>. Coordinates are dynamically derived from employee&apos;s assigned office location or branch.
             </div>
-          )}
+          ) : null}
         </div>
       )}
 
       {/* ── OFFICE STATIC PUBLIC IP CONFIGURATION SECTION ── */}
       {showWifiSection && (
         <div className="verification-detail-panel">
-          <div className="verification-detail-panel-title">
-            <FaWifi className="text-primary" /> Office Static Public IP
+          <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+            <div className="verification-detail-panel-title mb-0">
+              <FaWifi className="text-primary" /> Office Static Public IP
+            </div>
+            <Button
+              type="button"
+              variant="outline-primary"
+              size="sm"
+              disabled={disabled || detectingIp}
+              onClick={handleUseCurrentIp}
+              className="d-inline-flex align-items-center gap-1"
+            >
+              {detectingIp ? (
+                <>
+                  <Spinner animation="border" size="sm" /> Detecting IP...
+                </>
+              ) : (
+                <>
+                  <FaWifi size={12} /> Use Current Wi-Fi IP
+                </>
+              )}
+            </Button>
           </div>
           <div className="verification-detail-panel-desc">
             Register the public static IP address(es) of your office network. Attendance check-ins are verified at the backend against this list.

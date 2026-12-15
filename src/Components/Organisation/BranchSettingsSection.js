@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import Button from "../Common/Button";
 import { Row, Col, Card, Form, Spinner } from "react-bootstrap";
 import {
@@ -37,6 +38,7 @@ import "./BranchSettingsSection.css";
 import { VERIFICATION_OPTIONS } from "./OrganizationSettingsSection";
 
 export default function BranchSettingsSection({ lockedBranchId = null, onNavigateTab }) {
+  const [searchParams] = useSearchParams();
   const hasPermission = useHasPermission();
   const { branches: contextBranches, selectedBranchId, refreshBranches } = useBranch();
   const dispatch = useDispatch();
@@ -68,7 +70,17 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [activeTab, setActiveTab] = useState("schedules");
+  const requestedTab = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState(
+    ["schedules", "attendance", "profile"].includes(requestedTab) ? requestedTab : "schedules"
+  );
+
+  useEffect(() => {
+    const t = searchParams.get("tab");
+    if (t && ["schedules", "attendance", "profile"].includes(t)) {
+      setActiveTab(t);
+    }
+  }, [searchParams]);
 
   const canUpdate = Boolean(
     hasPermission &&
@@ -87,6 +99,9 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
     state: "",
     // Attendance Override Fields
     attendanceMode: null,
+    latitude: "",
+    longitude: "",
+    officeRadiusMeters: 100,
     staticIp: { enabled: false, allowedIps: [] },
     isOverridden: false,
   });
@@ -159,6 +174,12 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
           city: data.city || "",
           state: data.state || "",
           attendanceMode: isOverridden ? rawMode : null,
+          latitude: data.latitude !== null && data.latitude !== undefined ? String(data.latitude) : "",
+          longitude: data.longitude !== null && data.longitude !== undefined ? String(data.longitude) : "",
+          officeRadiusMeters:
+            data.officeRadiusMeters !== null && data.officeRadiusMeters !== undefined
+              ? String(data.officeRadiusMeters)
+              : "100",
           staticIp: data.staticIp || { enabled: false, allowedIps: [] },
           isOverridden,
         });
@@ -198,6 +219,37 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
     }));
   };
 
+  const parsedBranchLat = Number(formData.latitude);
+  const parsedBranchLon = Number(formData.longitude);
+  const parsedBranchRadius = Number(formData.officeRadiusMeters);
+  const hasValidBranchGeoCoords =
+    formData.latitude !== "" &&
+    formData.latitude !== null &&
+    formData.latitude !== undefined &&
+    formData.longitude !== "" &&
+    formData.longitude !== null &&
+    formData.longitude !== undefined &&
+    Number.isFinite(parsedBranchLat) &&
+    parsedBranchLat >= -90 &&
+    parsedBranchLat <= 90 &&
+    Number.isFinite(parsedBranchLon) &&
+    parsedBranchLon >= -180 &&
+    parsedBranchLon <= 180 &&
+    Number.isFinite(parsedBranchRadius) &&
+    parsedBranchRadius > 0;
+
+  const hasValidBranchStaticIps =
+    Array.isArray(formData.staticIp?.allowedIps) && formData.staticIp.allowedIps.length > 0;
+
+  const isBranchAttendanceValidForSave = (() => {
+    if (activeTab !== "attendance" || !formData.isOverridden) return true;
+    const mode = formData.attendanceMode || "GEOFENCE";
+    if (mode === "GEOFENCE") return hasValidBranchGeoCoords;
+    if (mode === "STATIC_IP") return hasValidBranchStaticIps;
+    if (mode === "BOTH") return hasValidBranchGeoCoords && hasValidBranchStaticIps;
+    return true;
+  })();
+
   const handleSave = async (e) => {
     e.preventDefault();
     if (!activeBranchId) return;
@@ -213,10 +265,34 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
         defaultWorkCalendarId: formData.defaultWorkCalendarId || null,
         defaultHolidayCalendarId: formData.defaultHolidayCalendarId || null,
         attendanceMode: formData.isOverridden ? (formData.attendanceMode || "GEOFENCE") : null,
+        latitude:
+          formData.isOverridden && formData.latitude !== "" && formData.latitude !== null
+            ? Number(formData.latitude)
+            : formData.isOverridden
+              ? null
+              : undefined,
+        longitude:
+          formData.isOverridden && formData.longitude !== "" && formData.longitude !== null
+            ? Number(formData.longitude)
+            : formData.isOverridden
+              ? null
+              : undefined,
+        officeRadiusMeters:
+          formData.isOverridden && formData.officeRadiusMeters !== "" && formData.officeRadiusMeters !== null
+            ? Number(formData.officeRadiusMeters)
+            : undefined,
         staticIp: formData.isOverridden
           ? (formData.staticIp || { enabled: false, allowedIps: [] })
           : { enabled: false, allowedIps: [] },
       };
+
+      if (formData.isOverridden && (payload.attendanceMode === "GEOFENCE" || payload.attendanceMode === "BOTH")) {
+        if (!hasValidBranchGeoCoords) {
+          setError("Valid office Latitude, Longitude, and positive Radius (meters) are required for Geofence or Both mode.");
+          setSaving(false);
+          return;
+        }
+      }
 
       if (formData.isOverridden && (payload.attendanceMode === "STATIC_IP" || payload.attendanceMode === "BOTH")) {
         if (!payload.staticIp?.allowedIps || payload.staticIp.allowedIps.length === 0) {
@@ -517,10 +593,23 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
                         })}
                       </div>
 
-                      {/* Reusable contextual verification config (IP list, Geofence preview) */}
+                      {/* Reusable contextual verification config (IP list, Geofence coordinates) */}
                       <AttendanceVerificationMethodConfig
                         value={formData.attendanceMode}
                         staticIp={formData.staticIp}
+                        geofence={{
+                          latitude: formData.latitude,
+                          longitude: formData.longitude,
+                          radiusMeters: formData.officeRadiusMeters,
+                        }}
+                        onGeofenceChange={(geo) => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            latitude: geo.latitude,
+                            longitude: geo.longitude,
+                            officeRadiusMeters: geo.radiusMeters,
+                          }));
+                        }}
                         onChange={(newMode, updatedStaticIp) => {
                           setFormData((prev) => ({
                             ...prev,
@@ -638,7 +727,7 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
                     size="sm"
                     type="submit"
                     className="d-flex align-items-center gap-1 fw-semibold px-3"
-                    disabled={saving}
+                    disabled={saving || !isBranchAttendanceValidForSave}
                   >
                     {saving ? <LoadingSpinner variant="button" size="sm" /> : <FaSave />} Save Branch Settings
                   </Button>

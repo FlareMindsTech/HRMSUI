@@ -30,11 +30,87 @@ import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystem
 import PaginationBar from "../Common/PaginationBar";
 import FeedbackAlert from "../Common/FeedbackAlert";
 import EmptyState from "../Common/EmptyState";
+import QuickStartTemplates from "./QuickStartTemplates";
 import DataTable from "../Common/DataTable";
 import SearchInput from "../Common/SearchInput";
 import ConfirmModal from "../Common/ConfirmModal";
 import CrudModal from "../Common/CrudModal";
 import "./ShiftsSection.css";
+
+const SHIFT_TEMPLATES = [
+  {
+    id: "general-shift",
+    title: "General Shift",
+    badge: "09:30 – 18:30",
+    badgeTone: "success",
+    subtitle: "Standard daytime shift with a 15-minute grace window.",
+    highlights: ["15 min grace", "60 min break", "Overtime allowed"],
+    icon: <FaSun />,
+    matchNames: ["General Shift"],
+    payload: {
+      shiftName: "General Shift",
+      shiftCode: "",
+      startTime: "09:30",
+      endTime: "18:30",
+      breakDurationMinutes: 60,
+      gracePeriodMinutes: 15,
+      lateThresholdMinutes: 30,
+      earlyCheckoutThresholdMinutes: 30,
+      overtimeAllowed: true,
+      isNightShift: false,
+      crossesMidnight: false,
+      status: "ACTIVE",
+    },
+  },
+  {
+    id: "morning-shift",
+    title: "Morning Shift",
+    badge: "06:00 – 15:00",
+    badgeTone: "info",
+    subtitle: "Early morning operations shift with 15-minute grace.",
+    highlights: ["15 min grace", "60 min break", "Early shift"],
+    icon: <FaClock />,
+    matchNames: ["Morning Shift"],
+    payload: {
+      shiftName: "Morning Shift",
+      shiftCode: "",
+      startTime: "06:00",
+      endTime: "15:00",
+      breakDurationMinutes: 60,
+      gracePeriodMinutes: 15,
+      lateThresholdMinutes: 30,
+      earlyCheckoutThresholdMinutes: 30,
+      overtimeAllowed: true,
+      isNightShift: false,
+      crossesMidnight: false,
+      status: "ACTIVE",
+    },
+  },
+  {
+    id: "night-shift",
+    title: "Night Shift",
+    badge: "21:00 – 06:00",
+    badgeTone: "warning",
+    subtitle: "Overnight shift crossing midnight with 15-minute grace.",
+    highlights: ["15 min grace", "Crosses midnight", "Night shift"],
+    icon: <FaMoon />,
+    matchNames: ["Night Shift"],
+    payload: {
+      shiftName: "Night Shift",
+      shiftCode: "",
+      startTime: "21:00",
+      endTime: "06:00",
+      breakDurationMinutes: 60,
+      gracePeriodMinutes: 15,
+      lateThresholdMinutes: 30,
+      earlyCheckoutThresholdMinutes: 30,
+      overtimeAllowed: true,
+      isNightShift: true,
+      crossesMidnight: true,
+      status: "ACTIVE",
+    },
+  },
+];
 
 function ShiftsSection({ lockedBranchId }) {
   const hasPermission = useHasPermission(); const isSystemAdmin = useSelector(selectIsSystemAdmin); const dispatch = useDispatch();
@@ -62,6 +138,7 @@ function ShiftsSection({ lockedBranchId }) {
   const [editingShift, setEditingShift] = useState(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [modalError, setModalError] = useState("");
+  const [applyingTemplateId, setApplyingTemplateId] = useState(null);
 
   // Delete Confirm Modal
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -137,6 +214,31 @@ function ShiftsSection({ lockedBranchId }) {
     setFormData({ ...initialForm, branchId: lockedBranchId || "" });
     setModalError("");
     setShowModal(true);
+  };
+
+  const handleUseShiftTemplate = async (tpl) => {
+    if (!canCreate || !tpl?.payload) return;
+    try {
+      setApplyingTemplateId(tpl.id);
+      setError("");
+      const resolvedBranchId =
+        lockedBranchId ||
+        filterBranch ||
+        (isBranchScoped ? (authUser?.branchId?._id || authUser?.branchId || "") : "") ||
+        null;
+      const res = await createShift({
+        ...tpl.payload,
+        branchId: resolvedBranchId,
+      });
+      setSuccess(res.message || `${tpl.title} added successfully.`);
+      dispatch(invalidateOrgResource("shifts"));
+      loadShifts();
+      setTimeout(() => setSuccess(""), 4000);
+    } catch (err) {
+      setError(err.message || `Failed to create ${tpl.title}`);
+    } finally {
+      setApplyingTemplateId(null);
+    }
   };
 
   const handleOpenEdit = (s) => {
@@ -230,9 +332,19 @@ function ShiftsSection({ lockedBranchId }) {
           </p>
         </div>
         {canCreate && (
-          <Button variant="success" className="org-action-btn" onClick={handleOpenCreate}>
-            <FaPlus className="me-2" /> Add Shift
-          </Button>
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <QuickStartTemplates
+              variant="dropdown"
+              templates={SHIFT_TEMPLATES}
+              onUseTemplate={handleUseShiftTemplate}
+              applyingId={applyingTemplateId}
+              disabled={!canCreate}
+              existingKeys={shifts.map((s) => s.shiftName)}
+            />
+            <Button variant="success" className="org-action-btn" onClick={handleOpenCreate}>
+              <FaPlus className="me-2" /> Add Shift
+            </Button>
+          </div>
         )}
       </div>
 
@@ -313,12 +425,27 @@ function ShiftsSection({ lockedBranchId }) {
               </tr>
             }
             emptyComponent={
-              <EmptyState
-                variant="table"
-                colSpan={8}
-                className="text-center py-5 text-muted"
-                title="No shifts configured."
-              />
+              <tr>
+                <td colSpan={8} className="p-0">
+                  <EmptyState
+                    variant="block"
+                    icon={FaClock}
+                    title="No shifts configured yet."
+                    description="Use a 1-click Quick-Start Template below or create a custom shift manually."
+                    actionLabel={canCreate ? "Add Shift" : null}
+                    onAction={canCreate ? handleOpenCreate : null}
+                  />
+                  {canCreate && (
+                    <QuickStartTemplates
+                      variant="cards"
+                      templates={SHIFT_TEMPLATES}
+                      onUseTemplate={handleUseShiftTemplate}
+                      applyingId={applyingTemplateId}
+                      existingKeys={shifts.map((s) => s.shiftName)}
+                    />
+                  )}
+                </td>
+              </tr>
             }
             columns={[
               {
