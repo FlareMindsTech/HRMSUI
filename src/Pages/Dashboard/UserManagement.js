@@ -46,6 +46,7 @@ import {
   updateAccountStatus,
   resetAccountCredentials,
   updateUserAttendanceMode,
+  updateUserWorkMode,
   canAssignRole,
   validateRolePayload,
   minCreatablePriority,
@@ -100,7 +101,12 @@ const ATTENDANCE_MODE_OPTIONS = [
   { value: "INHERIT", label: "Inherit Branch Default" },
   { value: "IP", label: "Office Static IP" },
   { value: "GPS", label: "Office GPS Geofence" },
-  { value: "NONE", label: "Field / Manual (No IP Lock)" },
+  { value: "NONE", label: "Standard / No IP Lock (Office Staff)" },
+];
+
+const WORK_MODE_OPTIONS = [
+  { value: "OFFICE", label: "Office" },
+  { value: "FIELD", label: "Field (marked by manager/HR)" },
 ];
 
 function UserManagement({ initialTab = "users" }) {
@@ -313,6 +319,7 @@ function UserManagement({ initialTab = "users" }) {
   const [manageForm, setManageForm] = useState({
     roleId: "",
     attendanceMode: "INHERIT",
+    workMode: "OFFICE",
     isActive: true,
     isBlocked: false,
     newPassword: "",
@@ -775,6 +782,7 @@ function UserManagement({ initialTab = "users" }) {
     setManageForm({
       roleId: employee.role?._id || employee.role || "",
       attendanceMode: employee.attendanceMode || "INHERIT",
+      workMode: String(employee.workMode || "OFFICE").toUpperCase() === "FIELD" ? "FIELD" : "OFFICE",
       isActive: employee.isActive !== false,
       isBlocked: employee.isBlocked === true,
       newPassword: "",
@@ -851,7 +859,13 @@ function UserManagement({ initialTab = "users" }) {
         await updateUserAttendanceMode(userId, manageForm.attendanceMode);
       }
 
-      // 2. Update status if changed — the founding OWNER stays active/unblocked.
+      // 1c. Update member work mode (OFFICE / FIELD) if changed.
+      const currentWorkMode = String(managingUser.workMode || "OFFICE").toUpperCase() === "FIELD" ? "FIELD" : "OFFICE";
+      if (manageForm.workMode && manageForm.workMode !== currentWorkMode) {
+        await updateUserWorkMode(userId, manageForm.workMode);
+      }
+
+      // 2. Update status if changed - the founding OWNER stays active/unblocked.
       await updateAccountStatus(userId, {
         isActive: isFoundingOwner(managingUser) ? true : manageForm.isActive,
         isBlocked: isFoundingOwner(managingUser) ? false : manageForm.isBlocked,
@@ -2425,6 +2439,25 @@ function UserManagement({ initialTab = "users" }) {
                   )}
                 </Form.Group>
 
+                {/* Member Work Mode (OFFICE / FIELD) */}
+                <Form.Group className="mb-3">
+                  <Form.Label className="rw-label"><FaCog className="rw-label-icon" /> Work Mode</Form.Label>
+                  <Form.Select
+                    value={manageForm.workMode || "OFFICE"}
+                    onChange={(e) => setManageForm({ ...manageForm, workMode: e.target.value })}
+                    className="shadow-none rw-control rw-field"
+                  >
+                    {WORK_MODE_OPTIONS.map((mode) => (
+                      <option key={mode.value} value={mode.value}>
+                        {mode.label}
+                      </option>
+                    ))}
+                  </Form.Select>
+                  <div className="text-muted extra-small mt-1">
+                    FIELD staff cannot punch; their manager/HR records both punch-in and punch-out times.
+                  </div>
+                </Form.Group>
+
                 {/* Member Attendance Mode Override */}
                 <Form.Group className="mb-3">
                   <Form.Label className="rw-label"><FaCog className="rw-label-icon" /> Attendance Mode</Form.Label>
@@ -2440,7 +2473,7 @@ function UserManagement({ initialTab = "users" }) {
                     ))}
                   </Form.Select>
                   <div className="text-muted extra-small mt-1">
-                    Field employees can punch in without IP/geofence locks. Office staff should inherit the branch policy.
+                    Office staff inherit the branch IP/geofence policy. Field staff verification is controlled by Work Mode.
                   </div>
                 </Form.Group>
 

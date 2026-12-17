@@ -79,6 +79,33 @@ const getTodayString = () => {
   return `${year}-${month}-${day}`;
 };
 
+const DEFAULT_ORG_TIMEZONE = 'Asia/Kolkata';
+
+// Format an absolute instant into a naive local "YYYY-MM-DDTHH:mm" string in
+// the organization/branch timezone so the server can parse it timezone-aware.
+const formatDateTimeInputInTimezone = (value, timezone) => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const tz = timezone || DEFAULT_ORG_TIMEZONE;
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+    const map = {};
+    parts.forEach((part) => { map[part.type] = part.value; });
+    return `${map.year}-${map.month}-${map.day}T${map.hour}:${map.minute}`;
+  } catch {
+    return '';
+  }
+};
+
 const getCalendarDays = (month, year) => {
   const firstDay = new Date(year, month - 1, 1).getDay();
   const daysInMonth = new Date(year, month, 0).getDate();
@@ -463,6 +490,8 @@ function Attendance() {
   const [regularizationLoading, setRegularizationLoading] = useState(false);
   const [attendancePolicy, setAttendancePolicy] = useState(null);
   const [effectiveAttendanceMode, setEffectiveAttendanceMode] = useState('');
+  const [orgTimezone, setOrgTimezone] = useState(DEFAULT_ORG_TIMEZONE);
+  const [isFieldStaff, setIsFieldStaff] = useState(false);
   const isManualMode = (effectiveAttendanceMode || attendancePolicy?.attendanceMode || '').toUpperCase() === 'MANUAL';
   const dispatch = useDispatch();
   // Shared default-scope attendance policy + departments (single guarded
@@ -574,6 +603,15 @@ function Attendance() {
       const res = await fetchTodayAttendance();
       if (res?.success) {
         setTodayRecord(res.data);
+        if (res.timezone) {
+          setOrgTimezone(res.timezone);
+        }
+        setIsFieldStaff(
+          Boolean(
+            res.isFieldStaff ||
+            String(res.workMode || '').toUpperCase() === 'FIELD'
+          )
+        );
         if (res.attendanceMode) {
           setEffectiveAttendanceMode(String(res.attendanceMode).toUpperCase());
         }
@@ -593,7 +631,7 @@ function Attendance() {
       todayRecord?._id && todayRecord?.loginTime && !todayRecord?.logoutTime
     );
 
-    if (!requiresGeofenceHeartbeat || !hasActiveSession || !canPunch || isOwner || isAdmin || isChairman) {
+    if (!requiresGeofenceHeartbeat || !hasActiveSession || !canPunch || isOwner || isAdmin || isChairman || isFieldStaff) {
       return undefined;
     }
 
@@ -656,6 +694,7 @@ function Attendance() {
     isOwner,
     isAdmin,
     isChairman,
+    isFieldStaff,
     canPunch,
   ]);
 
@@ -801,6 +840,13 @@ function Attendance() {
 
   // Handle Punch In / Punch Out Action
   const handlePunchAction = async () => {
+    if (isFieldStaff) {
+      setFeedbackMessage({
+        type: 'warning',
+        text: 'attendance is marked by your manager/HR',
+      });
+      return;
+    }
     if (isManualMode) {
       setFeedbackMessage({
         type: 'warning',
@@ -846,10 +892,11 @@ function Attendance() {
 
   // Open Correction Modal
   const handleOpenCorrection = (record) => {
+    const tz = orgTimezone || DEFAULT_ORG_TIMEZONE;
     setSelectedRecord(record);
     setCorrectionForm({
-      loginTime: record.loginTime ? new Date(record.loginTime).toISOString().slice(0, 16) : '',
-      logoutTime: record.logoutTime ? new Date(record.logoutTime).toISOString().slice(0, 16) : '',
+      loginTime: record.loginTime ? formatDateTimeInputInTimezone(record.loginTime, tz) : '',
+      logoutTime: record.logoutTime ? formatDateTimeInputInTimezone(record.logoutTime, tz) : '',
       status: record.status || 'Present',
       locationType: record.locationType || 'Office',
       isLate: record.isLate || false,
@@ -866,7 +913,10 @@ function Attendance() {
     }
     setCorrectionSubmitting(true);
     try {
-      await updateAttendanceCorrection(selectedRecord._id, correctionForm);
+      await updateAttendanceCorrection(selectedRecord._id, {
+        ...correctionForm,
+        timezone: orgTimezone || DEFAULT_ORG_TIMEZONE,
+      });
       setFeedbackMessage({ type: 'success', text: 'Attendance record updated successfully with audit trail.' });
       setShowCorrectionModal(false);
       loadTeamRecords();
@@ -1292,7 +1342,7 @@ function Attendance() {
                         {r.locationType || 'Office'}
                       </Button>
                     </td>
-                    <td className="extra-small text-muted">{r.shiftId?.shiftName || 'General (09:00 - 18:00)'}</td>
+                    <td className="extra-small text-muted">{r.shiftId?.shiftName || 'Not assigned'}</td>
                     <td className="text-success fw-semibold">{r.loginTime ? formatTime(r.loginTime) : '—'}</td>
                     <td className="text-danger fw-semibold">{r.logoutTime ? formatTime(r.logoutTime) : (r.loginTime ? 'Working...' : '—')}</td>
                     <td className="fw-bold">{r.totalHours ? `${r.totalHours} h` : '0'}</td>
@@ -1415,7 +1465,7 @@ function Attendance() {
                               date: ex.date,
                               requestType: ex.exceptionType === 'MISSING_PUNCH_OUT' ? 'MISSED_PUNCH_OUT' : 'STATUS_CORRECTION',
                               requestedStatus: 'Present',
-                              requestedLoginTime: ex.loginTime ? new Date(ex.loginTime).toISOString().slice(0, 16) : '',
+                              requestedLoginTime: ex.loginTime ? formatDateTimeInputInTimezone(ex.loginTime, orgTimezone) : '',
                               requestedLogoutTime: '',
                               reason: `Correcting exception: ${ex.title}`
                             });
@@ -1701,6 +1751,16 @@ function Attendance() {
                       </Button>
                     )}
                   </div>
+                ) : isFieldStaff ? (
+                  <div className="p-3 my-3 rounded-3 bg-light border text-center">
+                    <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle px-3 py-1 rounded-pill mb-2 d-inline-flex align-items-center gap-1 fw-semibold extra-small">
+                      <FaMapMarkerAlt /> Field Staff
+                    </span>
+                    <h6 className="fw-bold text-dark mb-1">attendance is marked by your manager/HR</h6>
+                    <p className="text-muted extra-small mb-0 mx-auto" style={{ maxWidth: 300 }}>
+                      Direct punch is disabled for FIELD employees. Your manager or HR records your attendance with both punch-in and punch-out times.
+                    </p>
+                  </div>
                 ) : canPunch ? (
                   <Button
                     variant={todayRecord?.loginTime && !todayRecord?.logoutTime ? 'danger' : 'primary'}
@@ -1845,6 +1905,9 @@ function Attendance() {
             <Modal.Title className="h6 fw-bold">Edit / Correct Attendance Record</Modal.Title>
           </Modal.Header>
           <Modal.Body className="small">
+            <div className="alert alert-light border py-2 px-3 mb-3 extra-small text-muted">
+              Times are interpreted in the organization timezone: <strong>{orgTimezone || DEFAULT_ORG_TIMEZONE}</strong>
+            </div>
             <Form.Group className="mb-3">
               <Form.Label className="fw-bold">Status</Form.Label>
               <Form.Select

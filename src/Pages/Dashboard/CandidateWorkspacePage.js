@@ -660,9 +660,12 @@ function CandidateWorkspacePage() {
       await loadWorkspace({ silent: true });
       refreshGlobalCaches();
     } catch (err) {
-      const missing = Array.isArray(err?.missingRequirements) && err.missingRequirements.length > 0
-        ? err.missingRequirements
-        : [err?.message || "Mandatory onboarding fields must be completed before activation."];
+      const structuredMissing = Array.isArray(err?.missing) ? err.missing : [];
+      const missing = structuredMissing.length > 0
+        ? structuredMissing
+        : Array.isArray(err?.missingRequirements) && err.missingRequirements.length > 0
+          ? err.missingRequirements
+          : [err?.message || "Mandatory onboarding fields must be completed before activation."];
       setActivationErrors(missing);
       toast.error("Activation blocked", err?.message || "Please review missing requirements.");
     } finally {
@@ -1238,9 +1241,26 @@ function CandidateWorkspacePage() {
                   Cannot complete onboarding — missing required details:
                 </div>
                 <ul className="mb-2 ps-3 small">
-                  {activationErrors.map((errMsg, idx) => (
-                    <li key={idx}>{errMsg}</li>
-                  ))}
+                  {activationErrors.map((errItem, idx) => {
+                    if (errItem && typeof errItem === "object") {
+                      return (
+                        <li key={errItem.key || idx} className="mb-1">
+                          <span className="fw-semibold">{errItem.label || "Requirement"}:</span>{" "}
+                          {errItem.message || errItem.detail || ""}
+                          {errItem.href && (
+                            <button
+                              type="button"
+                              className="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                              onClick={() => navigate(errItem.href)}
+                            >
+                              Open page
+                            </button>
+                          )}
+                        </li>
+                      );
+                    }
+                    return <li key={idx}>{String(errItem)}</li>;
+                  })}
                 </ul>
                 <div className="d-flex flex-wrap gap-2">
                   <Button

@@ -301,6 +301,21 @@ export const updateUserAttendanceMode = async (userId, attendanceMode) => {
 };
 
 /**
+ * Update a member's work mode ("OFFICE" | "FIELD").
+ * FIELD employees cannot punch; their attendance is marked by manager/HR.
+ */
+export const updateUserWorkMode = async (userId, workMode) => {
+  const res = await apiFetch(`/user/${userId}`, {
+    method: "PUT",
+    body: JSON.stringify({ workMode }),
+  });
+  if (!res.ok) {
+    throw apiError(res, "Failed to update work mode");
+  }
+  return res.data;
+};
+
+/**
  * Assign Role to User (hierarchy enforced server-side via canAssignRole).
  */
 export const assignUserRole = async (userId, roleId) => {

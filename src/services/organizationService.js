@@ -456,6 +456,12 @@ export const fetchBranchById = async (id) => {
   return res.data?.data;
 };
 
+export const fetchBranchReadiness = async (id) => {
+  const res = await apiFetch(`/branch/${id}/readiness`, { method: "GET" });
+  if (!res.ok) throw apiError(res, "Failed to evaluate branch onboarding readiness");
+  return res.data?.data;
+};
+
 export const createBranch = async (payload) => {
   const res = await apiFetch("/branch", {
     method: "POST",

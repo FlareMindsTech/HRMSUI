@@ -61,6 +61,7 @@ function Dashboard() {
 
   // Real Data States
   const [todayAttendance, setTodayAttendance] = useState(null);
+  const [resolvedShift, setResolvedShift] = useState(null);
   const [teamAttendance, setTeamAttendance] = useState(null);
   const [isPunchedIn, setIsPunchedIn] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
@@ -166,6 +167,7 @@ function Dashboard() {
       if (attRes) {
         const record = attRes.data || attRes;
         setTodayAttendance(record);
+        setResolvedShift(attRes.shift || null);
         const hasPunchIn = Boolean(record?.punchIn || record?.loginTime);
         const hasPunchOut = Boolean(record?.punchOut || record?.logoutTime);
         setIsPunchedIn(hasPunchIn && !hasPunchOut);
@@ -526,7 +528,9 @@ function Dashboard() {
                   </span>
                 </div>
                 <p className="th-cd-hero-desc">
-                  General shift, 09:30 to 18:30.{' '}
+                  {resolvedShift?.shiftName
+                    ? `${resolvedShift.shiftName}, ${resolvedShift.startTime} to ${resolvedShift.endTime}.`
+                    : 'No shift assigned.'}{' '}
                   {organization?.organizationName
                     ? `Verified roster at ${organization.organizationName}.`
                     : 'Verified by biometric geofence.'}
@@ -613,7 +617,7 @@ function Dashboard() {
               </div>
               <div className="th-cd-h-stat-col">
                 <span className="th-cd-h-stat-lbl">Expected out</span>
-                <span className="th-cd-h-stat-val">18:30</span>
+                <span className="th-cd-h-stat-val">{resolvedShift?.endTime || '—'}</span>
               </div>
               <div className="th-cd-h-stat-col">
                 <span className="th-cd-h-stat-lbl">This week</span>

@@ -14,14 +14,13 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
   const [branches, setBranches] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [loadingEmployees, setLoadingEmployees] = useState(false);
+  const [orgTimezone, setOrgTimezone] = useState('Asia/Kolkata');
+  const [orgToday, setOrgToday] = useState('');
 
   // Form states
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [selectedUserId, setSelectedUserId] = useState('');
-  const [attendanceDate, setAttendanceDate] = useState(() => {
-    const today = new Date();
-    return today.toISOString().split('T')[0];
-  });
+  const [attendanceDate, setAttendanceDate] = useState('');
   const [attendanceStatus, setAttendanceStatus] = useState('Present');
   const [loginTimeStr, setLoginTimeStr] = useState('09:30');
   const [logoutTimeStr, setLogoutTimeStr] = useState('18:00');
@@ -33,7 +32,8 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
   const [conflictData, setConflictData] = useState(null);
   const [showConfirmation, setShowConfirmation] = useState(false);
 
-  const todayDateString = new Date().toISOString().split('T')[0];
+  // Organization/branch timezone for the selected branch (never browser/UTC).
+  const todayDateString = orgToday || '';
 
   // Load options when modal opens
   useEffect(() => {
@@ -50,7 +50,12 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
         const res = await fetchManualAttendanceOptions();
         if (isMounted && res?.data) {
           const branchList = res.data.branches || [];
+          const resolvedToday = res.data.today || '';
           setBranches(branchList);
+          setOrgTimezone(res.data.timezone || 'Asia/Kolkata');
+          setOrgToday(resolvedToday);
+          // Default the date to "today" in the organization/branch timezone.
+          setAttendanceDate(resolvedToday);
           if (branchList.length === 1) {
             setSelectedBranchId(branchList[0]._id);
           }
@@ -110,7 +115,7 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
   const resetForm = () => {
     setSelectedBranchId('');
     setSelectedUserId('');
-    setAttendanceDate(new Date().toISOString().split('T')[0]);
+    setAttendanceDate(todayDateString);
     setAttendanceStatus('Present');
     setLoginTimeStr('09:30');
     setLogoutTimeStr('18:00');
@@ -121,6 +126,17 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
   };
 
   const isNonWorking = attendanceStatus === 'Leave' || attendanceStatus === 'Absent';
+  const selectedEmpObj = employees.find((e) => e._id === selectedUserId);
+  const selectedBranchObj = branches.find((b) => b._id === selectedBranchId);
+  const isFieldEmployee = String(selectedEmpObj?.workMode || 'OFFICE').toUpperCase() === 'FIELD';
+  const activeTimezone = selectedBranchObj?.timezone || orgTimezone || 'Asia/Kolkata';
+
+  // FIELD staff can never be left with an open (in-progress) manual session.
+  useEffect(() => {
+    if (isFieldEmployee && attendanceStatus === 'Working') {
+      setAttendanceStatus('Present');
+    }
+  }, [isFieldEmployee, attendanceStatus]);
 
   const validateForm = () => {
     if (!selectedBranchId) {
@@ -149,6 +165,14 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
         setErrorMsg('Punch-in time is required for working attendance.');
         return false;
       }
+      if (isFieldEmployee && !logoutTimeStr) {
+        setErrorMsg('Field staff attendance requires both punch-in and punch-out times.');
+        return false;
+      }
+      if (isFieldEmployee && attendanceStatus === 'Working') {
+        setErrorMsg('Field staff attendance cannot be left in-progress; select a completed status.');
+        return false;
+      }
       if (attendanceStatus !== 'Working' && !logoutTimeStr) {
         setErrorMsg('Punch-out time is required unless attendance is currently in-progress.');
         return false;
@@ -162,13 +186,20 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
     return true;
   };
 
+  const toLocalDateTimeString = (timeStr) => {
+    if (!timeStr) return null;
+    const normalized = timeStr.length === 5 ? `${timeStr}:00` : timeStr;
+    return `${attendanceDate}T${normalized}`;
+  };
+
   const buildPayload = (allowOverwrite = false) => {
     const payload = {
       userId: selectedUserId,
       branchId: selectedBranchId,
       date: attendanceDate,
+      timezone: activeTimezone,
       status: attendanceStatus,
-      locationType: 'Office',
+      locationType: isFieldEmployee ? 'FIELD' : 'Office',
       reason: reason.trim(),
       allowOverwrite,
     };
@@ -177,11 +208,13 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
       payload.loginTime = null;
       payload.logoutTime = null;
     } else {
-      if (loginTimeStr) {
-        payload.loginTime = `${attendanceDate}T${loginTimeStr.length === 5 ? loginTimeStr + ':00' : loginTimeStr}`;
-      }
+      // Send local wall-clock values; the server interprets them in the
+      // organization/branch timezone (never server-local or browser UTC).
+      payload.loginTime = toLocalDateTimeString(loginTimeStr);
       if (logoutTimeStr) {
-        payload.logoutTime = `${attendanceDate}T${logoutTimeStr.length === 5 ? logoutTimeStr + ':00' : logoutTimeStr}`;
+        payload.logoutTime = toLocalDateTimeString(logoutTimeStr);
+      } else if (isFieldEmployee) {
+        payload.logoutTime = null;
       }
     }
 
@@ -226,9 +259,6 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
       setSubmitting(false);
     }
   };
-
-  const selectedEmpObj = employees.find((e) => e._id === selectedUserId);
-  const selectedBranchObj = branches.find((b) => b._id === selectedBranchId);
 
   return (
     <Modal
@@ -350,8 +380,9 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
                 <div className="extra-small text-dark mb-3">
                   <div><strong>Employee:</strong> {selectedEmpObj?.firstName} {selectedEmpObj?.lastName} ({selectedEmpObj?.employeeCode || 'N/A'})</div>
                   <div><strong>Branch:</strong> {selectedBranchObj?.branchName}</div>
-                  <div><strong>Date:</strong> {attendanceDate}</div>
+                  <div><strong>Date:</strong> {attendanceDate} <span className="text-muted">({activeTimezone})</span></div>
                   <div><strong>Status:</strong> <Badge bg="primary">{attendanceStatus}</Badge></div>
+                  <div><strong>Location Type:</strong> {isFieldEmployee ? 'FIELD' : 'Office'}</div>
                   {!isNonWorking && (
                     <div><strong>Hours:</strong> {loginTimeStr} to {logoutTimeStr || 'In-Progress'}</div>
                   )}
@@ -405,6 +436,13 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
                           </option>
                         ))}
                       </Form.Select>
+                      {isFieldEmployee && (
+                        <div className="mt-2 p-2 rounded-2 bg-info-subtle border border-info-subtle extra-small">
+                          <Badge bg="info" className="me-1">Field Staff</Badge>
+                          FIELD employees are marked by their manager/HR. Both punch-in and
+                          punch-out times are required and will be stored with location <code>FIELD</code>.
+                        </div>
+                      )}
                     </Form.Group>
                   </Col>
                 </Row>
@@ -418,11 +456,14 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
                       <Form.Control
                         type="date"
                         size="sm"
-                        max={todayDateString}
+                        max={todayDateString || undefined}
                         value={attendanceDate}
                         onChange={(e) => setAttendanceDate(e.target.value)}
                         required
                       />
+                      <Form.Text className="text-muted extra-small">
+                        Organization timezone: <strong>{activeTimezone}</strong> (today: {todayDateString})
+                      </Form.Text>
                     </Form.Group>
                   </Col>
 
@@ -437,7 +478,7 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
                         <option value="Present">Present</option>
                         <option value="Half Day">Half Day</option>
                         <option value="Late">Late</option>
-                        <option value="Working">Working (In-Progress)</option>
+                        <option value="Working" disabled={isFieldEmployee}>Working (In-Progress)</option>
                         <option value="Absent">Absent</option>
                         <option value="Leave">Leave</option>
                       </Form.Select>
@@ -457,21 +498,27 @@ export default function ManualAttendanceModal({ show, onHide, onSuccess }) {
                           onChange={(e) => setLoginTimeStr(e.target.value)}
                           required
                         />
+                        <Form.Text className="text-muted extra-small">{activeTimezone}</Form.Text>
                       </Form.Group>
                     </Col>
 
                     <Col md={6}>
                       <Form.Group controlId="manualLogoutTime">
                         <Form.Label className="fw-semibold">
-                          Punch-out Time {attendanceStatus === 'Working' ? '(Optional)' : '*'}
+                          Punch-out Time {attendanceStatus === 'Working' && !isFieldEmployee ? '(Optional)' : '*'}
                         </Form.Label>
                         <Form.Control
                           type="time"
                           size="sm"
                           value={logoutTimeStr}
                           onChange={(e) => setLogoutTimeStr(e.target.value)}
-                          required={attendanceStatus !== 'Working'}
+                          required={isFieldEmployee || attendanceStatus !== 'Working'}
                         />
+                        <Form.Text className="text-muted extra-small">
+                          {isFieldEmployee
+                            ? 'Required for Field staff (organization timezone).'
+                            : activeTimezone}
+                        </Form.Text>
                       </Form.Group>
                     </Col>
                   </Row>

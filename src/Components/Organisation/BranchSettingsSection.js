@@ -13,6 +13,7 @@ import {
   FaPlus,
   FaExclamationTriangle,
   FaMapMarkerAlt,
+  FaSyncAlt,
 } from "react-icons/fa";
 
 import {
@@ -66,7 +67,8 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   const [workCalendars, setWorkCalendars] = useState([]);
   const [holidayCalendars, setHolidayCalendars] = useState([]);
 
-  const [loading, setLoading] = useState(true);
+  const [loadState, setLoadState] = useState("loading"); // loading | ready | error
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -130,7 +132,7 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   // Load Dropdowns & Policy
   const loadDropdowns = useCallback(async () => {
     try {
-      const [brList, shRes, wcRes, holRes] = await Promise.all([
+      const [brList, shRes, wcRes, holRes, polRes, settRes] = await Promise.all([
         fetchBranchesDropdown().catch(() => []),
         dispatch(fetchOrgResource({ key: "shifts" })).catch(() => null),
         dispatch(fetchOrgResource({ key: "workCalendars" })).catch(() => null),
@@ -155,12 +157,22 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
 
   // Load Active Branch Details
   const loadBranchConfig = useCallback(async (bId) => {
-    if (!bId) return;
+    if (!bId) {
+      setLoadState("error");
+      setLoadError("Select a branch to load its configuration.");
+      return;
+    }
     try {
-      setLoading(true);
+      setLoadState("loading");
+      setLoadError("");
       setError("");
       const data = await fetchBranchById(bId);
-      if (data) {
+      if (!data) {
+        setLoadState("error");
+        setLoadError("The branch configuration could not be loaded. Editing is disabled until a successful read completes.");
+        return;
+      }
+      {
         const rawMode = data.attendanceMode || null;
         const isOverridden = Boolean(rawMode && rawMode !== "INHERIT");
         setFormData({
@@ -184,10 +196,10 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
           isOverridden,
         });
       }
+      setLoadState("ready");
     } catch (err) {
-      setError(err.message || "Failed to load branch configuration");
-    } finally {
-      setLoading(false);
+      setLoadState("error");
+      setLoadError(err.message || "Failed to load branch configuration. Editing is disabled until a successful read completes.");
     }
   }, []);
 
@@ -253,6 +265,14 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   const handleSave = async (e) => {
     e.preventDefault();
     if (!activeBranchId) return;
+    if (loadState !== "ready") {
+      setError("Branch settings have not loaded successfully. Retry the read before saving.");
+      return;
+    }
+    if (!canUpdate) {
+      setError("You do not have permission to change this branch's settings.");
+      return;
+    }
 
     try {
       setSaving(true);
@@ -303,6 +323,9 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
       }
 
       const res = await updateBranch(activeBranchId, payload);
+      if (!res) {
+        throw new Error("The server did not confirm the branch update. Nothing was changed.");
+      }
       setSuccess(res?.message || "Branch configuration and overrides saved successfully!");
       if (refreshBranches) refreshBranches();
       await loadBranchConfig(activeBranchId);
@@ -355,11 +378,25 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
       <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
       <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
 
-      {loading ? (
+      {loadState === "loading" ? (
         <div className="text-center py-5">
           <Spinner animation="border" variant="success" />
           <p className="mt-3 text-muted">Loading branch configuration...</p>
         </div>
+      ) : loadState === "error" ? (
+        <Card className="border shadow-sm bg-white">
+          <Card.Body className="p-4">
+            <FeedbackAlert
+              variant="danger"
+              message={loadError || "Failed to load branch configuration."}
+            />
+            <div className="d-flex justify-content-end mt-3">
+              <Button variant="success" size="sm" onClick={() => loadBranchConfig(activeBranchId)}>
+                <FaSyncAlt className="me-2" /> Retry
+              </Button>
+            </div>
+          </Card.Body>
+        </Card>
       ) : (
         <Card className="border shadow-sm bg-white">
           <Card.Header className="bg-white border-bottom p-0">
@@ -712,35 +749,43 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
               )}
 
               {/* Action Footer */}
-              {canUpdate ? (
-                <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
-                  <Button
-                    variant="outline-secondary"
-                    size="sm"
-                    onClick={() => loadBranchConfig(activeBranchId)}
-                    disabled={saving}
-                  >
-                    Discard Changes
-                  </Button>
-                  <Button
-                    variant="success"
-                    size="sm"
-                    type="submit"
-                    className="d-flex align-items-center gap-1 fw-semibold px-3"
-                    disabled={saving || !isBranchAttendanceValidForSave}
-                  >
-                    {saving ? <LoadingSpinner variant="button" size="sm" /> : <FaSave />} Save Branch Settings
-                  </Button>
-                </div>
-              ) : (
-                <div className="d-flex align-items-center justify-content-between p-3 bg-light rounded-3 border mt-4">
-                  <div className="text-muted small d-flex align-items-center gap-2">
+              <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                <Button
+                  variant="outline-secondary"
+                  size="sm"
+                  onClick={() => loadBranchConfig(activeBranchId)}
+                  disabled={saving || loadState !== "ready"}
+                >
+                  Discard Changes
+                </Button>
+                {!canUpdate && (
+                  <span className="text-muted small d-flex align-items-center gap-2 me-auto">
                     <FaShieldAlt className="text-secondary" />
-                    <span>You have read-only access to branch settings. Modifications require branch administrative authority.</span>
-                  </div>
-                  <span className="badge bg-secondary-subtle text-secondary border px-3 py-1">View Only</span>
-                </div>
-              )}
+                    Read-only: your role cannot update this branch.
+                  </span>
+                )}
+                <Button
+                  variant="success"
+                  size="sm"
+                  type="submit"
+                  className="d-flex align-items-center gap-1 fw-semibold px-3"
+                  disabled={
+                    saving ||
+                    loadState !== "ready" ||
+                    !canUpdate ||
+                    !isBranchAttendanceValidForSave
+                  }
+                  title={
+                    !canUpdate
+                      ? "You do not have permission to update this branch"
+                      : loadState !== "ready"
+                        ? "Wait for the branch configuration to load successfully"
+                        : undefined
+                  }
+                >
+                  {saving ? <LoadingSpinner variant="button" size="sm" /> : <FaSave />} Save Branch Settings
+                </Button>
+              </div>
             </Form>
           </Card.Body>
         </Card>

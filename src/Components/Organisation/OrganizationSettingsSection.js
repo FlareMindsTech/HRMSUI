@@ -23,6 +23,7 @@ import {
   FaUserEdit,
   FaFingerprint,
   FaCheckCircle,
+  FaSyncAlt,
 } from "react-icons/fa";
 import {
   updateOrganizationSettings,
@@ -128,7 +129,8 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     hol: cachedHolidayCalendars,
   };
 
-  const [loading, setLoading] = useState(true);
+  const [loadState, setLoadState] = useState("loading"); // loading | ready | error
+  const [loadError, setLoadError] = useState("");
   const [saveLoading, setSaveLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -165,7 +167,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     minimumOvertimeMinutes: 30,
     maximumOvertimeMinutes: 240,
     autoCloseEnabled: true,
-    autoCloseCutoffHours: 12,
+    autoCloseCutoffHours: 2,
     autoClockOutEnabled: false,
     autoClockOutTime: "23:59",
     defaultWorkCalendarId: "",
@@ -189,7 +191,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     // Employee Code & System ID
     employeeCodePrefix: "EMP",
     employeeCodeStartingNumber: 1,
-    employeeCodeLength: 5,
+    employeeCodeLength: 4,
     autoGenerateEmployeeCode: true,
     documentUploadMaxSize: 10,
     sessionTimeoutMinutes: 60,
@@ -222,25 +224,20 @@ function OrganizationSettingsSection({ onNavigateTab }) {
   const canUpdateAlerts =
     canUpdateGeneral || (hasPermission && hasPermission("attendance.modify"));
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async ({ force = false } = {}) => {
+    setLoadState("loading");
+    setLoadError("");
+    setError("");
     try {
-      setLoading(true);
-      setError("");
       // Guarded shared fetches; each result falls back to the cached slice
       // value when the TTL guard skips the network (same values a fresh
       // fetch would resolve with while the cache is valid).
       const [settRes, polRes, wcRes, shRes, holRes] = await Promise.all([
-        dispatch(fetchOrgResource({ key: "settings" })).catch((err) => {
-          console.warn("fetchOrganizationSettings error:", err);
-          return null;
-        }),
-        dispatch(fetchOrgResource({ key: "attendancePolicy" })).catch((err) => {
-          console.warn("fetchAttendanceSettings error:", err);
-          return null;
-        }),
-        dispatch(fetchOrgResource({ key: "workCalendars" })).catch(() => null),
-        dispatch(fetchOrgResource({ key: "shifts" })).catch(() => null),
-        dispatch(fetchOrgResource({ key: "holidayCalendars" })).catch(() => null),
+        dispatch(fetchOrgResource({ key: "settings", force })),
+        dispatch(fetchOrgResource({ key: "attendancePolicy", force })),
+        dispatch(fetchOrgResource({ key: "workCalendars", force })),
+        dispatch(fetchOrgResource({ key: "shifts", force })),
+        dispatch(fetchOrgResource({ key: "holidayCalendars", force })),
       ]);
 
       const sett = settRes?.payload?.data ?? cacheRef.current?.sett ?? null;
@@ -249,7 +246,17 @@ function OrganizationSettingsSection({ onNavigateTab }) {
       const shList = shRes?.payload?.data ?? cacheRef.current?.sh ?? [];
       const holList = holRes?.payload?.data ?? cacheRef.current?.hol ?? [];
 
-      if (sett || pol) {
+      // F-22: never let a failed/partial read leave hardcoded defaults on an
+      // editable form. Both settings and the attendance policy must be known.
+      if (!sett || !pol) {
+        setLoadState("error");
+        setLoadError(
+          "We could not load the organization settings. Editing is disabled until a successful read completes."
+        );
+        return;
+      }
+
+      {
         const standardMins = pol?.standardWorkingMinutes !== undefined
           ? pol.standardWorkingMinutes
           : (sett?.defaultWorkingHours ? Math.round(sett.defaultWorkingHours * 60) : 540);
@@ -258,7 +265,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
           : (sett?.halfDayThresholdHours ? Math.round(sett.halfDayThresholdHours * 60) : 270);
         const graceMins = pol?.gracePeriodMinutes !== undefined
           ? pol.gracePeriodMinutes
-          : (sett?.attendanceGracePeriod !== undefined ? sett.attendanceGracePeriod : 15);
+          : (sett.attendanceGracePeriod !== undefined ? sett.attendanceGracePeriod : 15);
 
         setFormData({
           dateFormat: sett?.dateFormat || "YYYY-MM-DD",
@@ -295,7 +302,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
           minimumOvertimeMinutes: pol?.minimumOvertimeMinutes !== undefined ? pol.minimumOvertimeMinutes : 30,
           maximumOvertimeMinutes: pol?.maximumOvertimeMinutes !== undefined ? pol.maximumOvertimeMinutes : 240,
           autoCloseEnabled: pol?.autoCloseEnabled !== undefined ? pol.autoCloseEnabled : true,
-          autoCloseCutoffHours: pol?.autoCloseCutoffHours !== undefined ? pol.autoCloseCutoffHours : 12,
+          autoCloseCutoffHours: pol?.autoCloseCutoffHours !== undefined ? pol.autoCloseCutoffHours : 2,
           autoClockOutEnabled: sett?.autoClockOutEnabled || false,
           autoClockOutTime: sett?.autoClockOutTime || "23:59",
           defaultWorkCalendarId: sett?.defaultWorkCalendarId?._id || sett?.defaultWorkCalendarId || "",
@@ -316,7 +323,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
 
           employeeCodePrefix: sett?.employeeCodePrefix || "EMP",
           employeeCodeStartingNumber: sett?.employeeCodeStartingNumber || 1,
-          employeeCodeLength: sett?.employeeCodeLength || 5,
+          employeeCodeLength: sett?.employeeCodeLength || 4,
           autoGenerateEmployeeCode: sett?.autoGenerateEmployeeCode !== undefined ? sett.autoGenerateEmployeeCode : true,
           documentUploadMaxSize: sett?.documentUploadMaxSize || 10,
           sessionTimeoutMinutes: sett?.sessionTimeoutMinutes || 60,
@@ -330,10 +337,10 @@ function OrganizationSettingsSection({ onNavigateTab }) {
       setShifts(shList);
       setWorkCalendars(wcList);
       setHolidayCalendars(holList);
+      setLoadState("ready");
     } catch (err) {
-      setError(err.message || "Failed to load organization settings");
-    } finally {
-      setLoading(false);
+      setLoadState("error");
+      setLoadError(err.message || "Failed to load organization settings. Retry before editing.");
     }
   }, [dispatch]);
 
@@ -343,10 +350,20 @@ function OrganizationSettingsSection({ onNavigateTab }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError("");
+    setSuccess("");
+
+    if (loadState !== "ready") {
+      setError("Settings have not loaded successfully. Retry the read before saving.");
+      return;
+    }
+    if (!canPersistActiveTab) {
+      setError("You do not have permission to change this settings tab.");
+      return;
+    }
+
     try {
       setSaveLoading(true);
-      setError("");
-      setSuccess("");
 
       const standardMins = Number(formData.standardWorkingMinutes) || (Number(formData.defaultWorkingHours) * 60) || 540;
       const halfDayMins = Number(formData.halfDayMinutes) || (Number(formData.halfDayThresholdHours) * 60) || 270;
@@ -365,7 +382,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         overtimeRateMultiplier: Number(formData.overtimeRateMultiplier) || 1.5,
         documentUploadMaxSize: Number(formData.documentUploadMaxSize) || 10,
         employeeCodeStartingNumber: Number(formData.employeeCodeStartingNumber) || 1,
-        employeeCodeLength: Number(formData.employeeCodeLength) || 5,
+        employeeCodeLength: Number(formData.employeeCodeLength) || 4,
         sessionTimeoutMinutes: Number(formData.sessionTimeoutMinutes) || 60,
         defaultWorkCalendarId: formData.defaultWorkCalendarId || null,
         defaultShiftId: formData.defaultShiftId || null,
@@ -399,7 +416,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         minimumOvertimeMinutes: Number(formData.minimumOvertimeMinutes) || 30,
         maximumOvertimeMinutes: Number(formData.maximumOvertimeMinutes) || 240,
         autoCloseEnabled: Boolean(formData.autoCloseEnabled),
-        autoCloseCutoffHours: Number(formData.autoCloseCutoffHours) || 12,
+        autoCloseCutoffHours: Number(formData.autoCloseCutoffHours) || 2,
         attendanceMode: formData.attendanceMode || "GEOFENCE",
         latitude: formData.latitude !== "" && formData.latitude !== null ? Number(formData.latitude) : null,
         longitude: formData.longitude !== "" && formData.longitude !== null ? Number(formData.longitude) : null,
@@ -414,10 +431,6 @@ function OrganizationSettingsSection({ onNavigateTab }) {
       let orgRes = null;
       let attRes = null;
 
-      if (canUpdateGeneral && activeTab !== "attendance") {
-        orgRes = await updateOrganizationSettings(orgPayload);
-      }
-
       if (activeTab === "attendance") {
         if (canUpdateGeneral) {
           orgRes = await updateOrganizationSettings(orgPayload);
@@ -425,15 +438,27 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         if (canUpdateAttendance) {
           attRes = await updateAttendanceSettings(attendancePayload);
         }
+      } else if (canUpdateGeneral) {
+        orgRes = await updateOrganizationSettings(orgPayload);
+      }
+
+      // update*Settings throw on any non-2xx response, so reaching this point
+      // means the server confirmed the write. Never invent a success message
+      // when no request was actually sent.
+      const confirmedResponses = [attRes, orgRes].filter(Boolean);
+      if (confirmedResponses.length === 0) {
+        throw new Error(
+          "No changes were saved because you do not have permission to update this settings tab."
+        );
       }
 
       setSuccess(
-        attRes?.message ||
-        orgRes?.message ||
+        confirmedResponses.map((response) => response?.message).find(Boolean) ||
         "Organization settings updated successfully"
       );
       dispatch(invalidateOrgResource(["settings", "attendancePolicy"]));
-      loadData();
+      setLoadState("loading");
+      await loadData({ force: true });
       setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setError(err.message || "Failed to save settings");
@@ -497,11 +522,44 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     activeTab === "alerts" ? canUpdateAlerts :
     canUpdateGeneral;
 
-  if (loading) {
+  // Saving an organization-settings tab writes through the
+  // organizationSettings.update endpoint. Attendance can additionally be saved
+  // through attendance.modify. Any other permission badge is read-only.
+  const canPersistActiveTab =
+    activeTab === "appearance"
+      ? canUpdateTheme
+      : activeTab === "attendance"
+        ? canUpdateGeneral || canUpdateAttendance
+        : canUpdateGeneral;
+
+  if (loadState === "loading") {
     return (
       <div className="org-loader-container">
         <Spinner animation="border" variant="success" />
         <p className="mt-3 text-muted">Loading organization configuration settings...</p>
+      </div>
+    );
+  }
+
+  if (loadState === "error") {
+    return (
+      <div className="org-section-container">
+        <div className="org-section-header">
+          <div>
+            <h3 className="org-section-title">
+              <FaCog className="text-success me-2" /> Global Organization Settings
+            </h3>
+          </div>
+        </div>
+        <FeedbackAlert
+          variant="danger"
+          message={loadError || "Failed to load organization settings."}
+        />
+        <div className="d-flex justify-content-end mt-3">
+          <Button variant="success" onClick={() => loadData({ force: true })}>
+            <FaSyncAlt className="me-2" /> Retry
+          </Button>
+        </div>
       </div>
     );
   }
@@ -1005,7 +1063,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                               disabled={!canUpdateAttendance || !formData.autoCloseEnabled}
                             />
                             <Form.Text className="extra-small text-muted">
-                              Automatically terminates active sessions if punch-out is omitted after this duration.
+                              Automatically closes active sessions at shift end plus this window if punch-out is omitted. Overnight shifts are closed after their shift end, not at midnight.
                             </Form.Text>
                           </Form.Group>
                         </div>
@@ -1117,7 +1175,6 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                           <option value="MONTHLY">Monthly</option>
                           <option value="BI_WEEKLY">Bi-Weekly</option>
                           <option value="WEEKLY">Weekly</option>
-                          <option value="SEMI_MONTHLY">Semi-Monthly (Twice a Month)</option>
                         </Form.Select>
                       </Form.Group>
                     </Col>
@@ -1230,8 +1287,8 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                         <Form.Label className="small fw-semibold">Code Number Length (Digits)</Form.Label>
                         <Form.Control
                           type="number"
-                          min="3"
-                          max="8"
+                          min="1"
+                          max="12"
                           value={formData.employeeCodeLength}
                           onChange={(e) => setFormData({ ...formData, employeeCodeLength: e.target.value })}
                           disabled={!canUpdateSystem}
@@ -1275,7 +1332,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                           disabled={!canUpdateSystem}
                         />
                         <div className="small text-muted mt-1">
-                          Example generated code preview: <strong>{formData.employeeCodePrefix || "EMP"}{String(formData.employeeCodeStartingNumber || 1).padStart(Number(formData.employeeCodeLength) || 5, "0")}</strong>
+                          Example generated code preview: <strong>{String(formData.employeeCodePrefix || "EMP").toUpperCase().replace(/[^A-Z0-9]/g, "") || "EMP"}{String(Math.max(1, Math.floor(Number(formData.employeeCodeStartingNumber)) || 1)).padStart(Math.min(12, Math.max(1, Math.floor(Number(formData.employeeCodeLength)) || 4)), "0")}</strong>
                         </div>
                       </div>
                     </Col>
@@ -1338,35 +1395,45 @@ function OrganizationSettingsSection({ onNavigateTab }) {
               )}
 
               {/* ── Sticky Save Actions Footer ── */}
-              {canUpdateActiveTab ? (
-                <div className="org-settings-footer mt-4">
-                  <Button
-                    variant="outline-secondary"
-                    size="sm"
-                    onClick={loadData}
-                    disabled={saveLoading}
-                  >
-                    Discard Changes
-                  </Button>
+              <div className="org-settings-footer mt-4">
+                <Button
+                  variant="outline-secondary"
+                  size="sm"
+                  onClick={() => loadData({ force: true })}
+                  disabled={saveLoading || loadState !== "ready"}
+                >
+                  Discard Changes
+                </Button>
+                <div className="d-flex align-items-center gap-3">
+                  {!canPersistActiveTab && (
+                    <span className="text-muted small d-flex align-items-center gap-2">
+                      <FaShieldAlt className="text-secondary" />
+                      Read-only: your role cannot update this tab.
+                    </span>
+                  )}
                   <Button
                     variant="success"
                     className="org-action-btn"
                     type="submit"
-                    disabled={saveLoading || !isAttendanceValidForSave}
+                    disabled={
+                      saveLoading ||
+                      loadState !== "ready" ||
+                      !canPersistActiveTab ||
+                      !isAttendanceValidForSave
+                    }
+                    title={
+                      !canPersistActiveTab
+                        ? "You do not have permission to update this settings tab"
+                        : loadState !== "ready"
+                          ? "Wait for settings to load successfully before saving"
+                          : undefined
+                    }
                   >
                     <FaSave className="me-2" />
                     {saveLoading ? "Saving Settings..." : "Save Settings"}
                   </Button>
                 </div>
-              ) : (
-                <div className="org-settings-footer mt-4 d-flex align-items-center justify-content-between p-3 bg-light rounded-3 border">
-                  <div className="text-muted small d-flex align-items-center gap-2">
-                    <FaShieldAlt className="text-secondary" />
-                    <span>You have read-only access to this configuration tab. Modifications require elevated administrative authority.</span>
-                  </div>
-                  <span className="badge bg-secondary-subtle text-secondary border px-3 py-1">View Only</span>
-                </div>
-              )}
+              </div>
             </Form>
           )}
         </div>

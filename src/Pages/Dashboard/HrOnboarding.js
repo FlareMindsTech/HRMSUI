@@ -62,6 +62,7 @@ import {
   FaDownload,
   FaMoneyBillWave,
   FaClipboardCheck,
+  FaExclamationTriangle,
 } from "react-icons/fa";
 import { createEducation, getEducationByUserId, updateEducation } from "../../Api/Education/educationApi";
 import { formatEmployeeOptionLabel } from "../../utils/employeeDisplay";
@@ -135,6 +136,7 @@ import {
   fetchShifts,
   fetchWorkCalendars,
   fetchHolidayCalendars,
+  fetchBranchReadiness,
   fetchSetupChecklist,
 } from "../../services/organizationService";
 import { isFoundingOwner } from "../../utils/roleModalAccess";
@@ -607,6 +609,7 @@ const INITIAL_ONBOARDING_FORM_DATA = {
   organizationId: "",
   accessLevel: "ORGANIZATION",
   attendanceMode: "INHERIT",
+  workMode: "OFFICE",
   shiftId: "",
   workCalendarId: "",
   holidayCalendarId: "",
@@ -939,6 +942,13 @@ function HrOnboarding() {
   const permissionCatalog = useSelector(selectPermissionCatalog);
   const allMenus = useSelector(selectAllMenus);
   const [showCreateRoleModal, setShowCreateRoleModal] = useState(false);
+
+  // ── Branch onboarding readiness (shift/work calendar/holiday/leave/attendance) ──
+  const [branchReadiness, setBranchReadiness] = useState(null);
+  const [readinessState, setReadinessState] = useState("idle"); // idle | loading | ready | error
+  const [readinessError, setReadinessError] = useState("");
+  const [readinessGateMissing, setReadinessGateMissing] = useState([]);
+  const officeAttendanceModeRef = useRef("INHERIT");
 
   // ── Pre-Onboarding 5-Item Core Setup Blocker Gate ──
   const [coreSetupState, setCoreSetupState] = useState({
@@ -2511,6 +2521,41 @@ function HrOnboarding() {
 
   const activeOnboardingBranchId = effectiveBranchId;
 
+  const loadBranchReadiness = useCallback(async (branchId) => {
+    if (!branchId) {
+      setBranchReadiness(null);
+      setReadinessState("idle");
+      setReadinessError("");
+      return;
+    }
+    setReadinessState("loading");
+    setReadinessError("");
+    try {
+      const data = await fetchBranchReadiness(branchId);
+      setBranchReadiness(data || null);
+      if (data?.schedulingReady) setReadinessGateMissing([]);
+      setReadinessState(data ? "ready" : "error");
+      if (!data) {
+        setReadinessError("The server returned no readiness data for this branch.");
+      }
+    } catch (err) {
+      setBranchReadiness(null);
+      setReadinessState("error");
+      setReadinessError(err?.message || "Could not evaluate onboarding readiness for this branch.");
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBranchReadiness(activeOnboardingBranchId);
+  }, [activeOnboardingBranchId, loadBranchReadiness]);
+
+  // Remember the last office verification mode so switching Field → Office
+  // restores the user's choice (GPS/IP/INHERIT) instead of forcing INHERIT.
+  useEffect(() => {
+    const mode = String(formData.attendanceMode || "INHERIT").toUpperCase();
+    if (mode !== "NONE") officeAttendanceModeRef.current = mode;
+  }, [formData.attendanceMode]);
+
   const matchesTargetBranch = useCallback((resource, targetBranchId) => {
     if (!targetBranchId) return true;
     const targetStr = String(targetBranchId);
@@ -3333,6 +3378,7 @@ function HrOnboarding() {
         employeeCode: emp.employeeCode || profile?.employeeCode || onbRecord?.employeeCode || "",
         hasLoginAccess: emp.hasLoginAccess !== undefined ? emp.hasLoginAccess : true,
         attendanceMode: emp.attendanceMode || onbRecord?.attendanceMode || "INHERIT",
+        workMode: String(emp.workMode || onbRecord?.workMode || "OFFICE").toUpperCase() === "FIELD" ? "FIELD" : "OFFICE",
         shiftId:
           profile?.companyRole?.shiftId?._id ||
           profile?.companyRole?.shiftId ||
@@ -3812,6 +3858,7 @@ function HrOnboarding() {
           branchId: editBranchId,
           branchIds: editBranchId ? [editBranchId] : [],
           attendanceMode: formData.attendanceMode || "INHERIT",
+          workMode: formData.workMode || "OFFICE",
           shiftId: formData.shiftId || null,
           workCalendarId: formData.workCalendarId || null,
           holidayCalendarId: formData.holidayCalendarId || null,
@@ -4221,6 +4268,7 @@ function HrOnboarding() {
         branchId: assignedBranchId,
         branchIds: assignedBranchId ? [assignedBranchId] : (Array.isArray(formData.branchIds) ? formData.branchIds : []),
         attendanceMode: formData.attendanceMode || "INHERIT",
+        workMode: formData.workMode || "OFFICE",
         shiftId: formData.shiftId || null,
         workCalendarId: formData.workCalendarId || null,
         holidayCalendarId: formData.holidayCalendarId || null,
@@ -4603,11 +4651,21 @@ function HrOnboarding() {
           try {
             await activateEmployee(onboardingId);
           } catch (actErr) {
+            if (actErr?.status === 422 || (Array.isArray(actErr?.missing) && actErr.missing.length > 0)) {
+              const missingList = Array.isArray(actErr?.missing) ? actErr.missing : [];
+              setReadinessGateMissing(missingList);
+              throw actErr;
+            }
             console.warn("Auto-activation attempt 1:", actErr);
             try {
               await completeOnboarding(onboardingId);
               await activateEmployee(onboardingId);
             } catch (compErr) {
+              if (compErr?.status === 422 || (Array.isArray(compErr?.missing) && compErr.missing.length > 0)) {
+                const missingList = Array.isArray(compErr?.missing) ? compErr.missing : [];
+                setReadinessGateMissing(missingList);
+                throw compErr;
+              }
               console.warn("Auto-completion prior to activation:", compErr);
             }
           }
@@ -4634,7 +4692,17 @@ function HrOnboarding() {
       await loadPipelineData({ force: true });
       await loadMasterData({ forceDirectory: true });
     } catch (err) {
-      setErrorMsg(err.message || "Failed to provision login account");
+      const missingForGate = Array.isArray(err?.missing) ? err.missing : [];
+      if (missingForGate.length > 0) {
+        setReadinessGateMissing(missingForGate);
+        setErrorMsg(
+          `Complete / Activate was blocked. Missing: ${missingForGate
+            .map((item) => item.label || item.message || item)
+            .join(", ")}. Open Company & Role to fix these.`
+        );
+      } else {
+        setErrorMsg(err.message || "Failed to provision login account");
+      }
     } finally {
       setProvisionLoading(false);
     }
@@ -4809,6 +4877,7 @@ function HrOnboarding() {
       employeeCode: "",
       hasLoginAccess: true,
       attendanceMode: "INHERIT",
+      workMode: "OFFICE",
       skills: [],
       isFresher: false,
       isUnpaid: false,
@@ -6284,6 +6353,163 @@ function HrOnboarding() {
                       </div>
                     </div>
 
+                    {/* ── Branch Onboarding Readiness ── */}
+                    {activeOnboardingBranchId && (
+                      <Card
+                        className="p-3 mb-3 rounded-3 bg-white"
+                        style={{ border: "1px solid var(--ink-border, #E2E8F0)" }}
+                      >
+                        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                          <div className="d-flex align-items-center gap-2 flex-wrap">
+                            <FaClipboardCheck className="text-success" />
+                            <span className="fw-bold small">Onboarding Readiness</span>
+                            {readinessState === "ready" && branchReadiness && (
+                              <span
+                                className={`badge border ${
+                                  branchReadiness.schedulingReady
+                                    ? "bg-success-subtle text-success"
+                                    : "bg-danger-subtle text-danger"
+                                }`}
+                              >
+                                {branchReadiness.schedulingReady
+                                  ? "Scheduling defaults ready"
+                                  : "Scheduling defaults missing"}
+                              </span>
+                            )}
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline-secondary"
+                            onClick={() => loadBranchReadiness(activeOnboardingBranchId)}
+                            disabled={readinessState === "loading"}
+                          >
+                            <FaSyncAlt className="me-1" />
+                            {readinessState === "loading" ? "Checking..." : "Refresh Readiness"}
+                          </Button>
+                        </div>
+
+                        {readinessState === "loading" && !branchReadiness ? (
+                          <div className="small text-muted d-flex align-items-center gap-2">
+                            <LoadingSpinner size="sm" color="success" />
+                            Checking branch defaults...
+                          </div>
+                        ) : readinessState === "error" ? (
+                          <div className="alert alert-danger py-2 px-3 mb-0 small">
+                            {readinessError || "Could not load branch readiness."}
+                          </div>
+                        ) : readinessState === "ready" && branchReadiness ? (
+                          <>
+                            {readinessGateMissing.length > 0 && (
+                              <div className="alert alert-danger py-2 px-3 mb-2">
+                                <div className="fw-semibold small mb-1">
+                                  Complete / Activate was blocked. Set these up first:
+                                </div>
+                                <ul className="mb-0 ps-3 small">
+                                  {readinessGateMissing.map((item, itemIdx) => (
+                                    <li key={item.key || itemIdx} className="mb-1">
+                                      <span className="fw-semibold">{item.label}:</span>{" "}
+                                      {item.message || item}{" "}
+                                      {item.href && (
+                                        <button
+                                          type="button"
+                                          className="btn btn-link btn-sm p-0 align-baseline"
+                                          onClick={() => navigate(item.href)}
+                                        >
+                                          Open page
+                                        </button>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
+                            <Row className="g-2">
+                              {[
+                                {
+                                  key: "shift",
+                                  ...branchReadiness.checks.shift,
+                                  detail:
+                                    branchReadiness.checks.shift.value || "No work shift resolves for this branch.",
+                                  blocking: true,
+                                },
+                                {
+                                  key: "workCalendar",
+                                  ...branchReadiness.checks.workCalendar,
+                                  detail:
+                                    branchReadiness.checks.workCalendar.value ||
+                                    "No work calendar resolves for this branch.",
+                                  blocking: true,
+                                },
+                                {
+                                  key: "holidayCalendar",
+                                  ...branchReadiness.checks.holidayCalendar,
+                                  detail:
+                                    branchReadiness.checks.holidayCalendar.value ||
+                                    "No holiday calendar resolves for this branch.",
+                                  blocking: true,
+                                },
+                                {
+                                  key: "leave",
+                                  ...branchReadiness.checks.leave,
+                                  detail: branchReadiness.checks.leave.message,
+                                  blocking: false,
+                                },
+                                {
+                                  key: "attendance",
+                                  ...branchReadiness.checks.attendance,
+                                  detail: branchReadiness.checks.attendance.message,
+                                  blocking: false,
+                                },
+                              ].map((item) => (
+                                <Col md={6} xs={12} key={item.key}>
+                                  <div
+                                    className="d-flex align-items-start justify-content-between gap-2 p-2 rounded-2 border h-100"
+                                    style={{ background: item.ok ? "#F0FDF4" : "#FEF2F2" }}
+                                  >
+                                    <div className="d-flex align-items-start gap-2">
+                                      {item.ok ? (
+                                        <FaCheckCircle className="text-success mt-1 flex-shrink-0" />
+                                      ) : (
+                                        <FaExclamationTriangle className="text-danger mt-1 flex-shrink-0" />
+                                      )}
+                                      <div>
+                                        <div className="small fw-semibold">
+                                          {item.label}
+                                          <span className="text-muted fw-normal">
+                                            {" "}· {item.blocking ? "required" : "recommended"}
+                                          </span>
+                                        </div>
+                                        <div className="extra-small text-muted">{item.detail}</div>
+                                      </div>
+                                    </div>
+                                    {item.href && (
+                                      <Button
+                                        size="sm"
+                                        variant={item.ok ? "outline-secondary" : "outline-danger"}
+                                        className="text-nowrap"
+                                        onClick={() => navigate(item.href)}
+                                      >
+                                        {item.ok ? "View" : "Fix"}
+                                      </Button>
+                                    )}
+                                  </div>
+                                </Col>
+                              ))}
+                            </Row>
+
+                            <div className="extra-small text-muted mt-2">
+                              Complete / Activate requires the three scheduling defaults (shift, work calendar,
+                              holiday calendar). Leave and attendance are recommended checks.
+                              {branchReadiness.recommendation?.message
+                                ? ` ${branchReadiness.recommendation.message}`
+                                : ""}
+                            </div>
+                          </>
+                        ) : null}
+                      </Card>
+                    )}
+
                     {formData.professional.slice(0, 1).map((prof, idx) => {
                       const matchedDeptOption = stepDepartments.find(
                         (d) =>
@@ -6686,7 +6912,36 @@ function HrOnboarding() {
                             <Col md={6} xs={12}>
                               <Form.Group>
                                 <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Attendance Mode
+                                  Work Mode
+                                </Form.Label>
+                                <Form.Select
+                                  size="sm"
+                                  value={formData.workMode || "OFFICE"}
+                                  onChange={(e) => {
+                                    const nextMode = e.target.value;
+                                    setFormData((prev) => {
+                                      if (nextMode === "FIELD") {
+                                        // Legacy onboarding flows stored attendanceMode: "NONE"
+                                        // here; Work Mode is now the source of truth and FIELD
+                                        // staff attendance is marked by manager/HR.
+                                        return { ...prev, workMode: "FIELD" };
+                                      }
+                                      return { ...prev, workMode: "OFFICE" };
+                                    });
+                                  }}
+                                >
+                                  <option value="OFFICE">Office — inherit branch attendance policy</option>
+                                  <option value="FIELD">Field — no IP / geofence lock</option>
+                                </Form.Select>
+                                <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
+                                  Office staff inherit the branch IP/geofence policy. Field employees are marked by their manager/HR.
+                                </Form.Text>
+                              </Form.Group>
+                            </Col>
+                            <Col md={6} xs={12}>
+                              <Form.Group>
+                                <Form.Label className="extra-small fw-bold text-uppercase">
+                                  Attendance Verification (advanced)
                                 </Form.Label>
                                 <Form.Select
                                   size="sm"
@@ -6702,7 +6957,7 @@ function HrOnboarding() {
                                   ))}
                                 </Form.Select>
                                 <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
-                                  Field employees can punch in from anywhere. Office staff should inherit the branch IP/geofence policy.
+                                  Leave this on “Inherit Branch Default” unless this employee needs a specific GPS/IP override.
                                 </Form.Text>
                               </Form.Group>
                             </Col>

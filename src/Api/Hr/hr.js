@@ -1309,6 +1309,7 @@ export const completeOnboarding = async (id, payload = {}) => {
       (res.data?.message ? [res.data.message] : ["Mandatory onboarding requirements must be fulfilled."]);
     err.pendingChecklist = dataObj.pendingChecklist || res.data?.pendingChecklist || [];
     err.sections = dataObj.sections || res.data?.sections || {};
+    err.missing = dataObj.missing || res.data?.missing || [];
     throw err;
   }
   return res.data;
@@ -1334,7 +1335,16 @@ export const fetchUserById = async (userId) => {
 export const activateEmployee = async (id) => {
   const res = await apiFetch(`/onboarding/${id}/activate`, { method: "POST" });
   if (!res.ok) {
-    throw apiError(res, "Failed to activate employee.");
+    const dataObj = res.data?.data || res.data || {};
+    const err = new Error(
+      res.data?.message || dataObj.message || "Failed to activate employee."
+    );
+    err.status = res.status;
+    err.data = res.data;
+    err.missing = dataObj.missing || res.data?.missing || [];
+    err.missingRequirements =
+      dataObj.missingRequirements || res.data?.missingRequirements || [];
+    throw err;
   }
   return res.data;
 };

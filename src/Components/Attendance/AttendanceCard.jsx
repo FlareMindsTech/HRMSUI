@@ -43,9 +43,10 @@ function AttendanceCard() {
 
   const [attendance, setAttendance] = useState(null);
   const [attendanceMode, setAttendanceMode] = useState('GEOFENCE');
+  const [isFieldStaff, setIsFieldStaff] = useState(false);
   const isManualMode = String(attendanceMode || '').toUpperCase() === 'MANUAL';
-  const canPunchIn = !isAdminOrOwner && !isManualMode && (hasPermission('attendance.punch_in') || roleCode.includes('EMPLOYEE') || roleCode.includes('HR'));
-  const canPunchOut = !isAdminOrOwner && !isManualMode && (hasPermission('attendance.punch_out') || roleCode.includes('EMPLOYEE') || roleCode.includes('HR'));
+  const canPunchIn = !isAdminOrOwner && !isManualMode && !isFieldStaff && (hasPermission('attendance.punch_in') || roleCode.includes('EMPLOYEE') || roleCode.includes('HR'));
+  const canPunchOut = !isAdminOrOwner && !isManualMode && !isFieldStaff && (hasPermission('attendance.punch_out') || roleCode.includes('EMPLOYEE') || roleCode.includes('HR'));
 
   const [loading, setLoading] = useState(true);
   const [actionInProgress, setActionInProgress] = useState(false);
@@ -61,6 +62,12 @@ function AttendanceCard() {
       const response = await fetchTodayAttendance();
       if (response && response.success) {
         setAttendance(response.data);
+        setIsFieldStaff(
+          Boolean(
+            response.isFieldStaff ||
+            String(response.workMode || '').toUpperCase() === 'FIELD'
+          )
+        );
         if (response.attendanceMode) {
           setAttendanceMode(String(response.attendanceMode).toUpperCase());
         }
@@ -85,6 +92,7 @@ function AttendanceCard() {
       attendance?._id &&
       !attendance?.logoutTime &&
       !isAdminOrOwner &&
+      !isFieldStaff &&
       attendanceMode !== 'STATIC_IP' &&
       attendanceMode !== 'NONE' &&
       !isManualMode
@@ -141,11 +149,11 @@ function AttendanceCard() {
       isMounted = false;
       clearInterval(intervalId);
     };
-  }, [attendance?._id, attendance?.logoutTime, isAdminOrOwner, attendanceMode, isManualMode]);
+  }, [attendance?._id, attendance?.logoutTime, isAdminOrOwner, attendanceMode, isManualMode, isFieldStaff]);
 
   // ── Handle Punch In Action ──
   const handlePunchIn = async () => {
-    if (actionInProgress || !canPunchIn || isManualMode) return;
+    if (actionInProgress || !canPunchIn || isManualMode || isFieldStaff) return;
 
     setActionInProgress(true);
     setErrorMessage('');
@@ -225,7 +233,7 @@ function AttendanceCard() {
 
   // ── Handle Punch Out Action ──
   const handlePunchOut = async () => {
-    if (actionInProgress || !canPunchOut || isManualMode) return;
+    if (actionInProgress || !canPunchOut || isManualMode || isFieldStaff) return;
 
     setActionInProgress(true);
     setErrorMessage('');
@@ -373,7 +381,17 @@ function AttendanceCard() {
             <div className="d-inline-flex align-items-center justify-content-center rounded-circle mb-3 att-card-state1-icon">
               <FaClock size={30} />
             </div>
-            {isManualMode ? (
+            {isFieldStaff ? (
+              <div>
+                <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle px-3 py-1 rounded-pill mb-2 d-inline-flex align-items-center gap-1 fw-semibold extra-small">
+                  <FaMapMarkerAlt /> Field Staff
+                </span>
+                <h6 className="fw-bold text-dark mb-1">Attendance is marked by your manager/HR</h6>
+                <p className="text-muted small mb-3 mx-auto att-card-state1-desc">
+                  Field employees cannot punch attendance directly. Your manager or HR records both punch-in and punch-out times for you.
+                </p>
+              </div>
+            ) : isManualMode ? (
               <div>
                 <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-1 rounded-pill mb-2 d-inline-flex align-items-center gap-1 fw-semibold extra-small">
                   <FaShieldAlt /> Manual Override Only
@@ -428,7 +446,7 @@ function AttendanceCard() {
                 </p>
               </div>
             )}
-            {!isManualMode && (
+            {!isManualMode && !isFieldStaff && (
               <div>
                 {canPunchIn ? (
                   <Button
@@ -502,7 +520,13 @@ function AttendanceCard() {
               </div>
             </div>
 
-            {canPunchOut ? (
+            {isFieldStaff ? (
+              <div className="text-center">
+                <div className="text-muted small py-2 px-3 bg-light rounded-pill d-inline-block fw-semibold border">
+                  Attendance is marked by your manager/HR
+                </div>
+              </div>
+            ) : canPunchOut ? (
               <div className="text-center">
                 <Button
                   variant="danger"
