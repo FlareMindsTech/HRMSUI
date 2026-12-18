@@ -3,11 +3,13 @@ import PageShell from '../../Components/Common/PageShell';
 import Button from '../../Components/Common/Button';
 import { Container, Row, Col } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import {
   selectAuthUser,
   selectAuthMenus,
   selectAuthPermissions,
+  selectAuthNextAction,
+  updateAuthUser,
   useHasMenu,
   useHasPermission,
 } from '../../redux/slices/authSlice';
@@ -19,6 +21,10 @@ import {
 } from '../../Api/Attendance/attendance';
 import { fetchOnboardings } from '../../Api/Hr/hr';
 import SetupChecklist from '../../Components/Organisation/SetupChecklist';
+import WelcomeTourModal from '../../Components/Common/WelcomeTourModal';
+import FastTrackAdminModal from '../../Components/Organisation/FastTrackAdminModal';
+import AttendanceSetupModal from '../../Components/Organisation/AttendanceSetupModal';
+import { markWelcomeTourSeen } from '../../services/rbacService';
 import { fetchLeaveBalanceApi, fetchAllLeavesApi, fetchMyLeavesApi } from '../../Api/leave/leave';
 import { getPendingApprovals } from '../../services/approvalWorkflowService';
 import { getMyProjectsApi } from '../../Api/Project/project';
@@ -45,9 +51,11 @@ import './Dashboard.css';
  * Features role-aware views: Owner/Admin executive workforce monitoring vs Employee/HR self-service.
  */
 function Dashboard() {
+  const dispatch = useDispatch();
   const user = useSelector(selectAuthUser);
   const menus = useSelector(selectAuthMenus);
   const permissions = useSelector(selectAuthPermissions);
+  const nextAction = useSelector(selectAuthNextAction);
   const hasMenu = useHasMenu();
   const hasPermission = useHasPermission();
   const canReadTeamAttendance =
@@ -71,6 +79,11 @@ function Dashboard() {
   const [allLeaves, setAllLeaves] = useState([]);
   const [myProjects, setMyProjects] = useState([]);
   const [loadingRealData, setLoadingRealData] = useState(true);
+  const [showWelcomeTour, setShowWelcomeTour] = useState(false);
+  const [tourDismissedInSession, setTourDismissedInSession] = useState(false);
+  const [savingTourSeen, setSavingTourSeen] = useState(false);
+  const [showFastTrackModal, setShowFastTrackModal] = useState(false);
+  const [showAttendanceSetupModal, setShowAttendanceSetupModal] = useState(false);
 
   const isOwnerUser =
     access.isOwner ||
@@ -133,6 +146,85 @@ function Dashboard() {
     hasPermission('leave.read.own') || hasPermission('leave.create.own');
   const canAddEmployee = isOwnerOrAdmin || (canViewMembers &&
     (hasPermission('onboarding.create') || hasPermission('user.provision_account')));
+
+  // Welcome tour eligibility: OWNER or ADMIN only, never during /setup or forced password change
+  useEffect(() => {
+    const canSeeTour =
+      Boolean(user) &&
+      (isOwner || rawRole === 'ADMIN' || rawRole === 'SYSTEM_ADMIN') &&
+      !user?.mustChangePassword &&
+      nextAction !== 'SETUP_ORGANIZATION';
+
+    if (!canSeeTour) {
+      setShowWelcomeTour(false);
+      return;
+    }
+
+    try {
+      if (sessionStorage.getItem('teamhub_open_welcome_tour') === '1') {
+        sessionStorage.removeItem('teamhub_open_welcome_tour');
+        setShowWelcomeTour(true);
+        return;
+      }
+    } catch {
+      // ignore storage failures
+    }
+
+    if (user?.hasSeenWelcomeTour === false && !tourDismissedInSession) {
+      setShowWelcomeTour(true);
+    }
+  }, [user, isOwner, rawRole, nextAction, tourDismissedInSession]);
+
+  useEffect(() => {
+    const handleOpenTour = () => {
+      const canSeeTour =
+        Boolean(user) &&
+        (isOwner || rawRole === 'ADMIN' || rawRole === 'SYSTEM_ADMIN') &&
+        !user?.mustChangePassword &&
+        nextAction !== 'SETUP_ORGANIZATION';
+      if (!canSeeTour) return;
+      try {
+        sessionStorage.removeItem('teamhub_open_welcome_tour');
+      } catch {
+        // ignore storage failures
+      }
+      setShowWelcomeTour(true);
+    };
+
+    const handleOpenFastTrack = () => {
+      if (isOwnerUser) {
+        setShowFastTrackModal(true);
+      }
+    };
+
+    const handleOpenAttendanceSetup = () => {
+      setShowAttendanceSetupModal(true);
+    };
+
+    window.addEventListener('teamhub:open-welcome-tour', handleOpenTour);
+    window.addEventListener('teamhub:open-fast-track', handleOpenFastTrack);
+    window.addEventListener('teamhub:open-attendance-setup', handleOpenAttendanceSetup);
+    return () => {
+      window.removeEventListener('teamhub:open-welcome-tour', handleOpenTour);
+      window.removeEventListener('teamhub:open-fast-track', handleOpenFastTrack);
+      window.removeEventListener('teamhub:open-attendance-setup', handleOpenAttendanceSetup);
+    };
+  }, [user, isOwner, isOwnerUser, rawRole, nextAction]);
+
+  const handleCompleteWelcomeTour = useCallback(async () => {
+    setShowWelcomeTour(false);
+    setTourDismissedInSession(true);
+    if (user?.hasSeenWelcomeTour === true) return;
+    setSavingTourSeen(true);
+    dispatch(updateAuthUser({ hasSeenWelcomeTour: true }));
+    try {
+      await markWelcomeTourSeen();
+    } catch {
+      // Local state already updated so tour stays dismissed in current session
+    } finally {
+      setSavingTourSeen(false);
+    }
+  }, [dispatch, user?.hasSeenWelcomeTour]);
 
   // Live seconds clock
   useEffect(() => {
@@ -510,7 +602,10 @@ function Dashboard() {
         </div>
 
         {/* ── 2. Progressive organization setup checklist ── */}
-        <SetupChecklist />
+        <SetupChecklist
+          onOpenFastTrack={() => setShowFastTrackModal(true)}
+          onOpenAttendanceSetup={() => setShowAttendanceSetupModal(true)}
+        />
 
         {/* ── 3. Hero Card: "Your day" (only for roles allowed to punch) ── */}
         {canPunch && (
@@ -1194,6 +1289,28 @@ function Dashboard() {
         </Row>
 
       </Container>
+
+      <WelcomeTourModal
+        show={showWelcomeTour}
+        onComplete={handleCompleteWelcomeTour}
+        isOwner={isOwnerUser}
+        onOpenFastTrack={() => setShowFastTrackModal(true)}
+        saving={savingTourSeen}
+      />
+
+      {isOwnerUser && (
+        <FastTrackAdminModal
+          show={showFastTrackModal}
+          onHide={() => setShowFastTrackModal(false)}
+          onSuccess={() => loadAllRealData()}
+        />
+      )}
+
+      <AttendanceSetupModal
+        show={showAttendanceSetupModal}
+        onHide={() => setShowAttendanceSetupModal(false)}
+        onSuccess={() => loadAllRealData()}
+      />
     </PageShell>
   );
 }

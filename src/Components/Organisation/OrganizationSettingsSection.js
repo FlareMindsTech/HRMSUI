@@ -45,56 +45,42 @@ import {
 import FeedbackAlert from "../Common/FeedbackAlert";
 import ThemeCustomizationSection from "./ThemeCustomizationSection";
 import AttendanceVerificationMethodConfig from "../Attendance/AttendanceVerificationMethodConfig";
+import { getLegacyOfficeRuleNotice } from "../../utils/attendanceWorkType";
 import "./OrganizationSettingsSection.css";
 
 export const VERIFICATION_OPTIONS = [
   {
+    key: "STATIC_IP",
+    title: "Office Wi-Fi (Static IP)",
+    badge: "Office Network",
+    icon: FaWifi,
+    iconClass: "verification-icon--wifi",
+    desc: "Punch only from a registered office public IP.",
+  },
+  {
     key: "GEOFENCE",
-    title: "Location / Geofence",
+    title: "Office location (Geofence)",
     badge: "Office Perimeter",
     icon: FaMapMarkerAlt,
     iconClass: "verification-icon--geofence",
-    desc: "Validates clock-ins against registered office coordinates and allowed boundary perimeter (default: 200m).",
+    desc: "Punch only inside the radius (mobile).",
   },
   {
-    key: "STATIC_IP",
-    title: "Wi-Fi / Office Network",
-    badge: "Static IP Only",
-    icon: FaWifi,
-    iconClass: "verification-icon--wifi",
-    desc: "Restricts clock-ins strictly to your organization's registered public static IP address gateway.",
+    key: "ANY",
+    title: "Either Wi-Fi or location",
+    badge: "Flexible",
+    icon: FaCheckCircle,
+    iconClass: "verification-icon--geofence",
+    desc: "One of the two is enough.",
   },
   {
     key: "BOTH",
-    title: "Both (Geofence + Wi-Fi)",
-    badge: "Dual Enforcement",
+    title: "Advanced: Both (strict)",
+    badge: "Strict Dual",
     icon: FaNetworkWired,
     iconClass: "verification-icon--both",
-    desc: "Highest security: requires employees to be within the geofence perimeter AND connected to the office network.",
-  },
-  {
-    key: "MANUAL",
-    title: "Manual Override Only",
-    badge: "Admin Regularized",
-    icon: FaUserEdit,
-    iconClass: "verification-icon--biometric",
-    desc: "Disables mobile self-punch; attendance records require manager manual entry or regularization.",
-  },
-  {
-    key: "BIOMETRIC",
-    title: "Biometric Integration",
-    badge: "Hardware Sync",
-    icon: FaFingerprint,
-    iconClass: "verification-icon--biometric",
-    desc: "Direct synchronization from physical biometric fingerprint or facial recognition hardware terminals.",
-  },
-  {
-    key: "NONE",
-    title: "Manual / Standard Attendance",
-    badge: "No GPS / IP Lock",
-    icon: FaCheckCircle,
-    iconClass: "verification-icon--geofence",
-    desc: "Employees can punch in/out normally from web or mobile without GPS geofence or Static IP checks.",
+    desc: "Both must match.",
+    advanced: true,
   },
 ];
 
@@ -135,6 +121,8 @@ function OrganizationSettingsSection({ onNavigateTab }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  const [showAdvancedAttendance, setShowAdvancedAttendance] = useState(false);
+  const [attendanceConfiguredOnServer, setAttendanceConfiguredOnServer] = useState(false);
   const [formData, setFormData] = useState({
     // General & Localization
     dateFormat: "YYYY-MM-DD",
@@ -267,6 +255,12 @@ function OrganizationSettingsSection({ onNavigateTab }) {
           ? pol.gracePeriodMinutes
           : (sett.attendanceGracePeriod !== undefined ? sett.attendanceGracePeriod : 15);
 
+        setAttendanceConfiguredOnServer(Boolean(pol?.isConfigured));
+        const loadedAttMode = pol?.attendanceMode || sett?.attendanceMode || "GEOFENCE";
+        if (String(loadedAttMode).toUpperCase() === "BOTH") {
+          setShowAdvancedAttendance(true);
+        }
+
         setFormData({
           dateFormat: sett?.dateFormat || "YYYY-MM-DD",
           timeFormat: sett?.timeFormat || "HH:mm",
@@ -393,6 +387,12 @@ function OrganizationSettingsSection({ onNavigateTab }) {
       const isIpRequired = formData.attendanceMode === "STATIC_IP" || formData.attendanceMode === "BOTH";
 
       if (activeTab === "attendance") {
+        const legacyRule = getLegacyOfficeRuleNotice(formData.attendanceMode);
+        if (legacyRule) {
+          setError("Please select one of the supported office attendance rules above before saving.");
+          setSaveLoading(false);
+          return;
+        }
         if (isGeoRequired && !hasValidAttendanceCoords) {
           setError("Latitude, Longitude, and a positive Radius (meters) are required for Geofence mode.");
           setSaveLoading(false);
@@ -400,6 +400,11 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         }
         if (isIpRequired && (!formData.staticIp?.allowedIps || formData.staticIp.allowedIps.length === 0)) {
           setError("At least one valid static public IP address is required for Static IP mode.");
+          setSaveLoading(false);
+          return;
+        }
+        if (formData.attendanceMode === "ANY" && !hasValidAttendanceCoords && (!formData.staticIp?.allowedIps || formData.staticIp.allowedIps.length === 0)) {
+          setError("Configure at least one verification option (Office Wi-Fi IP or Office Geofence coordinates) for Either mode.");
           setSaveLoading(false);
           return;
         }
@@ -457,6 +462,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         "Organization settings updated successfully"
       );
       dispatch(invalidateOrgResource(["settings", "attendancePolicy"]));
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       setLoadState("loading");
       await loadData({ force: true });
       setTimeout(() => setSuccess(""), 4000);
@@ -506,9 +512,11 @@ function OrganizationSettingsSection({ onNavigateTab }) {
   const isAttendanceValidForSave = (() => {
     if (activeTab !== "attendance") return true;
     const mode = formData.attendanceMode || "GEOFENCE";
+    if (getLegacyOfficeRuleNotice(mode)) return false;
     if (mode === "GEOFENCE") return hasValidAttendanceCoords;
     if (mode === "STATIC_IP") return hasValidStaticIps;
     if (mode === "BOTH") return hasValidAttendanceCoords && hasValidStaticIps;
+    if (mode === "ANY") return hasValidAttendanceCoords || hasValidStaticIps;
     return true;
   })();
 
@@ -791,8 +799,18 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                     <label className="small fw-bold text-secondary text-uppercase letter-spacing-1 d-block mb-2">
                       Primary Verification Method (Organization Default)
                     </label>
+                    {!attendanceConfiguredOnServer && !getLegacyOfficeRuleNotice(formData.attendanceMode) && (
+                      <div className="alert alert-info py-2 px-3 small mb-3">
+                        Not configured yet — pick a rule below, configure its Office Wi-Fi IP or coordinates, and click <strong>Save Changes</strong> to finish setup.
+                      </div>
+                    )}
+                    {getLegacyOfficeRuleNotice(formData.attendanceMode) && (
+                      <div className="alert alert-warning py-2 px-3 small mb-3">
+                        <strong>{getLegacyOfficeRuleNotice(formData.attendanceMode)}</strong> is currently saved on this organization. Pick a new rule below to switch; your existing value stays unchanged until you save.
+                      </div>
+                    )}
                     <div className="verification-methods-grid">
-                      {VERIFICATION_OPTIONS.map((opt) => {
+                      {VERIFICATION_OPTIONS.filter((opt) => !opt.advanced || showAdvancedAttendance).map((opt) => {
                         const Icon = opt.icon;
                         const isSelected = formData.attendanceMode === opt.key;
                         return (
@@ -806,7 +824,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                                 setFormData((prev) => ({
                                   ...prev,
                                   attendanceMode: opt.key,
-                                  staticIp: opt.key === "STATIC_IP" || opt.key === "BOTH"
+                                  staticIp: opt.key === "STATIC_IP" || opt.key === "BOTH" || opt.key === "ANY"
                                     ? { enabled: true, allowedIps: prev.staticIp?.allowedIps || [] }
                                     : prev.staticIp,
                                 }));
@@ -832,6 +850,17 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                           </div>
                         );
                       })}
+                    </div>
+
+                    <div className="mt-2 mb-3">
+                      <Form.Check
+                        type="switch"
+                        id="org-attendance-advanced-both"
+                        label="Show Advanced option (Both Wi-Fi + Location strict mode)"
+                        checked={showAdvancedAttendance}
+                        onChange={(e) => setShowAdvancedAttendance(e.target.checked)}
+                        className="small text-muted"
+                      />
                     </div>
 
                     {/* Contextual verification config panel for Geofence coordinates & Allowed Static IPs */}

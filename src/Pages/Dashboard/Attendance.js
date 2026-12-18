@@ -22,6 +22,7 @@ import {
   FaFileContract, FaCheck, FaTimes, FaFilter, FaDownload, FaCrosshairs, FaCheckDouble, FaUmbrellaBeach,
   FaUserCheck
 } from 'react-icons/fa';
+import { LuCheck } from 'react-icons/lu';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthUser, useHasPermission } from '../../redux/slices/authSlice';
 import ManualAttendanceModal from '../../Components/Attendance/ManualAttendanceModal';
@@ -1723,9 +1724,10 @@ function Attendance() {
                 <Badge
                   bg={todayRecord?.loginTime && !todayRecord?.logoutTime ? "success-subtle" : "secondary-subtle"}
                   text={todayRecord?.loginTime && !todayRecord?.logoutTime ? "success" : "secondary"}
-                  className="rounded-pill px-2.5 py-1"
+                  className="rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1"
                 >
-                  ● {todayRecord?.locationType || (todayRecord?.loginTime ? 'Verified Punch' : 'Location Pending')}
+                  <span className="d-inline-block rounded-circle" style={{ width: 6, height: 6, background: "currentColor" }} aria-hidden="true" />
+                  <span>{todayRecord?.locationType || (todayRecord?.loginTime ? 'Verified Punch' : 'Location Pending')}</span>
                 </Badge>
               </div>
 
@@ -1925,8 +1927,9 @@ function Attendance() {
             <Form.Group className="mb-3">
               <div className="d-flex justify-content-between align-items-center mb-1">
                 <Form.Label htmlFor="correction-reason" className="fw-bold text-danger mb-0">Mandatory Audit Reason (min 5 chars) *</Form.Label>
-                <span className={`extra-small ${correctionForm.reason.trim().length >= 5 ? 'text-success fw-bold' : 'text-muted'}`}>
-                  {correctionForm.reason.trim().length}/5 characters minimum {correctionForm.reason.trim().length >= 5 ? '✓' : ''}
+                <span className={`extra-small d-inline-flex align-items-center gap-1 ${correctionForm.reason.trim().length >= 5 ? 'text-success fw-bold' : 'text-muted'}`}>
+                  <span>{correctionForm.reason.trim().length}/5 characters minimum</span>
+                  {correctionForm.reason.trim().length >= 5 && <LuCheck size={12} aria-hidden="true" />}
                 </span>
               </div>
               <Form.Control
@@ -2001,8 +2004,9 @@ function Attendance() {
             <Form.Group className="mb-3">
               <div className="d-flex justify-content-between align-items-center mb-1">
                 <Form.Label htmlFor="reg-reason" className="fw-bold text-danger mb-0">Reason (min 5 chars) *</Form.Label>
-                <span className={`extra-small ${regForm.reason.trim().length >= 5 ? 'text-success fw-bold' : 'text-muted'}`}>
-                  {regForm.reason.trim().length}/5 characters minimum {regForm.reason.trim().length >= 5 ? '✓' : ''}
+                <span className={`extra-small d-inline-flex align-items-center gap-1 ${regForm.reason.trim().length >= 5 ? 'text-success fw-bold' : 'text-muted'}`}>
+                  <span>{regForm.reason.trim().length}/5 characters minimum</span>
+                  {regForm.reason.trim().length >= 5 && <LuCheck size={12} aria-hidden="true" />}
                 </span>
               </div>
               <Form.Control

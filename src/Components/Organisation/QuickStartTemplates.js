@@ -42,7 +42,7 @@ const QuickStartTemplates = ({
           ) : (
             <>
               <FaBolt className="me-1 qst-bolt-icon" />
-              Quick Actions
+              <span>Quick Templates</span>
             </>
           )}
         </Dropdown.Toggle>

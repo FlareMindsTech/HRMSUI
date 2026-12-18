@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuWallet, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
@@ -10,7 +12,6 @@ import {
 } from "react-bootstrap";
 import {
   FaMoneyCheckAlt,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaUserTie,
@@ -29,7 +30,7 @@ import {
 import { useSelector } from 'react-redux';
 import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
 import PaginationBar from "../Common/PaginationBar";
-import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import EmptyState from "../Common/EmptyState";
 import DataTable from "../Common/DataTable";
 import SearchInput from "../Common/SearchInput";
@@ -50,8 +51,6 @@ function CostCentersSection({ lockedBranchId }) {
   const [employees, setEmployees] = useState([]);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   // Search & Filter
   const [search, setSearch] = useState("");
@@ -98,7 +97,6 @@ function CostCentersSection({ lockedBranchId }) {
   const loadCostCenters = useCallback(async () => {
     try {
       setLoading(true);
-      setError("");
       const params = {
         page,
         limit: 10,
@@ -116,7 +114,7 @@ function CostCentersSection({ lockedBranchId }) {
         }
       }
     } catch (err) {
-      setError(err.message || "Failed to load cost centers");
+      toast.error("Failed to load cost centers", err.message || "Failed to load cost centers");
     } finally {
       setLoading(false);
     }
@@ -209,14 +207,13 @@ function CostCentersSection({ lockedBranchId }) {
 
       if (editingCC) {
         const res = await updateCostCenter(editingCC._id, payload);
-        setSuccess(res.message || "Cost center updated successfully");
+        toast.success("Cost center updated", res.message || "Cost center updated successfully");
       } else {
         const res = await createCostCenter(payload);
-        setSuccess(res.message || "Cost center created successfully");
+        toast.success("Cost center created", res.message || "Cost center created successfully");
       }
       setShowModal(false);
       loadCostCenters();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setModalError(err.message || "Failed to save cost center");
     } finally {
@@ -228,12 +225,11 @@ function CostCentersSection({ lockedBranchId }) {
     try {
       setModalLoading(true);
       const res = await deleteCostCenter(deletingId);
-      setSuccess(res.message || "Cost center deleted successfully");
+      toast.success("Cost center deleted", res.message || "Cost center deleted successfully");
       setShowDeleteModal(false);
       loadCostCenters();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
-      setError(err.message || "Failed to delete cost center");
+      toast.error("Failed to delete cost center", err.message || "Failed to delete cost center");
       setShowDeleteModal(false);
     } finally {
       setModalLoading(false);
@@ -243,24 +239,24 @@ function CostCentersSection({ lockedBranchId }) {
   return (
     <div className="org-section-container cost-centers-section">
       {/* ── Section Header ── */}
-      <div className="org-section-header cost-centers-section-header">
-        <div>
-          <h3 className="org-section-title">
-            <FaMoneyCheckAlt className="text-success me-2" /> Cost Centers & Budgets
-          </h3>
-          <p className="org-section-sub">
-            Track operational spending units, budget allocations, and accounting ledger center tags.
-          </p>
-        </div>
-        {canCreate && (
-          <Button variant="success" className="org-action-btn cost-centers-header-action" onClick={handleOpenCreate}>
-            <FaPlus className="me-2" /> Add Cost Center
-          </Button>
-        )}
-      </div>
-
-      <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
-      <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
+      <PageHeader
+        title="Cost Centers & Budgets"
+        subtitle="Optional. Tag departments and employees to a cost center to split salary and expense costs in finance reports. You can skip this until you use payroll."
+        icon={<LuWallet size={20} />}
+        actions={
+          canCreate ? (
+            <Button
+              variant="primary"
+              size="sm"
+              className="org-action-btn cost-centers-header-action"
+              onClick={handleOpenCreate}
+            >
+              <LuPlus size={14} aria-hidden="true" />
+              <span>Add Cost Center</span>
+            </Button>
+          ) : null
+        }
+      />
 
       {/* ── Filters & Search ── */}
       <Card className="org-filter-card mb-3">

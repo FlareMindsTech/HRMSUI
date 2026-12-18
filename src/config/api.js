@@ -96,6 +96,7 @@ export const setBranchHeaderProvider = (fn) => {
 // create a module cycle. Owners with store access register handlers.) ----
 let unauthorizedHandler = null;
 let unauthorizedNotified = false;
+let loginRecoveryInProgress = false;
 let branchMismatchHandler = null;
 
 const dispatchServerUnavailable = (detail) => {
@@ -119,6 +120,66 @@ export const setBranchMismatchHandler = (fn) => {
 };
 
 const AUTH_OWNED_PATHS = ['/auth/login', '/auth/me', '/user/logout'];
+
+// Forced password-change / revoked-login recovery. Kept side-effect-only and
+// free of slice imports so this module never creates a circular dependency.
+export const LOGIN_ACCESS_CHANGED_MESSAGE =
+  'Your login access was changed. Please sign in again.';
+
+const SESSION_KEYS = [
+  'user',
+  'isAuthenticated',
+  'tenantId',
+  'organizationId',
+  'branchId',
+  'selectedBranchId',
+  'cached_org_profile',
+  'cached_user_profile',
+];
+
+const clearStoredSession = () => {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    SESSION_KEYS.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // Storage may be unavailable; the redirect still resets the app.
+  }
+};
+
+const redirectToLoginWithNotice = (message) => {
+  // Concurrent failing requests must not stack duplicate login notices/toasts.
+  if (loginRecoveryInProgress) return;
+  loginRecoveryInProgress = true;
+  clearStoredSession();
+  try {
+    sessionStorage.setItem('hrms_login_notice', message);
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window === 'undefined') return;
+  if (window.location.pathname === '/login') {
+    window.dispatchEvent(new CustomEvent('hrms:login-notice', { detail: message }));
+  } else {
+    window.location.assign('/login');
+  }
+};
+
+const redirectToForcedPasswordChange = () => {
+  try {
+    const cachedUser = JSON.parse(localStorage.getItem('user') || 'null');
+    if (cachedUser && typeof cachedUser === 'object') {
+      localStorage.setItem(
+        'user',
+        JSON.stringify({ ...cachedUser, mustChangePassword: true })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined' && window.location.pathname !== '/change-password') {
+    window.location.assign('/change-password');
+  }
+};
 
 // Called on an authenticated 401. Single-flight: concurrent 401s notify
 // once; the flag resets on the next successful response so a later,
@@ -219,6 +280,19 @@ export const apiFetch = async (path, options = {}, isRetry = false) => {
     // later, unrelated expiry can still trigger recovery.
     if (res.ok) {
       unauthorizedNotified = false;
+      loginRecoveryInProgress = false;
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    // Centralized machine-readable auth/password recovery. These responses
+    // carry explicit codes and must not fall through to the generic 401 logout.
+    const errorCode = data?.code;
+    if (errorCode === 'LOGIN_ACCESS_REVOKED' || errorCode === 'TOKEN_EXPIRED_PASSWORD_CHANGED') {
+      redirectToLoginWithNotice(LOGIN_ACCESS_CHANGED_MESSAGE);
+      return { ok: res.ok, status: res.status, data };
+    }
+    if (errorCode === 'PASSWORD_CHANGE_REQUIRED') {
+      redirectToForcedPasswordChange();
       return { ok: res.ok, status: res.status, data };
     }
 

@@ -24,6 +24,7 @@ import Login from './view/Login';
 import Signup from './view/Signup';
 import ForgotPassword from './view/ForgotPassword';
 import ResetPassword from './view/ResetPassword';
+import ChangePassword from './view/ChangePassword';
 import NetworkStatusListener from './Components/Common/NetworkStatusListener';
 import './Components/Common/AppModal.css';
 
@@ -59,6 +60,7 @@ const PlatformAuditLogs = lazy(() => import('./Pages/Platform/PlatformAuditLogs'
 const SettingsPage = lazy(() => import('./Pages/Dashboard/SettingsPage'));
 const PeopleTeamsPage = lazy(() => import('./Pages/Dashboard/PeopleTeamsPage'));
 const PeopleHierarchyPage = lazy(() => import('./Pages/Dashboard/PeopleHierarchyPage'));
+const MemberProfilePage = lazy(() => import('./Pages/Dashboard/MemberProfilePage'));
 const RoleBuilder = lazy(() => import('./Pages/Dashboard/RoleBuilder'));
 
 const isAuthError = (payload) => {
@@ -86,6 +88,7 @@ function App() {
   const menus = useSelector(selectAuthMenus);
   const permissions = useSelector(selectAuthPermissions);
   const [booted, setBooted] = useState(false);
+  const mustChangePassword = Boolean(isAuthenticated && user?.mustChangePassword === true);
 
   // Central runtime-401 recovery & dynamic SaaS branding on mount.
   useEffect(() => {
@@ -236,7 +239,9 @@ function App() {
             path="/setup"
             element={
               isAuthenticated ? (
-                nextAction === 'SETUP_ORGANIZATION' ? (
+                mustChangePassword ? (
+                  <Navigate to="/change-password" replace />
+                ) : nextAction === 'SETUP_ORGANIZATION' ? (
                   <Suspense fallback={<div className="p-5 text-center text-muted">Loading setup...</div>}>
                     <InitialSetupPage />
                   </Suspense>
@@ -256,7 +261,9 @@ function App() {
             path="/subscription-renewal"
             element={
               isAuthenticated ? (
-                nextAction === 'RENEW_SUBSCRIPTION' ? (
+                mustChangePassword ? (
+                  <Navigate to="/change-password" replace />
+                ) : nextAction === 'RENEW_SUBSCRIPTION' ? (
                   <Suspense fallback={<div className="p-5 text-center text-muted">Loading renewal...</div>}>
                     <SubscriptionRenewalPage />
                   </Suspense>
@@ -269,12 +276,24 @@ function App() {
             }
           />
 
+          {/* Forced first-login / admin-reset password change */}
+          <Route
+            path="/change-password"
+            element={
+              isAuthenticated ? (
+                <ChangePassword />
+              ) : (
+                <Navigate to="/login" replace />
+              )
+            }
+          />
+
           {/* Public Login & Signup Routes - Always default for unauthenticated users */}
           <Route
             path="/login"
             element={
               isAuthenticated ? (
-                <Navigate to={getAuthenticatedRedirect()} replace />
+                <Navigate to={mustChangePassword ? '/change-password' : getAuthenticatedRedirect()} replace />
               ) : (
                 <Login onLogin={() => handleLogin(true)} initialMode="signin" />
               )
@@ -285,14 +304,20 @@ function App() {
             path="/signup"
             element={
               isAuthenticated ? (
-                <Navigate to={getAuthenticatedRedirect()} replace />
+                <Navigate to={mustChangePassword ? '/change-password' : getAuthenticatedRedirect()} replace />
               ) : (
                 <Signup />
               )
             }
           />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route
+            path="/forgot-password"
+            element={mustChangePassword ? <Navigate to="/change-password" replace /> : <ForgotPassword />}
+          />
+          <Route
+            path="/reset-password"
+            element={mustChangePassword ? <Navigate to="/change-password" replace /> : <ResetPassword />}
+          />
 
           {/* Dedicated Network & Server Error Pages (Publicly accessible) */}
           <Route
@@ -317,6 +342,9 @@ function App() {
 
           {/* Protected Dashboard Routes */}
           {isAuthenticated ? (
+            mustChangePassword ? (
+              <Route path="*" element={<Navigate to="/change-password" replace />} />
+            ) : (
             <Route path="/" element={<AccessBoundary><Layout /></AccessBoundary>}>
               <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
@@ -343,6 +371,7 @@ function App() {
               <Route path="/people" element={<UserManagement initialTab="users" />} />
               <Route path="/people/teams" element={<PeopleTeamsPage />} />
               <Route path="/people/hierarchy" element={<PeopleHierarchyPage />} />
+              <Route path="/people/:id" element={<MemberProfilePage />} />
               <Route path="/roles" element={<UserManagement initialTab="roles" />} />
           <Route path="/roles/create" element={isAuthenticated ? (
             <Suspense fallback={<div className="p-5 text-center text-muted">Loading role...</div>}>
@@ -377,6 +406,7 @@ function App() {
               <Route path="/platform/audit-logs" element={<PlatformAuditLogs />} />
               <Route path="/platform/*" element={<Navigate to="/platform" replace />} />
             </Route>
+            )
           ) : (
             <Route path="*" element={<Navigate to="/login" replace />} />
           )}

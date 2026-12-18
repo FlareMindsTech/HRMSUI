@@ -8,9 +8,11 @@ import {
   FaCheckCircle,
   FaClock,
   FaAward,
+  FaLock,
 } from "react-icons/fa";
 
-const DocumentSummary = ({ docData }) => {
+const DocumentSummary = ({ docData, piiMasked = false }) => {
+  const isMasked = Boolean(piiMasked || docData?.piiMasked);
   const isUnpaid = Boolean(
     docData?.compensationType === "UNPAID" ||
     docData?.isUnpaid ||
@@ -77,8 +79,12 @@ const DocumentSummary = ({ docData }) => {
                 </div>
               </div>
               <div className="d-flex align-items-center justify-content-between mt-auto">
-                <span className="extra-small text-muted">
-                  {isUnpaid ? "Unpaid Engagement" : hasBank && docData?.accountNo ? `•••${String(docData.accountNo).slice(-4)}` : "Salary A/C"}
+                <span className="extra-small text-muted d-flex align-items-center gap-1">
+                  {isUnpaid
+                    ? "Unpaid Engagement"
+                    : hasBank && docData?.accountNo
+                      ? (isMasked ? <><FaLock size={10} /> {docData.accountNo}</> : `•••${String(docData.accountNo).slice(-4)}`)
+                      : "Salary A/C"}
                 </span>
                 {isUnpaid ? (
                   <Badge style={{ backgroundColor: "#ECFDF5", color: "#065F46", border: "1px solid #A7F3D0" }} className="extra-small rounded-pill">
@@ -121,8 +127,14 @@ const DocumentSummary = ({ docData }) => {
                 </div>
               </div>
               <div className="d-flex align-items-center justify-content-between mt-auto">
-                <span className="extra-small text-muted">
-                  {docData?.panNo ? `PAN: ${docData.panNo}` : "Govt IDs"}
+                <span className="extra-small text-muted d-flex align-items-center gap-1">
+                  {isMasked ? (
+                    <><FaLock size={10} /> Hidden: you don&apos;t have permission to view</>
+                  ) : docData?.panNo ? (
+                    `PAN: ${docData.panNo}`
+                  ) : (
+                    "Govt IDs"
+                  )}
                 </span>
                 {hasIdentity ? (
                   <Badge style={{ backgroundColor: "#ECFDF5", color: "#065F46", border: "1px solid #A7F3D0" }} className="extra-small rounded-pill">
@@ -161,8 +173,8 @@ const DocumentSummary = ({ docData }) => {
                 </div>
               </div>
               <div className="d-flex align-items-center justify-content-between mt-auto">
-                <span className="extra-small text-muted">
-                  {docData?.uanNo ? `UAN: ${docData.uanNo}` : "EPF / ESI"}
+                <span className="extra-small text-muted d-flex align-items-center gap-1">
+                  {docData?.uanNo ? (isMasked ? <><FaLock size={10} /> {docData.uanNo}</> : `UAN: ${docData.uanNo}`) : "EPF / ESI"}
                 </span>
                 {hasStatutory ? (
                   <Badge style={{ backgroundColor: "#ECFDF5", color: "#065F46", border: "1px solid #A7F3D0" }} className="extra-small rounded-pill">

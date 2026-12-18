@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuBriefcase, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
@@ -247,27 +249,24 @@ function DesignationsSection({ lockedBranchId }) {
   return (
     <div className="org-sub-section designations-section">
       {/* ── Section Header ── */}
-      <div className="designations-section-header d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <div>
-          <h4 className="fw-bold mb-1 d-flex align-items-center gap-2">
-            <FaUserTag className="text-success" />
-            Designations & Job Titles
-          </h4>
-          <p className="text-muted small mb-0">
-            Define standardized organizational roles, hierarchy levels, and assign to departments.
-          </p>
-        </div>
-        {canCreate && (
-          <Button
-            variant="success"
-            size="sm"
-            className="d-flex align-items-center gap-1 shadow-sm designations-header-action"
-            onClick={handleOpenCreate}
-          >
-            <FaPlus size={11} /> Add Designation
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="Designations & Job Titles"
+        subtitle="Define standardized organizational roles, hierarchy levels, and assign to departments."
+        icon={<LuBriefcase size={20} />}
+        actions={
+          canCreate ? (
+            <Button
+              variant="primary"
+              size="sm"
+              className="designations-header-action"
+              onClick={handleOpenCreate}
+            >
+              <LuPlus size={14} aria-hidden="true" />
+              <span>Add Designation</span>
+            </Button>
+          ) : null
+        }
+      />
 
       {/* ── Alerts ── */}
       <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
@@ -507,7 +506,7 @@ function DesignationsSection({ lockedBranchId }) {
               titleClassName="mb-2"
               actionLabel={canCreate ? "Add First Designation" : undefined}
               onAction={handleOpenCreate}
-              actionVariant="outline-success"
+              actionVariant="primary"
               actionIcon={<FaPlus className="me-1" />}
             />
           }

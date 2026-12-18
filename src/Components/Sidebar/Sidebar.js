@@ -128,6 +128,7 @@ const NAV_SECTIONS = {
       },
       {
         header: 'FINANCE MASTERS',
+        badge: 'Optional',
         items: [
           { name: 'Cost Centers', path: '/organisation/cost-centers', icon: MdAttachMoney },
           { name: 'Financial Years', path: '/organisation/financial-years', icon: MdAccountBalance },
@@ -558,6 +559,7 @@ export default function Sidebar({
       if (group.header) {
         links.push({
           name: group.header,
+          badge: group.badge || null,
           isSectionHeader: true,
         });
       }
@@ -770,7 +772,10 @@ export default function Sidebar({
                 key={`section-${link.name}-${index}`}
                 className="th-sb-section-label"
               >
-                {link.name}
+                <span>{link.name}</span>
+                {link.badge ? (
+                  <span className="th-sb-section-badge">{link.badge}</span>
+                ) : null}
               </li>
             );
           }

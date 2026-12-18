@@ -25,6 +25,14 @@ import {
 } from 'react-icons/fa';
 import { FiArrowUpRight } from 'react-icons/fi';
 import {
+  LuActivity,
+  LuArrowRight,
+  LuCircle,
+  LuFolder,
+  LuLayers,
+  LuPlus,
+} from 'react-icons/lu';
+import {
   logTime,
   getTimeLogsByTask,
   updateTimeLog
@@ -1611,7 +1619,10 @@ function ProjectManagement() {
                               <span className="pm-sprint-item-dates">
                                 {sprint.startDate ? `${formatDate(sprint.startDate)} – ${formatDate(sprint.endDate)}` : 'Active Sprint'}
                               </span>
-                              <span className="pm-sprint-item-link">View Sprints →</span>
+                              <span className="pm-sprint-item-link d-inline-flex align-items-center gap-1">
+                                <span>View Sprints</span>
+                                <LuArrowRight size={13} aria-hidden="true" />
+                              </span>
                             </div>
                           </div>
                         ))}
@@ -1654,12 +1665,12 @@ function ProjectManagement() {
                   {filteredProjects.length > 0 ? (
                     <div className="pm-project-mini-list">
                       {filteredProjects.slice(0, 6).map((item, idx) => {
-                        const symbols = ['///', '●', '✚', '◑', '❖', '◈'];
+                        const ProjectBadgeIcons = [LuLayers, LuCircle, LuPlus, LuActivity, LuFolder, LuLayers];
                         const bgs = ['#EAF0FC', '#E6F6F0', '#FEF3F2', '#FFFBEB', '#F3E8FF', '#ECFDF5'];
                         const cols = ['#2563EB', '#059669', '#E11D48', '#D97706', '#9333EA', '#10B981'];
                         const iconBg = bgs[idx % bgs.length];
                         const iconCol = cols[idx % cols.length];
-                        const symbol = symbols[idx % symbols.length];
+                        const BadgeIcon = ProjectBadgeIcons[idx % ProjectBadgeIcons.length];
 
                         return (
                           <div
@@ -1668,7 +1679,7 @@ function ProjectManagement() {
                             onClick={() => selectProject(item)}
                           >
                             <div className="pm-mini-badge-icon" style={{ backgroundColor: iconBg, color: iconCol, fontWeight: 'bold' }}>
-                              {symbol}
+                              <BadgeIcon size={14} aria-hidden="true" />
                             </div>
                             <div className="flex-grow-1 min-w-0">
                               <p className="pm-mini-project-name text-truncate">{item.projectName}</p>
@@ -2699,13 +2710,19 @@ function ProjectManagement() {
                                     }}
                                     title="Go to project"
                                   >
-                                    📁 {projName}
+                                    <LuFolder size={12} className="me-1" aria-hidden="true" />
+                                    <span>{projName}</span>
                                   </Badge>
                                 </div>
                               </td>
                               <td>
-                                <span className="text-muted micro-text">
-                                  {sprintName ? `🏃 ${sprintName}` : 'Backlog'}
+                                <span className="text-muted micro-text d-inline-flex align-items-center gap-1">
+                                  {sprintName ? (
+                                    <>
+                                      <LuActivity size={12} aria-hidden="true" />
+                                      <span>{sprintName}</span>
+                                    </>
+                                  ) : 'Backlog'}
                                 </span>
                               </td>
                               <td>{getPriorityBadge(task.priority)}</td>
@@ -3420,7 +3437,10 @@ function ProjectManagement() {
                       color: 'var(--color-primary-dark)',
                     }}
                   >
-                    Open Workspace →
+                    <span className="d-inline-flex align-items-center gap-1">
+                      <span>Open Workspace</span>
+                      <LuArrowRight size={13} aria-hidden="true" />
+                    </span>
                   </Button>
                 </div>
               ))}

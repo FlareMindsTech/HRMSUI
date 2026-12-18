@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import Button from "../Common/Button";
 import { Card, Form, Row, Col, Badge } from "react-bootstrap";
-import { FaFileContract, FaCheck, FaSave } from "react-icons/fa";
+import { FaFileContract, FaCheck, FaSave, FaLock } from "react-icons/fa";
 
 const StatutoryDetailsCard = ({
   data,
@@ -10,8 +10,10 @@ const StatutoryDetailsCard = ({
   onSave,
   saving,
   errors: externalErrors = {},
+  piiMasked = false,
 }) => {
   const [errors, setErrors] = useState({});
+  const isMasked = Boolean(piiMasked || data?.piiMasked);
 
   const displayErrors = { ...errors, ...externalErrors };
 
@@ -83,7 +85,13 @@ const StatutoryDetailsCard = ({
       </Card.Header>
 
       <Card.Body className="p-4">
-        {isEditMode ? (
+        {isMasked && (
+          <div className="p-2.5 mb-3 rounded-3 border bg-light extra-small text-muted d-flex align-items-center gap-2">
+            <FaLock className="text-secondary flex-shrink-0" />
+            <span>Hidden: you don&apos;t have permission to view. Statutory identifiers are masked and read-only.</span>
+          </div>
+        )}
+        {isEditMode && !isMasked ? (
           <div>
             <Row className="g-3 mb-3">
               <Col md={4} xs={12}>

@@ -27,6 +27,7 @@ import {
 } from "react-icons/fa";
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthUser, useHasPermission } from '../../redux/slices/authSlice';
+import { formatFinancialYearPeriod } from '../../utils/employeeDisplay';
 import {
   fetchOrgResource,
   invalidateOrgResource,
@@ -569,28 +570,7 @@ function Organisation() {
 
   return (
     <PageShell className="org-dashboard-container">
-      {isMasterWorkspaceView ? (
-        <div
-          className="d-flex align-items-center justify-content-between gap-3 flex-wrap"
-          style={{ marginBottom: "14px" }}
-        >
-          <div
-            style={{
-              fontSize: "11px",
-              fontWeight: 700,
-              letterSpacing: "0.08em",
-              color: "#64748B",
-              textTransform: "uppercase",
-            }}
-          >
-            ORGANIZATION{activeTabObj ? `  /  ${activeTabObj.label.toUpperCase()}` : ""}
-          </div>
-
-          <div className="d-flex align-items-center flex-shrink-0">
-            {quickActionsMenu(true)}
-          </div>
-        </div>
-      ) : (
+      {isMasterWorkspaceView ? null : (
         <>
           {/* ── 1. TOP EXECUTIVE HEADER BAR (Company Overview / Profile Only) ── */}
           <div className="org-greeting-header-bar">
@@ -682,8 +662,8 @@ function Organisation() {
                       <h1 className="org-hero-org-name">
                         {getStr(orgData.displayName || orgData.organizationName, "Organization")}
                       </h1>
-                      <span className="org-verified-badge" title="Verified SaaS Tenant Organization">
-                        <FaCheckCircle className="org-hero-check-badge text-success" /> Verified Tenant
+                      <span className="org-verified-badge" title="Active organization account">
+                        <FaCheckCircle className="org-hero-check-badge text-success" /> Active account
                       </span>
                       {getStr(orgData.status) && (
                         <span className="org-hero-pill-status">
@@ -795,7 +775,7 @@ function Organisation() {
                   <div className="org-hero-quick-meta">
                     <div className="org-hero-meta-item">
                       <span className="org-hero-meta-label">Financial Year</span>
-                      <span className="org-hero-meta-val">{getStr(orgData.financialYearStart, "04-01")}</span>
+                      <span className="org-hero-meta-val">{formatFinancialYearPeriod(getStr(orgData.financialYearStart, "04-01"))}</span>
                     </div>
                     <div className="org-hero-meta-divider" />
                     <div className="org-hero-meta-item">

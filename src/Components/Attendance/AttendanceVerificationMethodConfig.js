@@ -59,9 +59,9 @@ const AttendanceVerificationMethodConfig = ({
   const [locations, setLocations] = useState([]);
   const [loadingLocations, setLoadingLocations] = useState(false);
 
-  // Fetch office locations for Geofence preview when GEOFENCE or BOTH is active
+  // Fetch office locations for Geofence preview when GEOFENCE, BOTH, or ANY is active
   useEffect(() => {
-    if (value !== "GEOFENCE" && value !== "BOTH") return;
+    if (value !== "GEOFENCE" && value !== "BOTH" && value !== "ANY") return;
 
     let isMounted = true;
     const loadOfficeLocations = async () => {
@@ -213,8 +213,8 @@ const AttendanceVerificationMethodConfig = ({
   };
 
   const allowedIps = Array.isArray(staticIp?.allowedIps) ? staticIp.allowedIps : [];
-  const showGeofenceSection = value === "GEOFENCE" || value === "BOTH";
-  const showWifiSection = value === "STATIC_IP" || value === "BOTH";
+  const showGeofenceSection = value === "GEOFENCE" || value === "BOTH" || value === "ANY";
+  const showWifiSection = value === "STATIC_IP" || value === "BOTH" || value === "ANY";
 
   const latNum = Number(geofence?.latitude);
   const lonNum = Number(geofence?.longitude);
@@ -546,14 +546,14 @@ const AttendanceVerificationMethodConfig = ({
         </div>
       )}
 
-      {/* ── ANY (ALTERNATIVE PERMITTED METHODS) SECTION ── */}
+      {/* ── ANY (EITHER WI-FI OR LOCATION) SECTION ── */}
       {value === "ANY" && (
-        <div className="verification-detail-panel">
+        <div className="verification-detail-panel mt-2">
           <div className="verification-detail-panel-title">
-            <FaCheckCircle className="text-success" /> Any Permitted Method (Network or Location)
+            <FaCheckCircle className="text-success" /> Either Wi-Fi or Location
           </div>
           <div className="verification-detail-panel-desc mb-0">
-            Attendance check-ins succeed if either the registered Office Network (Static IP) or the Geofence location boundary check passes.
+            Configure at least one option above (Office Wi-Fi IP or Office Geofence). Employees succeed when either check passes.
           </div>
         </div>
       )}

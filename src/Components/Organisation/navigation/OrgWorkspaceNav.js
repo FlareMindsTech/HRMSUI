@@ -1,4 +1,5 @@
 import React from "react";
+import { LuArrowUpRight } from "react-icons/lu";
 
 /**
  * One navigation component for BOTH the Organisation workspace and the Branch
@@ -60,7 +61,7 @@ export default function OrgWorkspaceNav({ groups, activeKey, onSelect, heading, 
                     >
                       {Icon && <Icon className="ows-item-icon" aria-hidden="true" />}
                       <span className="ows-item-label">{t.label}</span>
-                      {t.to && <span className="ows-item-ext" aria-hidden="true">↗</span>}
+                      {t.to && <LuArrowUpRight size={12} className="ows-item-ext" aria-hidden="true" />}
                       {badge !== undefined && badge !== null && (
                         <span className="ows-item-badge">{badge}</span>
                       )}

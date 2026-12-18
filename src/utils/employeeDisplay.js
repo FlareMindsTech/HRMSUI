@@ -120,3 +120,34 @@ export const extractUniqueEmployeeRoles = (employees = []) => {
     return a.priority - b.priority || a.label.localeCompare(b.label);
   });
 };
+
+const FY_MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/**
+ * Formats stored financial year start (`"04-01"`, `"01-01"`, etc.) as a
+ * human-readable month range such as `"April – March"` or `"January – December"`.
+ */
+export const formatFinancialYearPeriod = (rawStart = "04-01") => {
+  const str = String(rawStart || "04-01").trim();
+  const match = str.match(/^(\d{1,2})(?:[-/]\d{1,2})?$/);
+  const startMonthNum = match ? parseInt(match[1], 10) : 4;
+  const startIdx =
+    Number.isFinite(startMonthNum) && startMonthNum >= 1 && startMonthNum <= 12
+      ? startMonthNum - 1
+      : 3;
+  const endIdx = (startIdx + 11) % 12;
+  return `${FY_MONTHS[startIdx]} – ${FY_MONTHS[endIdx]}`;
+};

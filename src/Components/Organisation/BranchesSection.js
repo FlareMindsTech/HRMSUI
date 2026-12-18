@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
 import { AppModal as Modal } from "../Common/AppModal";
 import {
   Table,
@@ -39,9 +40,9 @@ import {
   FaExclamationTriangle,
   FaThLarge,
   FaList,
-  FaSyncAlt,
   FaUserMinus,
 } from "react-icons/fa";
+import { LuBuilding2, LuX, LuPlus, LuRefreshCw } from "react-icons/lu";
 import { MdGroupAdd } from "react-icons/md";
 import {
   fetchBranches,
@@ -1578,37 +1579,8 @@ export default function BranchesSection({
 
     return (
       <div className="branch-detail-workspace">
-        {/* ── 0. Breadcrumb Trail ── */}
-        <div className="branches-breadcrumbs mb-3">
-          <span
-            className="branches-breadcrumb-link"
-            onClick={onBackToOrg ? onBackToOrg : () => navigate("/organisation")}
-            role="link"
-            tabIndex={0}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (onBackToOrg) onBackToOrg(); else navigate("/organisation"); } }}
-          >
-            Organization Hub
-          </span>
-          <span>/</span>
-          <span
-            className="branches-breadcrumb-link"
-            onClick={handleBackToAllBranches}
-            role="link"
-            tabIndex={0}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleBackToAllBranches(); } }}
-          >
-            Branches Directory
-          </span>
-          <span>/</span>
-          <span className="branches-breadcrumb-current">{b.branchName}</span>
-          <span>/</span>
-          <span className="text-secondary fw-bold text-capitalize">
-            {detailActiveTab.replace(/-/g, " ")}
-          </span>
-        </div>
-
         {/* ── 1. Top Action Bar & Navigation ── */}
-        <div className="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-3">
+        <div className="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-3">
           <div className="d-flex align-items-center gap-3 flex-wrap">
             <Button variant="secondary"
               type="button"
@@ -1996,8 +1968,9 @@ export default function BranchesSection({
                       <h5 className="branch-info-card-title">
                         <FaCalendarWeek className="text-purple" /> Operational Defaults & Schedule
                       </h5>
-                      <span className="branch-status-indicator active">
-                        ● Synced
+                      <span className="branch-status-indicator active d-inline-flex align-items-center gap-1">
+                        <span className="d-inline-block rounded-circle" style={{ width: 6, height: 6, background: "currentColor" }} aria-hidden="true" />
+                        <span>Synced</span>
                       </span>
                     </div>
 
@@ -2261,7 +2234,8 @@ export default function BranchesSection({
                             className={`dept-branch-pill ${!branchMemberDeptFilter ? "active" : ""}`}
                             onClick={() => setBranchMemberDeptFilter("")}
                           >
-                            🏢 All Departments
+                            <LuBuilding2 size={13} aria-hidden="true" />
+                            <span>All Departments</span>
                             <span className="dept-branch-pill-count">{branchMembers.length}</span>
                           </button>
                           {departmentList.map((dept) => (
@@ -2296,8 +2270,9 @@ export default function BranchesSection({
                               className="btn btn-sm btn-link text-muted p-0 me-2"
                               style={{ textDecoration: "none", fontSize: "11px" }}
                               onClick={() => setBranchMemberSearch("")}
+                              aria-label="Clear search"
                             >
-                              ✕
+                              <LuX size={13} aria-hidden="true" />
                             </button>
                           )}
                         </div>
@@ -2778,8 +2753,9 @@ export default function BranchesSection({
                           className="btn btn-sm btn-link text-muted p-0 me-2"
                           style={{ textDecoration: "none", fontSize: "11px" }}
                           onClick={() => setMemberSearch("")}
+                          aria-label="Clear search"
                         >
-                          ✕
+                          <LuX size={13} aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -3077,59 +3053,49 @@ export default function BranchesSection({
   // =========================================================================
   return (
     <div className="branches-workspace">
-      {/* ── 1. Top Header Bar with Breadcrumb ── */}
-      <div className="branches-header-bar">
-        <div>
-          <div className="branches-breadcrumbs">
-            {onBackToOrg ? (
-              <span className="branches-breadcrumb-link" onClick={onBackToOrg} role="link" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onBackToOrg(); } }}>
-                Organization Hub
-              </span>
-            ) : (
-              <span>Organization</span>
-            )}
-            <span>/</span>
-            <span className="branches-breadcrumb-current">Branches Directory</span>
-          </div>
-
-          <div className="branches-header-title-wrap">
-            <h2 className="branches-main-title">Regional Branches</h2>
-            <span className="branches-count-pill">
-              <FaCodeBranch /> {totalBranchesCount} Total ({activeBranchesCount} Active)
-            </span>
-          </div>
-          <p className="branches-header-subtitle">
-            Configure regional office locations, physical workspaces, GPS geofencing perimeters, and branch leadership.
-          </p>
-        </div>
-
-        <div className="branches-header-actions">
-          <Button variant="secondary"
-            type="button"
-            className="branches-btn-secondary"
-            onClick={() => {
-              loadBranches();
-              loadAllOrgBranches();
-              loadAuxData();
-            }}
-            title="Refresh Branch Records"
-            aria-label="Refresh Branch Records"
-          >
-            <FaSyncAlt className={loading ? "fa-spin" : ""} /> Refresh
-          </Button>
-
-          {canCreate && (
-            <Button variant="primary"
+      {/* ── 1. Top Unified Page Header ── */}
+      <PageHeader
+        title="Regional Branches"
+        subtitle="Configure regional office locations, physical workspaces, GPS geofencing perimeters, and branch leadership."
+        icon={<LuBuilding2 size={20} />}
+        badge={
+          <span className="branches-count-pill">
+            <FaCodeBranch size={10} /> {totalBranchesCount} Total ({activeBranchesCount} Active)
+          </span>
+        }
+        actions={
+          <div className="branches-header-actions">
+            <Button variant="outline"
               type="button"
-              className="branches-btn-add"
-              onClick={handleOpenAddBranch}
-              aria-label="Add New Branch"
+              size="sm"
+              className="branches-btn-secondary"
+              onClick={() => {
+                loadBranches();
+                loadAllOrgBranches();
+                loadAuxData();
+              }}
+              title="Refresh Branch Records"
+              aria-label="Refresh Branch Records"
             >
-              <FaPlus /> Add New Branch
+              <LuRefreshCw size={14} className={loading ? "fa-spin" : ""} aria-hidden="true" />
+              <span>Refresh</span>
             </Button>
-          )}
-        </div>
-      </div>
+
+            {canCreate && (
+              <Button variant="primary"
+                type="button"
+                size="sm"
+                className="branches-btn-add"
+                onClick={handleOpenAddBranch}
+                aria-label="Add New Branch"
+              >
+                <LuPlus size={14} aria-hidden="true" />
+                <span>Add New Branch</span>
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       {/* ── 2. KPI Summary Metric Cards ── */}
       <div className="branches-kpi-grid">
@@ -3938,8 +3904,9 @@ export default function BranchesSection({
                         className="btn btn-sm btn-link text-muted p-0 me-2"
                         style={{ textDecoration: "none", fontSize: "11px" }}
                         onClick={() => setMemberSearch("")}
+                        aria-label="Clear search"
                       >
-                        ✕
+                        <LuX size={13} aria-hidden="true" />
                       </button>
                     )}
                   </div>

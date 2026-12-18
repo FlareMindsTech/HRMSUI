@@ -108,6 +108,32 @@ const Login = ({ onLogin, initialMode }) => {
     if (generalError) toast.error('Action required', generalError);
   }, [generalError]);
 
+  // Show a one-time notice after a revoked session / changed login access
+  // sends the user back to sign in.
+  useEffect(() => {
+    let notice = '';
+    try {
+      notice = sessionStorage.getItem('hrms_login_notice') || '';
+      if (notice) sessionStorage.removeItem('hrms_login_notice');
+    } catch {
+      // ignore storage errors
+    }
+    if (notice) setGeneralError(notice);
+
+    const handleLoginNotice = (event) => {
+      const message =
+        event?.detail || 'Your login access was changed. Please sign in again.';
+      try {
+        sessionStorage.removeItem('hrms_login_notice');
+      } catch {
+        // ignore storage errors
+      }
+      setGeneralError(message);
+    };
+    window.addEventListener('hrms:login-notice', handleLoginNotice);
+    return () => window.removeEventListener('hrms:login-notice', handleLoginNotice);
+  }, []);
+
   useEffect(() => {
     if (infoMessage) toast.info('Information', infoMessage);
   }, [infoMessage]);
@@ -697,6 +723,25 @@ const Login = ({ onLogin, initialMode }) => {
                     <h2 className="auth-form-title">Sign in</h2>
                     <div className="auth-form-bar auth-stagger-item stagger-form-1" />
                   </div>
+
+                  {generalError && (
+                    <div
+                      className="auth-stagger-item stagger-form-2"
+                      role="alert"
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: '10px',
+                        border: '1px solid rgba(200, 56, 56, 0.22)',
+                        background: 'rgba(200, 56, 56, 0.08)',
+                        color: '#B42318',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {generalError}
+                    </div>
+                  )}
 
                   {/* Field 1: Username or email */}
                   <div

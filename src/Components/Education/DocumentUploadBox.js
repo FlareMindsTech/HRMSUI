@@ -10,7 +10,7 @@ import {
   FaSyncAlt,
   FaCheckCircle,
 } from "react-icons/fa";
-import { API_BASE_URL } from "../../config/api";
+import { openSecureDocument, downloadSecureDocument } from "../../utils/secureDocument";
 
 function DocumentUploadBox({
   label = "Upload Certificate / Marksheet",
@@ -25,18 +25,6 @@ function DocumentUploadBox({
   compact = false,
 }) {
   const fileInputRef = useRef(null);
-
-  // Format document URL if relative
-  const getFullUrl = (url) => {
-    if (!url) return "";
-    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:") || url.startsWith("data:")) {
-      return url;
-    }
-    const base = API_BASE_URL.replace(/\/api\/?$/, "");
-    return `${base}/${url.replace(/^\/+/, "")}`;
-  };
-
-  const fullDocUrl = getFullUrl(docUrl);
 
   const getDocVisual = (urlOrName = "") => {
     const lower = urlOrName.toLowerCase();
@@ -107,10 +95,10 @@ function DocumentUploadBox({
               {file || docUrl ? (
                 getDocVisual(activeName).icon
               ) : (
-                <FaFileUpload size={15} />
+                <span aria-hidden="true" style={{ fontSize: "14px", lineHeight: 1 }}>{"\uD83D\uDCCE"}</span>
               )}
             </span>
-            <span className="small fw-semibold text-dark text-nowrap">
+            <span className="small fw-medium text-dark text-nowrap">
               {label}
               {required && <span className="text-danger ms-1">*</span>}
             </span>
@@ -121,17 +109,16 @@ function DocumentUploadBox({
               </span>
             ) : (
               <span className="extra-small text-muted text-truncate d-none d-sm-inline">
-                PDF, JPG, PNG · Max 10MB
+                &middot; PDF/JPG/PNG up to 10 MB
               </span>
             )}
           </div>
 
           <div className="edu-compact-upload-actions">
             {!file && docUrl && (
-              <a
-                href={fullDocUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => openSecureDocument(docUrl, { title: label })}
                 className="btn btn-sm d-inline-flex align-items-center"
                 style={{
                   fontSize: "12px",
@@ -146,7 +133,7 @@ function DocumentUploadBox({
                 }}
               >
                 <FaEye size={11} /> View
-              </a>
+              </button>
             )}
             <button
               type="button"
@@ -163,8 +150,8 @@ function DocumentUploadBox({
               }}
               onClick={() => fileInputRef.current?.click()}
             >
-              {file || docUrl ? <FaSyncAlt size={10} /> : <FaFileUpload size={11} />}
-              {file || docUrl ? "Replace" : "Choose File"}
+              {file || docUrl ? <FaSyncAlt size={10} /> : null}
+              {file || docUrl ? "Replace" : "Choose file"}
             </button>
             {(file || (docUrl && onFileRemove)) && onFileRemove && (
               <button
@@ -450,10 +437,9 @@ function DocumentUploadBox({
                 className="d-flex align-items-center flex-shrink-0"
                 style={{ gap: "8px" }}
               >
-                <a
-                  href={fullDocUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => openSecureDocument(docUrl, { title: label })}
                   className="btn btn-sm d-inline-flex align-items-center transition-all"
                   style={{
                     fontSize: "12px",
@@ -468,12 +454,10 @@ function DocumentUploadBox({
                   }}
                 >
                   <FaEye size={12} /> View
-                </a>
-                <a
-                  href={fullDocUrl}
-                  download
-                  target="_blank"
-                  rel="noopener noreferrer"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadSecureDocument(docUrl, file?.name || label || "certificate")}
                   className="btn btn-sm d-inline-flex align-items-center transition-all"
                   style={{
                     fontSize: "12px",
@@ -488,7 +472,7 @@ function DocumentUploadBox({
                   }}
                 >
                   <FaDownload size={11} /> Download
-                </a>
+                </button>
                 <button
                   type="button"
                   className="btn btn-sm d-inline-flex align-items-center transition-all"

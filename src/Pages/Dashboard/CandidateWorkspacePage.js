@@ -5,44 +5,55 @@ import {
   Alert,
   Badge,
   Card,
+  Dropdown,
   Form,
   InputGroup,
+  Table,
 } from "react-bootstrap";
 import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
-  FaArrowLeft,
-  FaCheck,
-  FaCheckCircle,
-  FaCheckDouble,
-  FaExclamationTriangle,
-  FaEdit,
-  FaPlay,
-  FaUserCheck,
-  FaKey,
-  FaPlus,
-  FaTrash,
-  FaFileAlt,
-  FaExternalLinkAlt,
-  FaShieldAlt,
-  FaBuilding,
-  FaUser,
-  FaHome,
-  FaUsers,
-  FaGraduationCap,
-  FaBriefcase,
-  FaMoneyBillWave,
-  FaUniversity,
-  FaEye,
-  FaEyeSlash,
-  FaSyncAlt,
-  FaLock,
-  FaUpload,
-} from "react-icons/fa";
+  LuArrowLeft,
+  LuArrowRight,
+  LuTriangleAlert,
+  LuBriefcase,
+  LuBuilding2,
+  LuCalendar,
+  LuCheck,
+  LuCircleCheck,
+  LuCopy,
+  LuPencil,
+  LuExternalLink,
+  LuEye,
+  LuEyeOff,
+  LuFileText,
+  LuHouse,
+  LuKey,
+  LuBanknote,
+  LuLandmark,
+  LuLock,
+  LuMail,
+  LuMinus,
+  LuEllipsis,
+  LuPlus,
+  LuRefreshCw,
+  LuShuffle,
+  LuTrash2,
+  LuUpload,
+  LuUser,
+  LuUsers,
+} from "react-icons/lu";
 import PageShell from "../../Components/Common/PageShell";
 import Button from "../../Components/Common/Button";
-import LoadingSpinner from "../../Components/Common/LoadingSpinner";
 import { toast } from "../../Components/Common/StateToast";
-import { API_BASE_URL, authHeaders } from "../../config/api";
+import {
+  resolveOnboardingStage,
+  getAvatarTint,
+  toTitleCase,
+} from "../../utils/onboardingStage";
+import {
+  WORK_TYPE_OPTIONS,
+  deriveWorkTypeFromMember,
+} from "../../utils/attendanceWorkType";
 import {
   selectAuthUser,
   useHasPermission,
@@ -63,9 +74,14 @@ import {
   provisionOnboardingAccount,
   fetchOnboardingPolicy,
   uploadSystemDocument,
+  verifyOnboardingDocument,
+  rejectOnboardingDocument,
   resolveBackendFileUrl,
 } from "../../Api/Hr/hr";
+import { fetchSetupChecklist } from "../../services/organizationService";
 import { provisionUserAccount } from "../../services/rbacService";
+import { generateTemporaryPassword, isValidPassword } from "../../utils/passwordPolicy";
+import { openSecureDocument, fetchSecureDocumentBlobUrl } from "../../utils/secureDocument";
 import "./CandidateWorkspacePage.css";
 
 const formatDate = (val) => {
@@ -89,25 +105,30 @@ const maskAccount = (num) => {
   return `${"•".repeat(Math.max(4, s.length - 4))}${s.slice(-4)}`;
 };
 
-const isCloudStorageUrl = (url = "") =>
-  /^https?:\/\/[^/]*(b-cdn\.net|storage\.bunnycdn\.com|cloudinary\.com)/i.test(String(url));
-
-const fetchProtectedPreviewBlob = async (fileUrl) => {
-  if (!fileUrl) return "";
-  try {
-    const endpoint = `${API_BASE_URL || ""}/document/view-file?url=${encodeURIComponent(fileUrl)}`;
-    const res = await fetch(endpoint, {
-      method: "GET",
-      headers: authHeaders("/document/view-file"),
-    });
-    if (!res.ok) return "";
-    const blob = await res.blob();
-    if (!blob || blob.size === 0) return "";
-    return URL.createObjectURL(blob);
-  } catch {
-    return "";
+const formatVerifierName = (completedBy) => {
+  if (!completedBy) return "HR";
+  if (typeof completedBy === "object") {
+    return completedBy.name || completedBy.email || "HR";
   }
+  return String(completedBy);
 };
+
+const SECTION_KEY_TO_WIZARD_TAB = {
+  personal: "personal",
+  companyRole: "professional",
+  professional: "professional",
+  salary: "compensation",
+  compensation: "compensation",
+  bankStatutory: "documents",
+  documents: "documents",
+  address: "address",
+  family: "family",
+  education: "education",
+  experience: "experience",
+};
+
+const mapSectionToWizardTab = (key) =>
+  SECTION_KEY_TO_WIZARD_TAB[String(key || "").trim()] || "personal";
 
 function KVItem({ label, value, full = false }) {
   const isEmpty = value === undefined || value === null || String(value).trim() === "";
@@ -147,17 +168,41 @@ function CandidateWorkspacePage() {
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [coreSetupState, setCoreSetupState] = useState({
+    loaded: false,
+    coreReady: true,
+    requiredCompletedCount: 4,
+    requiredTotalCount: 4,
+    missingLabels: [],
+  });
   const [candidate, setCandidate] = useState(null);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const requested = new URLSearchParams(window.location.search).get("tab");
+      return ["overview", "compliance", "checklist"].includes(requested)
+        ? requested
+        : "overview";
+    } catch {
+      return "overview";
+    }
+  });
 
   // Stage actions state
   const [validating, setValidating] = useState(false);
   const [activating, setActivating] = useState(false);
   const [activationErrors, setActivationErrors] = useState([]);
 
-  // Checklist state
+  // Checklist & Document verification state
   const [customChecklistLabel, setCustomChecklistLabel] = useState("");
-  const checklistSeqRef = useRef({ global: 0, byKey: {} });
+  const [checklistBusyKey, setChecklistBusyKey] = useState("");
+  const [naModalItem, setNaModalItem] = useState(null);
+  const [naReasonText, setNaReasonText] = useState("");
+  const [naModalError, setNaModalError] = useState("");
+  const [showUncheckAllConfirm, setShowUncheckAllConfirm] = useState(false);
+  const [rejectDocTarget, setRejectDocTarget] = useState(null);
+  const [rejectReasonText, setRejectReasonText] = useState("");
+  const [docActionBusyId, setDocActionBusyId] = useState("");
+  const quickDocUploadInputRef = useRef(null);
 
   // Provision login modal state
   const [showProvisionModal, setShowProvisionModal] = useState(false);
@@ -214,6 +259,29 @@ function CandidateWorkspacePage() {
   useEffect(() => {
     loadWorkspace();
     dispatch(fetchAccessMasters()).catch(() => null);
+    fetchSetupChecklist()
+      .then((data) => {
+        const modules = Array.isArray(data?.modules) ? data.modules : [];
+        const reqModules = modules.filter((m) => m?.required !== false);
+        const missing = reqModules.filter((m) => !m?.done);
+        setCoreSetupState({
+          loaded: true,
+          coreReady:
+            typeof data?.coreReady === "boolean"
+              ? data.coreReady
+              : missing.length === 0,
+          requiredCompletedCount:
+            typeof data?.requiredCompletedCount === "number"
+              ? data.requiredCompletedCount
+              : reqModules.filter((m) => m?.done).length,
+          requiredTotalCount:
+            typeof data?.requiredTotalCount === "number"
+              ? data.requiredTotalCount
+              : reqModules.length || 4,
+          missingLabels: missing.map((m) => m.label),
+        });
+      })
+      .catch(() => null);
   }, [loadWorkspace, dispatch]);
 
   const emp = useMemo(() => {
@@ -228,7 +296,8 @@ function CandidateWorkspacePage() {
   const fullName = useMemo(() => {
     const first = profile.personal?.firstName || emp.firstName || "";
     const last = profile.personal?.lastName || emp.lastName || "";
-    return `${first} ${last}`.trim() || candidate?.name || "Candidate";
+    const raw = `${first} ${last}`.trim() || candidate?.name || "Candidate";
+    return toTitleCase(raw);
   }, [profile.personal, emp, candidate?.name]);
 
   const avatarSrc = resolveBackendFileUrl(
@@ -269,12 +338,19 @@ function CandidateWorkspacePage() {
   }, [resolvedAvatarSrc]);
 
   const handleAvatarError = useCallback(async () => {
-    if (!avatarTriedProxy && isCloudStorageUrl(avatarSrc)) {
+    if (
+      !avatarTriedProxy &&
+      /^https?:\/\/[^/]*(b-cdn\.net|storage\.bunnycdn\.com|cloudinary\.com)/i.test(String(avatarSrc))
+    ) {
       setAvatarTriedProxy(true);
-      const blobUrl = await fetchProtectedPreviewBlob(avatarSrc);
-      if (blobUrl) {
-        setResolvedAvatarSrc(blobUrl);
-        return;
+      try {
+        const blobUrl = await fetchSecureDocumentBlobUrl(avatarSrc, { title: "Avatar" });
+        if (blobUrl) {
+          setResolvedAvatarSrc(blobUrl);
+          return;
+        }
+      } catch {
+        // fall through to avatarFailed
       }
     }
     setAvatarFailed(true);
@@ -303,28 +379,19 @@ function CandidateWorkspacePage() {
     const directUrl = resolveBackendFileUrl(
       previewDoc.url || previewDoc.fileUrl || previewDoc.path
     );
-    const lowerHint = `${directUrl} ${previewDoc.fileName || ""} ${previewDoc.mimeType || ""}`.toLowerCase();
-    const isPdfDoc =
-      /\.pdf(\?|#|$)/i.test(directUrl) ||
-      /\.pdf$/i.test(previewDoc.fileName || "") ||
-      lowerHint.includes("application/pdf");
 
-    if (directUrl && isPdfDoc && isCloudStorageUrl(directUrl)) {
+    if (directUrl && !directUrl.startsWith("blob:") && !directUrl.startsWith("data:")) {
       setPreviewLoading(true);
       setPreviewTriedProxy(true);
       (async () => {
         let blobUrl = "";
         try {
-          const directRes = await fetch(directUrl, { mode: "cors" });
-          if (directRes.ok) {
-            const b = await directRes.blob();
-            if (b && b.size > 0) blobUrl = URL.createObjectURL(b);
-          }
+          blobUrl = await fetchSecureDocumentBlobUrl(
+            previewDoc.url || previewDoc.fileUrl || previewDoc.path,
+            { title: previewDoc.fileName || previewDoc.label || "Document" }
+          );
         } catch {
-          // try backend proxy next
-        }
-        if (!blobUrl) {
-          blobUrl = await fetchProtectedPreviewBlob(directUrl);
+          blobUrl = "";
         }
         if (cancelled) {
           if (blobUrl) {
@@ -360,17 +427,22 @@ function CandidateWorkspacePage() {
 
   const handlePreviewImageError = useCallback(async () => {
     if (!previewDoc) return;
-    const directUrl = resolveBackendFileUrl(
-      previewDoc.url || previewDoc.fileUrl || previewDoc.path
-    );
-    if (!previewTriedProxy && isCloudStorageUrl(directUrl)) {
+    const rawTarget = previewDoc.url || previewDoc.fileUrl || previewDoc.path;
+    const directUrl = resolveBackendFileUrl(rawTarget);
+    if (!previewTriedProxy && directUrl && !directUrl.startsWith("blob:") && !directUrl.startsWith("data:")) {
       setPreviewTriedProxy(true);
       setPreviewLoading(true);
-      const blobUrl = await fetchProtectedPreviewBlob(directUrl);
-      setPreviewLoading(false);
-      if (blobUrl) {
-        setPreviewBlobUrl(blobUrl);
-        return;
+      try {
+        const blobUrl = await fetchSecureDocumentBlobUrl(rawTarget, {
+          title: previewDoc.fileName || previewDoc.label || "Document",
+        });
+        setPreviewLoading(false);
+        if (blobUrl) {
+          setPreviewBlobUrl(blobUrl);
+          return;
+        }
+      } catch {
+        setPreviewLoading(false);
       }
     }
     setPreviewLoadError(true);
@@ -400,15 +472,14 @@ function CandidateWorkspacePage() {
     linkedAccount.lifecycleStatus || emp.lifecycleStatus || "ONBOARDING"
   ).toUpperCase();
   const isEmpActive = lifecycleStatus === "ACTIVE";
+  const isFastTrack = Boolean(candidate?.isFastTrack || emp?.isFastTrack);
+  const isProfileDetailsPending = Boolean(
+    candidate?.profileDetailsPending ?? emp?.profileDetailsPending
+  );
 
   const hasLogin = Boolean(
     candidate?.hasLogin ?? linkedAccount.hasLogin ?? emp.hasLoginAccess
   );
-  const loginStatus = String(
-    candidate?.loginStatus ||
-      linkedAccount.loginStatus ||
-      (hasLogin ? (emp.isBlocked ? "SUSPENDED" : "ACTIVE") : "NOT_PROVISIONED")
-  ).toUpperCase();
   const assignedRole =
     candidate?.assignedRole || linkedAccount.assignedRole || emp.role || null;
 
@@ -463,64 +534,110 @@ function CandidateWorkspacePage() {
     validation.policy?.requireHrChecklistBeforeComplete ??
     validation.checklistStatus?.required ??
     true;
-  const checklistPendingCount = checklist.filter((i) => !i.completed).length;
+  const checklistPendingCount = checklist.filter((i) => !i.completed && !i.notApplicable).length;
   const checklistReady = !requireChecklistGate || checklistPendingCount === 0;
   const canProceedToCompleteAndActivate = Boolean(
-    validation.mandatorySectionsPassed && checklistReady
+    validation.mandatorySectionsPassed &&
+      checklistReady &&
+      (!coreSetupState.loaded || coreSetupState.coreReady)
   );
-  const stage2BlockReason = !validation.mandatorySectionsPassed
-    ? `Verify all mandatory rules (${validation.mandatoryValidCount}/${validation.mandatoryTotalCount} passed)`
-    : !checklistReady
-      ? `Verify ${checklistPendingCount} pending HR Checklist item(s) in Tab 3`
-      : "";
+  const stage2BlockReason =
+    coreSetupState.loaded && !coreSetupState.coreReady
+      ? `Finish core setup first (${coreSetupState.requiredCompletedCount}/${coreSetupState.requiredTotalCount} done${
+          coreSetupState.missingLabels.length > 0
+            ? `: missing ${coreSetupState.missingLabels.join(", ")}`
+            : ""
+        }).`
+      : !validation.mandatorySectionsPassed
+        ? `Complete required profile sections (${validation.mandatoryValidCount}/${validation.mandatoryTotalCount} passed)`
+        : !checklistReady
+          ? `Verify ${checklistPendingCount} pending HR check(s) in Verification`
+          : "";
 
   const allDocuments = useMemo(() => {
     const items = [];
     const seenUrls = new Set();
 
-    const pushDoc = (label, fileName, rawUrl, status = "UPLOADED", docId = null, documentType = "", mimeType = "") => {
+    const pushDoc = (
+      label,
+      fileName,
+      rawUrl,
+      status = "UPLOADED",
+      docId = null,
+      documentType = "",
+      mimeType = "",
+      uploadedAt = null,
+      isSystemDoc = false,
+      rejectionReason = ""
+    ) => {
       const resolved = resolveBackendFileUrl(rawUrl);
       if (!resolved || seenUrls.has(resolved)) return;
       seenUrls.add(resolved);
       items.push({
         id: docId || resolved,
+        systemDocId: isSystemDoc ? docId : null,
+        isSystemDoc: Boolean(isSystemDoc && docId),
         label: label || "Document",
         fileName: fileName || label || "Attachment",
         url: resolved,
         status,
+        uploadedAt: uploadedAt || null,
+        rejectionReason: rejectionReason || "",
         documentType: String(documentType || label || "").toUpperCase().trim(),
         mimeType: mimeType || "",
       });
     };
 
     (Array.isArray(candidate?.documents) ? candidate.documents : []).forEach((d) => {
-      pushDoc(d.documentType, d.originalFileName, d.fileUrl || d.url || d.path, d.verificationStatus || "PENDING_VERIFICATION", d._id, d.documentType, d.mimeType);
+      pushDoc(
+        d.title || d.documentType,
+        d.originalFileName,
+        d.fileUrl || d.url || d.path,
+        d.verificationStatus || "PENDING_VERIFICATION",
+        d._id,
+        d.documentType,
+        d.mimeType,
+        d.uploadedAt || d.createdAt,
+        Boolean(d._id && d.entityId),
+        d.rejectionReason
+      );
     });
 
     (Array.isArray(profile.documents) ? profile.documents : []).forEach((d) => {
-      pushDoc(d.documentType, d.originalFileName, d.fileUrl || d.url || d.path, d.verificationStatus || "PENDING_VERIFICATION", d._id, d.documentType, d.mimeType);
+      pushDoc(
+        d.title || d.documentType,
+        d.originalFileName,
+        d.fileUrl || d.url || d.path,
+        d.verificationStatus || "PENDING_VERIFICATION",
+        d._id,
+        d.documentType,
+        d.mimeType,
+        d.uploadedAt || d.createdAt,
+        Boolean(d._id && d.entityId),
+        d.rejectionReason
+      );
     });
 
     const legacyAtts =
       candidate?.legacyDocument?.attachments || profile.legacyDocument?.attachments || [];
     legacyAtts.forEach((a) => {
-      pushDoc(a.title || a.documentType, a.fileName || a.title, a.fileUrl, a.verificationStatus || "UPLOADED", a._id, a.documentType || a.title);
+      pushDoc(a.title || a.documentType, a.fileName || a.title, a.fileUrl, a.verificationStatus || "PENDING_VERIFICATION", a._id, a.documentType || a.title, "", a.uploadedAt);
     });
 
     const edu = profile.education || {};
-    pushDoc("SSLC Marksheet", "SSLC Document", edu.sslcDocumentUrl || edu.sslcDoc || edu.sslcCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
-    pushDoc("HSC Marksheet", "HSC Document", edu.hscDocumentUrl || edu.hscDoc || edu.hscCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
-    pushDoc("ITI Certificate", "ITI Document", edu.itiDocumentUrl, "UPLOADED", null, "EDUCATION_CERTIFICATE");
-    pushDoc("Diploma Certificate", "Diploma Document", edu.diplomaDocumentUrl, "UPLOADED", null, "EDUCATION_CERTIFICATE");
-    pushDoc("UG Certificate", "UG Document", edu.ugDocumentUrl || edu.ugDoc || edu.ugCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
-    pushDoc("PG Certificate", "PG Document", edu.pgDocumentUrl || edu.pgDoc || edu.pgCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
-    pushDoc("PhD Certificate", "PhD Document", edu.phdDocumentUrl || edu.phdDoc || edu.phdCertificate, "UPLOADED", null, "EDUCATION_CERTIFICATE");
+    pushDoc("SSLC Marksheet", "SSLC Document", edu.sslcDocumentUrl || edu.sslcDoc || edu.sslcCertificate, "PENDING_VERIFICATION", null, "EDUCATION_CERTIFICATE");
+    pushDoc("HSC Marksheet", "HSC Document", edu.hscDocumentUrl || edu.hscDoc || edu.hscCertificate, "PENDING_VERIFICATION", null, "EDUCATION_CERTIFICATE");
+    pushDoc("ITI Certificate", "ITI Document", edu.itiDocumentUrl, "PENDING_VERIFICATION", null, "EDUCATION_CERTIFICATE");
+    pushDoc("Diploma Certificate", "Diploma Document", edu.diplomaDocumentUrl, "PENDING_VERIFICATION", null, "EDUCATION_CERTIFICATE");
+    pushDoc("UG Certificate", "UG Document", edu.ugDocumentUrl || edu.ugDoc || edu.ugCertificate, "PENDING_VERIFICATION", null, "EDUCATION_CERTIFICATE");
+    pushDoc("PG Certificate", "PG Document", edu.pgDocumentUrl || edu.pgDoc || edu.pgCertificate, "PENDING_VERIFICATION", null, "EDUCATION_CERTIFICATE");
+    pushDoc("PhD Certificate", "PhD Document", edu.phdDocumentUrl || edu.phdDoc || edu.phdCertificate, "PENDING_VERIFICATION", null, "EDUCATION_CERTIFICATE");
 
     const bank = profile.bankStatutory?.bankDetails || emp.bankDetails || {};
-    pushDoc("Bank Passbook / Proof", bank.passbookFileName || "Bank Passbook", bank.passbookUrl, "UPLOADED", null, "BANK_PASSBOOK");
+    pushDoc("Bank Passbook / Proof", bank.passbookFileName || "Bank Passbook", bank.passbookUrl, "PENDING_VERIFICATION", null, "BANK_PASSBOOK");
 
     const cc = profile.currentCompany || {};
-    pushDoc(cc.documentType || "Employment Document", "Employment Document", cc.documentUrl, "UPLOADED", null, cc.documentType || "OFFER_LETTER");
+    pushDoc(cc.documentType || "Employment Document", "Employment Document", cc.documentUrl, "PENDING_VERIFICATION", null, cc.documentType || "OFFER_LETTER");
 
     return items;
   }, [candidate?.documents, candidate?.legacyDocument, profile, emp.bankDetails]);
@@ -674,12 +791,14 @@ function CandidateWorkspacePage() {
   };
 
   // ── Stage 3: Provision Login Account ──
+  const [provisionModalError, setProvisionModalError] = useState("");
   const handleOpenProvisionModal = () => {
     const currentRoleId =
       assignedRole?._id ||
       (typeof assignedRole === "string" ? assignedRole : "") ||
       assignableRoles[0]?._id ||
       "";
+    setProvisionModalError("");
     setProvisionForm({
       roleId: currentRoleId,
       password: "",
@@ -689,18 +808,53 @@ function CandidateWorkspacePage() {
     setShowProvisionModal(true);
   };
 
+  const handleGenerateProvisionPassword = () => {
+    const password = generateTemporaryPassword();
+    setProvisionForm((prev) => ({ ...prev, password, showPass: true }));
+  };
+
+  const handleCopyProvisionPassword = async () => {
+    const password = String(provisionForm.password || "");
+    if (!password) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(password);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = password;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (!copied) throw new Error("Copy command failed");
+      }
+      toast.success("Password copied", "Temporary password copied to clipboard.");
+    } catch {
+      toast.error("Copy failed", "Unable to copy the password. Please copy it manually.");
+    }
+  };
+
   const handleProvisionSubmit = async (e) => {
     e.preventDefault();
+    setProvisionModalError("");
     if (!provisionForm.roleId) {
+      setProvisionModalError("Please assign a role before provisioning.");
       toast.warning("Role required", "Please assign a role before provisioning.");
       return;
     }
-    if (!provisionForm.password || provisionForm.password.trim().length < 6) {
-      toast.warning("Invalid password", "Temporary password must be at least 6 characters.");
+    const tempPassword = String(provisionForm.password || "").trim();
+    if (!isValidPassword(tempPassword)) {
+      const msg = "Temporary password must be at least 8 characters and include at least one letter and one number.";
+      setProvisionModalError(msg);
+      toast.warning("Invalid password", msg);
       return;
     }
     if (!isOnboardingCompleted || !isEmpActive) {
-      toast.warning("Complete & activate first", "Complete HR verification and activate the employee before provisioning login access.");
+      setProvisionModalError("Complete and activate onboarding first.");
+      toast.warning("Complete and activate onboarding first.", "Complete HR verification and activate the employee before provisioning login access.");
       return;
     }
     setProvisioning(true);
@@ -724,139 +878,205 @@ function CandidateWorkspacePage() {
       await loadWorkspace({ silent: true });
       refreshGlobalCaches();
     } catch (err) {
-      toast.error("Provisioning failed", err?.message || "Failed to provision login account.");
+      const msg = err?.message || "Failed to provision login account.";
+      setProvisionModalError(msg);
+      toast.error("Provisioning failed", msg);
     } finally {
       setProvisioning(false);
     }
   };
 
-  // ── Tab 3: Interactive HR Checklist Handlers (0ms Optimistic + Silent Sync) ──
-  const handleToggleChecklistItem = async (item) => {
+  // ── HR Verification Checklist Handlers (Honest server-backed saves) ──
+  const handleVerifyChecklistItem = async (item) => {
     const key = item?.key;
     if (!targetBackendId || !canUpdateOnboarding || !key || String(key).startsWith("custom_temp_")) return;
-
-    const seqMap = checklistSeqRef.current;
-    const nextItemSeq = (seqMap.byKey[key] || 0) + 1;
-    seqMap.byKey[key] = nextItemSeq;
-    const bulkSeqAtStart = seqMap.global;
-
-    const prevSnapshot = {
-      completed: Boolean(item.completed),
-      completedAt: item.completedAt || null,
-      completedBy: item.completedBy || null,
-    };
-    const nextCompleted = !prevSnapshot.completed;
-    const optimisticCompletedAt = nextCompleted ? new Date().toISOString() : null;
-    const optimisticCompletedBy = nextCompleted
-      ? (currentUser?.id ? String(currentUser.id) : (currentUser?.email || "HR"))
-      : null;
-
-    // Immediate optimistic update (0ms) — Stage 2 activation gate updates synchronously
-    setCandidate((prev) => {
-      if (!prev) return prev;
-      const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
-      return {
-        ...prev,
-        hrChecklist: list.map((entry) =>
-          entry.key === key
-            ? {
-                ...entry,
-                completed: nextCompleted,
-                completedAt: optimisticCompletedAt,
-                completedBy: optimisticCompletedBy,
-              }
-            : entry
-        ),
-      };
-    });
-
+    setChecklistBusyKey(key);
     try {
       const updatedList = await updateOnboardingChecklist(targetBackendId, {
+        action: "verify",
         key,
-        completed: nextCompleted,
+        completed: true,
       });
-      if (seqMap.byKey[key] !== nextItemSeq || seqMap.global !== bulkSeqAtStart) return;
       if (Array.isArray(updatedList)) {
-        const serverItem = updatedList.find((entry) => entry.key === key);
-        if (serverItem) {
-          setCandidate((prev) => {
-            if (!prev) return prev;
-            const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
-            return {
-              ...prev,
-              hrChecklist: list.map((entry) => (entry.key === key ? serverItem : entry)),
-            };
-          });
-        }
+        setCandidate((prev) => (prev ? { ...prev, hrChecklist: updatedList } : prev));
       }
+      await loadWorkspace({ silent: true });
+      refreshGlobalCaches();
     } catch (err) {
-      if (seqMap.byKey[key] === nextItemSeq && seqMap.global === bulkSeqAtStart) {
-        setCandidate((prev) => {
-          if (!prev) return prev;
-          const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
-          return {
-            ...prev,
-            hrChecklist: list.map((entry) =>
-              entry.key === key ? { ...entry, ...prevSnapshot } : entry
-            ),
-          };
-        });
-      }
-      toast.error("Checklist update failed", err?.message || "Could not update checklist item.");
+      toast.error("Cannot verify item", err?.message || "Could not verify checklist item.");
+    } finally {
+      setChecklistBusyKey("");
     }
   };
 
-  const handleBulkChecklistVerify = async (targetCompleted) => {
-    if (!targetBackendId || !canUpdateOnboarding || isEmpActive || checklist.length === 0) return;
-
-    const seqMap = checklistSeqRef.current;
-    seqMap.global += 1;
-    const opSeq = seqMap.global;
-    const prevListSnapshot = checklist.map((entry) => ({ ...entry }));
-    const nowIso = new Date().toISOString();
-    const actor = currentUser?.id ? String(currentUser.id) : (currentUser?.email || "HR");
-
-    setCandidate((prev) => {
-      if (!prev) return prev;
-      const list = Array.isArray(prev.hrChecklist) ? prev.hrChecklist : [];
-      return {
-        ...prev,
-        hrChecklist: list.map((entry) => ({
-          ...entry,
-          completed: targetCompleted,
-          completedAt: targetCompleted
-            ? (entry.completed && entry.completedAt ? entry.completedAt : nowIso)
-            : null,
-          completedBy: targetCompleted ? (entry.completedBy || actor) : null,
-        })),
-      };
-    });
-
+  const handleUnverifyChecklistItem = async (item) => {
+    const key = item?.key;
+    if (!targetBackendId || !canUpdateOnboarding || !key || isEmpActive) return;
+    setChecklistBusyKey(key);
     try {
       const updatedList = await updateOnboardingChecklist(targetBackendId, {
-        action: targetCompleted ? "verify_all" : "uncheck_all",
+        action: "unverify",
+        key,
+        completed: false,
       });
-      if (seqMap.global !== opSeq) return;
       if (Array.isArray(updatedList)) {
-        setCandidate((prev) => {
-          if (!prev) return prev;
-          const pendingTemps = (Array.isArray(prev.hrChecklist) ? prev.hrChecklist : []).filter((x) =>
-            String(x.key || "").startsWith("custom_temp_")
-          );
-          return {
-            ...prev,
-            hrChecklist: [...updatedList, ...pendingTemps],
-          };
-        });
+        setCandidate((prev) => (prev ? { ...prev, hrChecklist: updatedList } : prev));
       }
+      await loadWorkspace({ silent: true });
+      refreshGlobalCaches();
     } catch (err) {
-      if (seqMap.global === opSeq) {
-        setCandidate((prev) => (prev ? { ...prev, hrChecklist: prevListSnapshot } : prev));
+      toast.error("Undo failed", err?.message || "Could not reset checklist item.");
+    } finally {
+      setChecklistBusyKey("");
+    }
+  };
+
+  const handleOpenNaModal = (item) => {
+    setNaModalItem(item);
+    setNaReasonText("");
+    setNaModalError("");
+  };
+
+  const handleSubmitChecklistNA = async (e) => {
+    e.preventDefault();
+    if (!naModalItem?.key || !targetBackendId) return;
+    const reason = naReasonText.trim();
+    if (!reason) {
+      setNaModalError("A reason is required when marking an item Not applicable.");
+      return;
+    }
+    setChecklistBusyKey(naModalItem.key);
+    setNaModalError("");
+    try {
+      const updatedList = await updateOnboardingChecklist(targetBackendId, {
+        action: "not_applicable",
+        key: naModalItem.key,
+        reason,
+      });
+      if (Array.isArray(updatedList)) {
+        setCandidate((prev) => (prev ? { ...prev, hrChecklist: updatedList } : prev));
       }
-      toast.error(
-        targetCompleted ? "Verify All failed" : "Reset failed",
-        err?.message || "Could not update verification checklist."
-      );
+      setNaModalItem(null);
+      setNaReasonText("");
+      toast.success("Marked Not applicable", `${naModalItem.label} marked N/A.`);
+      await loadWorkspace({ silent: true });
+      refreshGlobalCaches();
+    } catch (err) {
+      setNaModalError(err?.message || "Could not mark item Not applicable.");
+    } finally {
+      setChecklistBusyKey("");
+    }
+  };
+
+  const handleVerifyAllReady = async () => {
+    if (!targetBackendId || !canUpdateOnboarding || isEmpActive || checklist.length === 0) return;
+    setChecklistBusyKey("__all__");
+    try {
+      const updatedList = await updateOnboardingChecklist(targetBackendId, {
+        action: "verify_all",
+      });
+      if (Array.isArray(updatedList)) {
+        setCandidate((prev) => (prev ? { ...prev, hrChecklist: updatedList } : prev));
+      }
+      const verifiedCount = Array.isArray(updatedList?.verifiedKeys) ? updatedList.verifiedKeys.length : 0;
+      const skippedCount = Array.isArray(updatedList?.skippedItems) ? updatedList.skippedItems.length : 0;
+      if (skippedCount > 0) {
+        toast.info(
+          "Verified ready items",
+          `${verifiedCount} verified · ${skippedCount} skipped (missing required evidence).`
+        );
+      } else {
+        toast.success("Verified ready items", "All ready verification items are now verified.");
+      }
+      await loadWorkspace({ silent: true });
+      refreshGlobalCaches();
+    } catch (err) {
+      toast.error("Verify all failed", err?.message || "Could not verify checklist items.");
+    } finally {
+      setChecklistBusyKey("");
+    }
+  };
+
+  const handleConfirmUncheckAll = async () => {
+    if (!targetBackendId || !canUpdateOnboarding || isEmpActive) return;
+    setChecklistBusyKey("__all__");
+    try {
+      const updatedList = await updateOnboardingChecklist(targetBackendId, {
+        action: "uncheck_all",
+      });
+      if (Array.isArray(updatedList)) {
+        setCandidate((prev) => (prev ? { ...prev, hrChecklist: updatedList } : prev));
+      }
+      setShowUncheckAllConfirm(false);
+      toast.info("Checklist reset", "All checklist verifications have been removed.");
+      await loadWorkspace({ silent: true });
+      refreshGlobalCaches();
+    } catch (err) {
+      toast.error("Reset failed", err?.message || "Could not reset verification checklist.");
+    } finally {
+      setChecklistBusyKey("");
+    }
+  };
+
+  const handleVerifyDocumentRow = async (doc) => {
+    if (!doc?.systemDocId || !targetBackendId || !canUpdateOnboarding) return;
+    setDocActionBusyId(doc.id);
+    try {
+      await verifyOnboardingDocument(targetBackendId, doc.systemDocId);
+      toast.success("Document verified", `${doc.label} marked Verified.`);
+      await loadWorkspace({ silent: true });
+      refreshGlobalCaches();
+    } catch (err) {
+      toast.error("Verification failed", err?.message || "Could not verify document.");
+    } finally {
+      setDocActionBusyId("");
+    }
+  };
+
+  const handleSubmitRejectDocument = async (e) => {
+    e.preventDefault();
+    if (!rejectDocTarget?.systemDocId || !targetBackendId) return;
+    const reason = rejectReasonText.trim();
+    if (!reason) {
+      toast.warning("Reason required", "Please provide a rejection reason.");
+      return;
+    }
+    setDocActionBusyId(rejectDocTarget.id);
+    try {
+      await rejectOnboardingDocument(targetBackendId, rejectDocTarget.systemDocId, reason);
+      toast.info("Document rejected", `${rejectDocTarget.label} marked Rejected.`);
+      setRejectDocTarget(null);
+      setRejectReasonText("");
+      await loadWorkspace({ silent: true });
+      refreshGlobalCaches();
+    } catch (err) {
+      toast.error("Rejection failed", err?.message || "Could not reject document.");
+    } finally {
+      setDocActionBusyId("");
+    }
+  };
+
+  const handleQuickUploadDoc = async (file) => {
+    if (!file) return;
+    const targetEmpId = emp?._id || candidate?.userId || candidate?.employeeId?._id || candidate?.employeeId || targetBackendId;
+    setUploadingProofType("__quick__");
+    try {
+      await uploadSystemDocument({
+        file,
+        employeeId: targetEmpId,
+        entityId: candidate?._id || targetEmpId,
+        module: "ONBOARDING",
+        entityType: "Onboarding",
+        documentType: "OTHER",
+        title: file.name,
+      });
+      toast.success("Document uploaded", `${file.name} uploaded successfully.`);
+      await loadWorkspace({ silent: true });
+      refreshGlobalCaches();
+    } catch (err) {
+      toast.error("Upload failed", err?.message || "Could not upload document.");
+    } finally {
+      setUploadingProofType("");
     }
   };
 
@@ -952,10 +1172,37 @@ function CandidateWorkspacePage() {
 
   if (loading) {
     return (
-      <PageShell>
-        <div className="cws-shell d-flex flex-column align-items-center justify-content-center py-5">
-          <LoadingSpinner color="success" size="md" />
-          <div className="small text-muted mt-3">Loading candidate lifecycle workspace...</div>
+      <PageShell className="cws-page onb-v2">
+        <div className="cws-shell" aria-busy="true" aria-label="Loading candidate workspace">
+          <div className="cws-hero-card p-4 mb-4">
+            <div className="d-flex align-items-center gap-3 mb-4">
+              <div className="cws-shimmer" style={{ width: "56px", height: "56px", borderRadius: "12px" }} />
+              <div className="flex-grow-1">
+                <div className="cws-shimmer mb-2" style={{ width: "220px", height: "20px" }} />
+                <div className="cws-shimmer" style={{ width: "360px", height: "14px" }} />
+              </div>
+            </div>
+            <div className="cws-hero-stepper">
+              {[1, 2, 3, 4].map((s) => (
+                <div key={s} className="cws-step">
+                  <div className="cws-shimmer rounded-circle" style={{ width: "24px", height: "24px" }} />
+                  <div className="flex-grow-1">
+                    <div className="cws-shimmer mb-2" style={{ width: "70%", height: "14px" }} />
+                    <div className="cws-shimmer" style={{ width: "50%", height: "12px" }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="cws-overview-grid">
+            {[1, 2].map((c) => (
+              <div key={c} className="cws-card">
+                <div className="cws-shimmer mb-3" style={{ width: "140px", height: "16px" }} />
+                <div className="cws-shimmer mb-2" style={{ width: "100%", height: "13px" }} />
+                <div className="cws-shimmer" style={{ width: "80%", height: "13px" }} />
+              </div>
+            ))}
+          </div>
         </div>
       </PageShell>
     );
@@ -963,7 +1210,7 @@ function CandidateWorkspacePage() {
 
   if (loadError || !candidate) {
     return (
-      <PageShell>
+      <PageShell className="cws-page onb-v2">
         <div className="cws-shell py-4">
           <div className="cws-back-row">
             <button
@@ -971,11 +1218,12 @@ function CandidateWorkspacePage() {
               className="cws-back-btn"
               onClick={() => navigate("/hr-onboarding")}
             >
-              <FaArrowLeft size={12} /> Back to HR Onboarding
+              <LuArrowLeft size={14} aria-hidden="true" />
+              <span>Back to Onboarding</span>
             </button>
           </div>
           <Alert variant="danger" className="rounded-3 border">
-            <div className="fw-bold mb-1">Unable to load candidate workspace</div>
+            <div className="fw-semibold mb-1">Unable to load candidate workspace</div>
             <div className="small">{loadError || "Record not found or access denied."}</div>
           </Alert>
         </div>
@@ -987,16 +1235,13 @@ function CandidateWorkspacePage() {
   const addresses = Array.isArray(profile.addresses) ? profile.addresses : [];
   const familyMembers = Array.isArray(profile.family?.familyMembers) ? profile.family.familyMembers : [];
   const emergencyContact = profile.bankStatutory?.emergencyContact || emp.emergencyContact || {};
-  const education = profile.education || null;
-  const experienceList = Array.isArray(profile.experience) ? profile.experience : [];
-  const isFresher = Boolean(
-    profile.currentCompany?.isFresher ||
-      (Array.isArray(profile.professional) && profile.professional.some((p) => p?.isFresher))
-  );
   const comp = profile.compensation || candidate.compensation || {};
   const companyRole = profile.companyRole || {};
   const bankDetails = profile.bankStatutory?.bankDetails || emp.bankDetails || {};
   const statutory = profile.bankStatutory?.statutoryDetails || emp.statutoryDetails || {};
+  const piiMasked = Boolean(
+    candidate.piiMasked || profile.bankStatutory?.piiMasked || emp.piiMasked
+  );
 
   const isUnpaid =
     comp.compensationType === "UNPAID" ||
@@ -1004,24 +1249,90 @@ function CandidateWorkspacePage() {
     emp.isUnpaid === true ||
     emp.salary === "UNPAID";
 
-  const checklistCompletedCount = checklist.filter((i) => i.completed).length;
+  const checklistCompletedCount = checklist.filter((i) => i.completed || i.notApplicable).length;
+  const readyPendingItemsCount = checklist.filter(
+    (i) => !i.completed && !i.notApplicable && i.evidenceStatus === "ready"
+  ).length;
+  const missingChecklistItemsCount = checklist.filter(
+    (i) => !i.completed && !i.notApplicable && i.evidenceStatus === "missing"
+  ).length;
 
-  const lifecyclePill = isEmpActive
-    ? { cls: "is-success", label: "Active" }
-    : isOnboardingCompleted
-      ? { cls: "is-info", label: "Completed" }
-      : onboardingStatus === "READY_FOR_COMPLETION"
-        ? { cls: "is-info", label: "Ready" }
-        : { cls: "is-warning", label: "In Progress" };
+  const optionalSections = validation.sections.filter((s) => s.requirementLevel === "OPTIONAL");
+  const optionalValidCount = optionalSections.filter((s) => s.valid).length;
+  const optionalTotalCount = optionalSections.length;
+  const missingMandatorySections = validation.sections.filter(
+    (s) => s.requirementLevel !== "OPTIONAL" && !s.valid
+  );
 
-  const loginPill = hasLogin
-    ? loginStatus === "SUSPENDED"
-      ? { cls: "is-danger", label: "Suspended" }
-      : { cls: "is-success", label: "Login Active" }
-    : { cls: "is-warning", label: "Not Provisioned" };
+  // Part D3: Single shared stage calculation matching the Onboarding list
+  const stageInfo = resolveOnboardingStage({
+    status: onboardingStatus,
+    lifecycleStatus,
+    mandatorySectionsPassed: validation.mandatorySectionsPassed,
+    mandatoryValidCount: validation.mandatoryValidCount,
+    mandatoryTotalCount: validation.mandatoryTotalCount,
+    validationPassed: validation.canComplete,
+    checklistCompletedCount,
+    checklistTotalCount: checklist.length,
+    requireHrChecklistBeforeComplete: requireChecklistGate,
+    hasLogin,
+    isFastTrack,
+  });
+
+  const currentStepNumber = stageInfo.currentStep;
+  const detailsDone = stageInfo.detailsDone;
+  const verificationDone = stageInfo.verificationDone;
+  const activationDone = stageInfo.activationDone;
+  const loginDone = stageInfo.loginDone;
+
+  const employeeProfileTargetId = emp._id || candidate?.userId || id;
+  const joinDateDisplay = formatDate(
+    companyRole.joiningDate || emp.joiningDate || candidate.targetJoiningDate
+  );
+  // Part D1: Header job role must match the list (job designation, never RBAC login role)
+  const titleName = toTitleCase(fullName);
+  const avatarTint = getAvatarTint(titleName);
+  const roleDisplay = designation || department || "Employee";
+  const employmentTypeDisplay = comp.employmentType
+    ? toTitleCase(String(comp.employmentType).replace(/_/g, " "))
+    : null;
+  const derivedWorkType = deriveWorkTypeFromMember(emp);
+  const workTypeDisplay =
+    WORK_TYPE_OPTIONS.find((opt) => opt.value === derivedWorkType)?.label || "Office";
+  const shiftDisplay =
+    emp.shiftId?.shiftName ||
+    companyRole.shiftId?.shiftName ||
+    candidate?.shiftId?.shiftName ||
+    null;
+  const pickManagerDoc = (value) =>
+    value && typeof value === "object" ? value : null;
+  const reportingManagerObj =
+    pickManagerDoc(emp.reportingManagerId) ||
+    pickManagerDoc(emp.reportingManager) ||
+    pickManagerDoc(emp.tlCode) ||
+    pickManagerDoc(companyRole.reportingManager) ||
+    pickManagerDoc(companyRole.reportedTo) ||
+    null;
+  const managerDisplay =
+    reportingManagerObj?.firstName
+      ? `${reportingManagerObj.firstName} ${reportingManagerObj.lastName || ""}`.trim()
+      : null;
+
+  const matchedProofsCount = configuredProofRequirements.filter((r) => Boolean(matchProofDocument(r))).length;
+  const docsTabBadge =
+    configuredProofRequirements.length > 0
+      ? `${matchedProofsCount}/${configuredProofRequirements.length}`
+      : String(allDocuments.length);
+
+  const verificationPct =
+    checklist.length > 0
+      ? Math.round((checklistCompletedCount / checklist.length) * 100)
+      : 0;
+  const ringCircumference = 2 * Math.PI * 24;
+  const ringOffset = ringCircumference * (1 - verificationPct / 100);
 
   return (
-    <PageShell>
+    <PageShell className="cws-page onb-v2">
       <div className="cws-shell">
         {/* ── Back Bar ── */}
         <div className="cws-back-row">
@@ -1030,201 +1341,206 @@ function CandidateWorkspacePage() {
             className="cws-back-btn"
             onClick={() => navigate("/hr-onboarding")}
           >
-            <FaArrowLeft size={12} /> Back to HR Onboarding
+            <LuArrowLeft size={14} aria-hidden="true" />
+            <span>Back to Onboarding</span>
           </button>
         </div>
 
-        {/* ── 1. Top Workspace Header ── */}
-        <div className="cws-header-card">
-          <div className="cws-identity">
-            {resolvedAvatarSrc && !avatarFailed ? (
-              <img
-                src={resolvedAvatarSrc}
-                alt={fullName}
-                className="cws-avatar"
-                onError={handleAvatarError}
-              />
-            ) : (
-              <div className="cws-avatar">{initials}</div>
-            )}
-            <div className="min-w-0">
-              <div className="cws-name-line">
-                <h1 className="cws-name">{fullName}</h1>
-                <span className="cws-code-pill">{employeeCode}</span>
-              </div>
-              <div className="cws-meta-line">
-                <span>{email}</span>
-                <span>•</span>
-                <span className="fw-semibold text-dark">
-                  {department} · {designation}
-                </span>
-                <span className="cws-branch-chip">
-                  <FaBuilding size={10} /> {branchLabel}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="cws-header-actions">
-            <span className={`cws-status-pill ${lifecyclePill.cls}`}>
-              {lifecyclePill.label}
-            </span>
-            <span className={`cws-status-pill ${loginPill.cls}`}>
-              {!hasLogin && <FaLock size={10} />}
-              {hasLogin && <FaCheckCircle size={11} />}
-              {loginPill.label}
-            </span>
-            {canUpdateOnboarding && (
-              <Button
-                variant="primary"
-                className="cws-edit-btn"
-                onClick={() =>
-                  navigate(
-                    `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}`
-                  )
-                }
-              >
-                <FaEdit size={12} /> Edit 9-Step Profile
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* ── 2. Guided 3-Stage Activation Bar ── */}
-        <div className="cws-stages-grid">
-          {/* Stage 1: Compliance Verification */}
-          <div className="cws-stage-card">
-            <div className="cws-stage-info">
-              <div className="cws-stage-step">Stage 1 · Compliance</div>
-              <div className="cws-stage-title">Company Rules &amp; Verification</div>
-              <div className="d-flex flex-wrap align-items-center gap-1.5">
-                <span
-                  className={`cws-status-pill ${
-                    validation.mandatorySectionsPassed ? "is-success" : "is-warning"
-                  }`}
-                  style={{ padding: "2px 9px", fontSize: "11.5px" }}
+        {/* ── C1 & C2: Hero Card with Attached 4-Step Stepper ── */}
+        <div className="cws-hero-card">
+          <div className="cws-hero-top">
+            <div className="cws-identity">
+              {resolvedAvatarSrc && !avatarFailed ? (
+                <img
+                  src={resolvedAvatarSrc}
+                  alt={titleName}
+                  className="cws-avatar"
+                  onError={handleAvatarError}
+                />
+              ) : (
+                <div
+                  className="cws-avatar"
+                  style={{
+                    backgroundColor: avatarTint.bg,
+                    color: avatarTint.text,
+                    border: `1px solid ${avatarTint.border}`,
+                  }}
                 >
-                  {validation.mandatoryValidCount}/{validation.mandatoryTotalCount} Mandatory
-                </span>
-                <span className="extra-small text-muted" style={{ fontSize: "11px" }}>
-                  ({validation.validCount}/{validation.totalSections} total)
-                </span>
+                  {initials}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="cws-name-line">
+                  <h1 className="cws-name">{titleName}</h1>
+                  <span className="cws-code-pill">{employeeCode}</span>
+                  <span className={`cws-stage-chip is-${stageInfo.tone}`}>
+                    <span className="cws-stage-dot" aria-hidden="true" />
+                    <span>{stageInfo.stageLabel}</span>
+                  </span>
+                  {isProfileDetailsPending && (
+                    <span className="cws-stage-chip is-warning">
+                      <span>Fast-track pending</span>
+                    </span>
+                  )}
+                </div>
+                <div className="cws-meta-line">
+                  <span className="cws-meta-item">
+                    <LuBriefcase size={13} aria-hidden="true" />
+                    <span>{roleDisplay}</span>
+                  </span>
+                  <span className="cws-meta-item">
+                    <LuBuilding2 size={13} aria-hidden="true" />
+                    <span>{branchLabel}</span>
+                  </span>
+                  <span className="cws-meta-item">
+                    <LuCalendar size={13} aria-hidden="true" />
+                    <span>
+                      {isEmpActive || isOnboardingCompleted ? "Joined" : "Joining"}{" "}
+                      {joinDateDisplay || "Not set"}
+                    </span>
+                  </span>
+                  <span className="cws-meta-item">
+                    <LuMail size={13} aria-hidden="true" />
+                    <span>{email}</span>
+                  </span>
+                </div>
               </div>
             </div>
-            {canUpdateOnboarding && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="cws-stage-btn"
-                onClick={handleRunValidation}
-                disabled={validating}
-              >
-                <FaSyncAlt className={validating ? "fa-spin" : ""} size={11} />
-                {validating ? "Checking..." : "Run Check"}
-              </Button>
-            )}
-          </div>
 
-          {/* Stage 2: Sign-Off & Activation */}
-          <div className="cws-stage-card">
-            <div className="cws-stage-info">
-              <div className="cws-stage-step">Stage 2 · Sign-Off</div>
-              <div className="cws-stage-title">Complete &amp; Activate</div>
-              <div className="small text-muted" style={{ fontSize: "11.5px" }}>
-                {isOnboardingCompleted && isEmpActive
-                  ? `Activated${candidate.completedDate ? ` · ${formatDate(candidate.completedDate)}` : ""}`
-                  : canProceedToCompleteAndActivate
-                    ? "Ready to finalize & activate"
-                    : stage2BlockReason}
-              </div>
-            </div>
-            {isOnboardingCompleted && isEmpActive ? (
-              <span className="cws-status-pill is-success">
-                <FaCheckCircle size={12} /> Completed &amp; Active
-              </span>
-            ) : (
-              canCompleteOnboarding && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="cws-stage-btn"
-                  onClick={handleCompleteAndActivate}
-                  disabled={activating || !canProceedToCompleteAndActivate}
-                  title={
-                    !canProceedToCompleteAndActivate
-                      ? stage2BlockReason
-                      : "Mark onboarding complete and activate employee"
-                  }
+            <div className="cws-hero-actions">
+              {canUpdateOnboarding && (
+                <button
+                  type="button"
+                  className="cws-icon-btn"
+                  onClick={handleRunValidation}
+                  disabled={validating}
+                  title="Refresh section and document validation"
+                  aria-label="Refresh validation"
                 >
-                  <FaPlay size={10} />
-                  {activating ? "Activating..." : "Complete & Activate"}
-                </Button>
-              )
-            )}
-          </div>
-
-          {/* Stage 3: System Login Access */}
-          <div className="cws-stage-card">
-            <div className="cws-stage-info">
-              <div className="cws-stage-step">Stage 3 · Access</div>
-              <div className="cws-stage-title">System Login Access</div>
-              <div className="small text-muted" style={{ fontSize: "11.5px" }}>
-                {hasLogin
-                  ? `Role: ${assignedRole?.roleName || "Assigned"}`
-                  : isOnboardingCompleted && isEmpActive
-                    ? "Ready to issue credentials"
-                    : "Complete & activate employee first"}
-              </div>
-            </div>
-            {hasLogin ? (
-              <span className="cws-status-pill is-success">
-                <FaCheckCircle size={12} /> Login Active
-              </span>
-            ) : (
-              canProvisionAccount && (
+                  <LuRefreshCw size={14} className={validating ? "fa-spin" : ""} aria-hidden="true" />
+                </button>
+              )}
+              {canUpdateOnboarding && (
                 <Button
                   variant="outline"
-                  size="sm"
-                  className="cws-stage-btn"
-                  onClick={handleOpenProvisionModal}
-                  disabled={!isOnboardingCompleted || !isEmpActive}
-                  title={
-                    !isOnboardingCompleted || !isEmpActive
-                      ? "Complete & activate employee first"
-                      : "Create login credentials for this employee"
+                  className="cws-btn-outline"
+                  onClick={() =>
+                    navigate(
+                      `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}`
+                    )
                   }
                 >
-                  <FaKey size={11} /> Provision Login
+                  <LuPencil size={14} aria-hidden="true" />
+                  <span>Edit profile</span>
                 </Button>
-              )
-            )}
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* Onboarding Complete & Login Active Confirmation Banner */}
-        {hasLogin && (
-          <div className="cws-complete-banner">
-            <div className="d-flex align-items-center gap-2 min-w-0">
-              <FaCheckCircle className="text-success flex-shrink-0" size={16} />
+          {/* Attached 4-Step Stepper (no big primary buttons inside columns) */}
+          <div className="cws-hero-stepper">
+            {/* Step 1: Details & documents */}
+            <div
+              className={`cws-step ${
+                detailsDone && currentStepNumber > 1
+                  ? "is-done"
+                  : currentStepNumber === 1
+                    ? "is-current"
+                    : "is-upcoming"
+              }`}
+            >
+              <span className="cws-step-num" aria-hidden="true">
+                {detailsDone && currentStepNumber > 1 ? <LuCheck size={13} /> : "1"}
+              </span>
               <div className="min-w-0">
-                <div className="fw-bold small text-dark">
-                  Onboarding Complete &amp; Login Active
-                </div>
-                <div className="extra-small text-muted">
-                  {fullName} is activated with {assignedRole?.roleName || "assigned"} portal access.
+                <div className="cws-step-title">Details &amp; documents</div>
+                <div className="cws-step-sub">
+                  Required {validation.mandatoryValidCount}/{validation.mandatoryTotalCount} · Optional{" "}
+                  {optionalValidCount}/{optionalTotalCount}
                 </div>
               </div>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="cws-stage-btn"
-              onClick={() => navigate("/people")}
+
+            {/* Step 2: HR verification */}
+            <div
+              className={`cws-step ${
+                verificationDone && currentStepNumber > 2
+                  ? "is-done"
+                  : currentStepNumber === 2
+                    ? "is-current"
+                    : "is-upcoming"
+              }`}
             >
-              View in Staff Directory &rarr;
-            </Button>
+              <span className="cws-step-num" aria-hidden="true">
+                {verificationDone && currentStepNumber > 2 ? <LuCheck size={13} /> : "2"}
+              </span>
+              <div className="min-w-0">
+                <div className="cws-step-title">HR verification</div>
+                <div className="cws-step-sub">
+                  {stageInfo.verificationOptional
+                    ? `Optional · ${checklistCompletedCount}/${checklist.length}`
+                    : checklist.length > 0
+                      ? `${checklistCompletedCount} of ${checklist.length} checks done`
+                      : "Checklist ready"}
+                </div>
+              </div>
+            </div>
+
+            {/* Step 3: Activate */}
+            <div
+              className={`cws-step ${
+                activationDone
+                  ? "is-done"
+                  : currentStepNumber === 3
+                    ? "is-current"
+                    : "is-upcoming"
+              }`}
+            >
+              <span className="cws-step-num" aria-hidden="true">
+                {activationDone ? <LuCheck size={13} /> : "3"}
+              </span>
+              <div className="min-w-0">
+                <div className="cws-step-title">Activate</div>
+                <div className="cws-step-sub">
+                  {activationDone
+                    ? isFastTrack
+                      ? "Active (Fast-track)"
+                      : candidate.completedDate
+                        ? `Active · ${formatDate(candidate.completedDate)}`
+                        : "Completed & active"
+                    : currentStepNumber === 3
+                      ? "Ready to activate"
+                      : "After verification"}
+                </div>
+              </div>
+            </div>
+
+            {/* Step 4: Login access */}
+            <div
+              className={`cws-step ${
+                loginDone
+                  ? "is-done"
+                  : currentStepNumber === 4
+                    ? "is-current"
+                    : "is-upcoming"
+              }`}
+            >
+              <span className="cws-step-num" aria-hidden="true">
+                {loginDone ? <LuCheck size={13} /> : "4"}
+              </span>
+              <div className="min-w-0">
+                <div className="cws-step-title">Login access</div>
+                <div className="cws-step-sub">
+                  {assignedRole?.roleName
+                    ? `Login role: ${assignedRole.roleName}`
+                    : activationDone
+                      ? "Ready to issue login"
+                      : "After activation"}
+                </div>
+              </div>
+            </div>
           </div>
-        )}
+        </div>
 
         {/* Inline 422 / Missing Requirements Banner */}
         {activationErrors.length > 0 && (
@@ -1235,9 +1551,9 @@ function CandidateWorkspacePage() {
             className="rounded-3 border mb-3"
           >
             <div className="d-flex align-items-start gap-2">
-              <FaExclamationTriangle className="mt-1 flex-shrink-0 text-warning" />
+              <LuTriangleAlert size={16} className="mt-1 flex-shrink-0 text-warning" aria-hidden="true" />
               <div className="flex-grow-1">
-                <div className="fw-bold small mb-1">
+                <div className="fw-semibold small mb-1">
                   Cannot complete onboarding — missing required details:
                 </div>
                 <ul className="mb-2 ps-3 small">
@@ -1266,21 +1582,23 @@ function CandidateWorkspacePage() {
                   <Button
                     variant="outline"
                     size="sm"
+                    className="cws-btn-outline is-sm"
                     onClick={() => setActiveTab("compliance")}
                   >
-                    Inspect Documents &amp; Compliance
+                    Inspect documents
                   </Button>
                   {canUpdateOnboarding && (
                     <Button
                       variant="primary"
                       size="sm"
+                      className="cws-btn-primary is-sm"
                       onClick={() =>
                         navigate(
                           `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}`
                         )
                       }
                     >
-                      Fix in 9-Step Form
+                      Fix in onboarding form
                     </Button>
                   )}
                 </div>
@@ -1289,7 +1607,7 @@ function CandidateWorkspacePage() {
           </Alert>
         )}
 
-        {/* ── 3. Clean 3-Tab Switcher ── */}
+        {/* ── C3: Clean Underline Tabs ── */}
         <div className="cws-tabs-bar" role="tablist">
           <button
             type="button"
@@ -1298,7 +1616,7 @@ function CandidateWorkspacePage() {
             className={`cws-tab-btn ${activeTab === "overview" ? "active" : ""}`}
             onClick={() => setActiveTab("overview")}
           >
-            <FaUser size={12} /> Profile Overview
+            <span>Overview</span>
           </button>
           <button
             type="button"
@@ -1307,10 +1625,8 @@ function CandidateWorkspacePage() {
             className={`cws-tab-btn ${activeTab === "compliance" ? "active" : ""}`}
             onClick={() => setActiveTab("compliance")}
           >
-            <FaShieldAlt size={12} /> Documents &amp; Compliance
-            <span className="cws-tab-count">
-              {validation.validCount}/{validation.totalSections}
-            </span>
+            <span>Documents</span>
+            <span className="cws-tab-count">{docsTabBadge}</span>
           </button>
           <button
             type="button"
@@ -1319,391 +1635,565 @@ function CandidateWorkspacePage() {
             className={`cws-tab-btn ${activeTab === "checklist" ? "active" : ""}`}
             onClick={() => setActiveTab("checklist")}
           >
-            <FaUserCheck size={12} /> HR Verification Checklist
+            <span>Verification</span>
             <span className="cws-tab-count">
               {checklistCompletedCount}/{checklist.length}
             </span>
           </button>
         </div>
 
-        {/* ── TAB 1: PROFILE OVERVIEW (8 Read-Only Summary Cards) ── */}
+        {/* ── TAB 1: OVERVIEW (Primary Action Banner + 2-Col Summary Cards) ── */}
         {activeTab === "overview" && (
-          <div className="cws-overview-grid">
-            {/* 1. Personal Information */}
-            <div className="cws-domain-card">
-              <div className="cws-domain-header">
-                <span className="cws-domain-icon"><FaUser /></span>
-                <h3 className="cws-domain-title">Personal Information</h3>
-              </div>
-              <div className="cws-kv-grid">
-                <KVItem label="Full Name" value={fullName} />
-                <KVItem label="Personal Email" value={personal.email || emp.email} />
-                <KVItem label="Mobile Number" value={personal.mobileNo || emp.mobileNo} />
-                <KVItem label="Date of Birth" value={formatDate(personal.dob || emp.dob)} />
-                <KVItem label="Gender" value={personal.gender || emp.gender} />
-                <KVItem label="Marital Status" value={personal.marriageStatus || emp.marriageStatus} />
-                <KVItem label="Blood Group" value={personal.bloodGroup || emp.bloodGroup} />
-              </div>
-            </div>
-
-            {/* 2. Residential Address */}
-            <div className="cws-domain-card">
-              <div className="cws-domain-header">
-                <span className="cws-domain-icon"><FaHome /></span>
-                <h3 className="cws-domain-title">Residential Address</h3>
-              </div>
-              {addresses.length === 0 ? (
-                <div className="cws-kv-grid">
-                  <KVItem label="Primary Address" value={null} full />
-                </div>
-              ) : (
-                addresses.map((addr, idx) => (
-                  <div key={addr._id || idx} className="cws-sub-item">
-                    <div className="cws-kv-grid">
-                      <KVItem label="Type" value={addr.addressType || "Permanent"} />
-                      <KVItem label="Pincode" value={addr.pincode || addr.postalCode} />
-                      <KVItem
-                        label="Street / Line 1"
-                        value={[addr.address1 || addr.addressLine1, addr.address2 || addr.addressLine2].filter(Boolean).join(", ")}
-                        full
-                      />
-                      <KVItem label="City" value={addr.city} />
-                      <KVItem label="State & Country" value={[addr.state, addr.country].filter(Boolean).join(", ")} />
-                    </div>
+          <div>
+            {/* Contextual single primary action per current lifecycle step */}
+            {currentStepNumber === 3 && canCompleteOnboarding && (
+              <div className="cws-action-banner is-info">
+                <div>
+                  <div className="fw-semibold" style={{ fontSize: "14px", color: "#0F172A" }}>
+                    Ready to complete onboarding and activate {titleName}
                   </div>
-                ))
-              )}
-            </div>
-
-            {/* 3. Family & Emergency */}
-            <div className="cws-domain-card">
-              <div className="cws-domain-header">
-                <span className="cws-domain-icon"><FaUsers /></span>
-                <h3 className="cws-domain-title">Family &amp; Emergency Contact</h3>
-              </div>
-              <div className="cws-kv-grid mb-2">
-                <KVItem label="Emergency Contact" value={emergencyContact.name} />
-                <KVItem label="Relationship" value={emergencyContact.relationship} />
-                <KVItem label="Emergency Phone" value={emergencyContact.phone || emergencyContact.mobileNo} />
-              </div>
-              {familyMembers.length > 0 && (
-                <div className="mt-2 pt-2 border-top">
-                  <div className="cws-kv-label mb-1">Family Members ({familyMembers.length})</div>
-                  {familyMembers.map((fm, idx) => (
-                    <div key={fm._id || idx} className="cws-sub-item d-flex justify-content-between align-items-center">
-                      <div>
-                        <span className="fw-semibold small text-dark">{fm.name}</span>
-                        <span className="text-muted extra-small ms-2">({fm.relationship || "Family"})</span>
-                      </div>
-                      <span className="extra-small text-muted">{fm.phone || fm.occupation || "—"}</span>
-                    </div>
-                  ))}
+                  <div style={{ fontSize: "12.5px", color: "#475569" }}>
+                    {canProceedToCompleteAndActivate
+                      ? "All mandatory checks are satisfied."
+                      : stage2BlockReason}
+                  </div>
                 </div>
-              )}
-            </div>
-
-            {/* 4. Education History */}
-            <div className="cws-domain-card">
-              <div className="cws-domain-header">
-                <span className="cws-domain-icon"><FaGraduationCap /></span>
-                <h3 className="cws-domain-title">Education History</h3>
+                <Button
+                  variant="primary"
+                  className="cws-btn-primary"
+                  onClick={handleCompleteAndActivate}
+                  disabled={activating || !canProceedToCompleteAndActivate}
+                  title={!canProceedToCompleteAndActivate ? stage2BlockReason : undefined}
+                >
+                  <LuCircleCheck size={15} aria-hidden="true" />
+                  <span>{activating ? "Activating..." : "Complete & activate"}</span>
+                </Button>
               </div>
-              {!education ? (
-                <div className="cws-kv-grid">
-                  <KVItem label="Qualifications" value={null} full />
-                </div>
-              ) : (
-                <div className="cws-kv-grid">
-                  <KVItem label="Highest Qualification" value={education.highestQualification} />
-                  <KVItem
-                    label="SSLC (10th)"
-                    value={
-                      education.sslcSchoolName
-                        ? `${education.sslcSchoolName}${education.sslcYearOfPassing ? ` (${education.sslcYearOfPassing})` : ""}${education.sslcPercentage ? ` · ${education.sslcPercentage}%` : ""}`
-                        : null
-                    }
-                  />
-                  <KVItem
-                    label="HSC (12th)"
-                    value={
-                      education.hscSchoolName
-                        ? `${education.hscSchoolName}${education.hscYearOfPassing ? ` (${education.hscYearOfPassing})` : ""}${education.hscPercentage ? ` · ${education.hscPercentage}%` : ""}`
-                        : null
-                    }
-                  />
-                  <KVItem
-                    label="UG Degree"
-                    value={
-                      education.ugInstituteName || education.ugDegree
-                        ? `${[education.ugDegree, education.ugDepartmentCourse].filter(Boolean).join(" - ")}${education.ugInstituteName ? ` · ${education.ugInstituteName}` : ""}${education.ugYearOfPassing ? ` (${education.ugYearOfPassing})` : ""}`
-                        : null
-                    }
-                  />
-                  {(education.pgInstituteName || education.pgDegree) && (
-                    <KVItem
-                      label="PG Degree"
-                      value={`${[education.pgDegree, education.pgDepartmentCourse].filter(Boolean).join(" - ")}${education.pgInstituteName ? ` · ${education.pgInstituteName}` : ""}`}
-                    />
-                  )}
-                  {(education.diplomainstitution || education.itiinstituteName) && (
-                    <KVItem
-                      label="Diploma / ITI"
-                      value={education.diplomainstitution || education.itiinstituteName}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
+            )}
 
-            {/* 5. Work Experience */}
-            <div className="cws-domain-card">
-              <div className="cws-domain-header">
-                <span className="cws-domain-icon"><FaBriefcase /></span>
-                <h3 className="cws-domain-title">Work Experience</h3>
+            {currentStepNumber === 4 && canProvisionAccount && (
+              <div className="cws-action-banner is-info">
+                <div>
+                  <div className="fw-semibold" style={{ fontSize: "14px", color: "#0F172A" }}>
+                    {titleName} is active — issue login access next
+                  </div>
+                  <div style={{ fontSize: "12.5px", color: "#475569" }}>
+                    {assignedRole?.roleName
+                      ? `Assigned login role: ${assignedRole.roleName}`
+                      : "Select a login role and set a temporary password."}
+                  </div>
+                </div>
+                <Button
+                  variant="primary"
+                  className="cws-btn-primary"
+                  onClick={handleOpenProvisionModal}
+                  disabled={!isOnboardingCompleted || !isEmpActive}
+                >
+                  <LuKey size={14} aria-hidden="true" />
+                  <span>Give login access</span>
+                </Button>
               </div>
-              {isFresher && experienceList.length === 0 ? (
+            )}
+
+            {currentStepNumber === 5 && (
+              <div className="cws-action-banner is-success">
                 <div className="d-flex align-items-center gap-2">
-                  <span className="cws-status-pill is-info">Fresher (No Prior Experience)</span>
-                </div>
-              ) : experienceList.length === 0 ? (
-                <div className="cws-kv-grid">
-                  <KVItem label="Prior Experience" value={null} full />
-                </div>
-              ) : (
-                experienceList.map((exp, idx) => (
-                  <div key={exp._id || idx} className="cws-sub-item">
-                    <div className="cws-kv-grid">
-                      <KVItem label="Company" value={exp.companyName} />
-                      <KVItem label="Designation" value={exp.designation} />
-                      <KVItem
-                        label="Tenure"
-                        value={`${formatDate(exp.startDate) || "—"} to ${exp.isCurrentJob ? "Present" : formatDate(exp.endDate) || "—"}`}
-                      />
-                      <KVItem label="Experience" value={exp.experience || exp.employmentStatus} />
+                  <LuCircleCheck size={18} style={{ color: "#059669", flexShrink: 0 }} aria-hidden="true" />
+                  <div>
+                    <div className="fw-semibold" style={{ fontSize: "14px", color: "#0F172A" }}>
+                      Onboarding complete &amp; login active
+                    </div>
+                    <div style={{ fontSize: "12.5px", color: "#475569" }}>
+                      {titleName} has portal access ({assignedRole?.roleName || "Assigned"}).
                     </div>
                   </div>
-                ))
-              )}
-            </div>
+                </div>
+                <Button
+                  variant="outline"
+                  className="cws-btn-outline is-sm"
+                  onClick={() => navigate(`/people/${encodeURIComponent(employeeProfileTargetId)}`)}
+                >
+                  <span>View employee profile</span>
+                  <LuArrowRight size={13} aria-hidden="true" />
+                </Button>
+              </div>
+            )}
 
-            {/* 6. Company & Role */}
-            <div className="cws-domain-card">
-              <div className="cws-domain-header">
-                <span className="cws-domain-icon"><FaBuilding /></span>
-                <h3 className="cws-domain-title">Company &amp; Role</h3>
+            {missingMandatorySections.length > 0 && (
+              <div className="cws-missing-callout">
+                <div className="d-flex align-items-start gap-2">
+                  <LuTriangleAlert size={16} className="mt-1 flex-shrink-0" style={{ color: "#B45309" }} aria-hidden="true" />
+                  <div className="flex-grow-1">
+                    <div className="fw-semibold small text-dark mb-2">
+                      Required information missing ({missingMandatorySections.length} section
+                      {missingMandatorySections.length === 1 ? "" : "s"})
+                    </div>
+                    <div className="d-flex flex-wrap gap-2">
+                      {missingMandatorySections.map((sec) => (
+                        <button
+                          key={sec.key}
+                          type="button"
+                          className="cws-btn-outline is-sm"
+                          onClick={() =>
+                            navigate(
+                              `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}&tab=${encodeURIComponent(
+                                mapSectionToWizardTab(sec.key)
+                              )}`
+                            )
+                          }
+                        >
+                          <span>{sec.label}: Go to step</span>
+                          <LuArrowRight size={12} aria-hidden="true" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div className="cws-kv-grid">
-                <KVItem label="Assigned Branch" value={branchLabel} />
-                <KVItem label="Employee Code" value={employeeCode} />
-                <KVItem label="Department" value={department} />
-                <KVItem label="Designation" value={designation} />
-                <KVItem label="Joining Date" value={formatDate(companyRole.joiningDate || emp.joiningDate || candidate.targetJoiningDate)} />
-                <KVItem label="Assigned Role" value={assignedRole?.roleName} />
-                <KVItem
-                  label="Reporting Manager"
-                  value={
-                    companyRole.reportingManager?.firstName || emp.reportingManager?.firstName
-                      ? `${companyRole.reportingManager?.firstName || emp.reportingManager?.firstName} ${companyRole.reportingManager?.lastName || emp.reportingManager?.lastName || ""}`.trim()
-                      : null
-                  }
-                />
-              </div>
-            </div>
+            )}
 
-            {/* 7. Salary Structure */}
-            <div className="cws-domain-card">
-              <div className="cws-domain-header">
-                <span className="cws-domain-icon"><FaMoneyBillWave /></span>
-                <h3 className="cws-domain-title">Salary Structure</h3>
-              </div>
-              <div className="cws-kv-grid">
-                <KVItem label="Employment Type" value={comp.employmentType} />
-                <KVItem label="Compensation Type" value={isUnpaid ? "UNPAID" : comp.compensationType} />
-                <KVItem
-                  label={comp.compensationType === "STIPEND" ? "Stipend" : comp.compensationType === "CONTRACT_PAYMENT" ? "Contract Rate" : "Annual CTC"}
-                  value={
-                    isUnpaid
-                      ? "Unpaid"
-                      : formatCurrency(
-                          comp.annualCtc || comp.stipendAmount || comp.contractRate || comp.compensationAmount,
-                          comp.currency || "INR"
+            <div className="cws-overview-grid">
+              {/* 1. Personal */}
+              <div className="cws-card">
+                <div className="cws-card-header">
+                  <div className="cws-card-title-wrap">
+                    <span className="cws-domain-icon" aria-hidden="true"><LuUser size={14} /></span>
+                    <h3 className="cws-card-title">Personal</h3>
+                  </div>
+                  {canUpdateOnboarding && (
+                    <button
+                      type="button"
+                      className="cws-btn-ghost is-accent"
+                      onClick={() =>
+                        navigate(
+                          `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}&tab=personal`
                         )
-                  }
-                />
-                <KVItem
-                  label="Monthly Gross"
-                  value={isUnpaid ? "N/A" : formatCurrency(comp.monthlyGross, comp.currency || "INR")}
-                />
-                <KVItem label="Pay Frequency" value={comp.paymentFrequency} />
-                <KVItem label="Payment Method" value={comp.paymentMethod} />
+                      }
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+                <div className="cws-kv-grid">
+                  <KVItem label="Full Name" value={titleName} />
+                  <KVItem label="Personal Email" value={personal.email || emp.email} />
+                  <KVItem label="Mobile Number" value={personal.mobileNo || emp.mobileNo} />
+                  <KVItem label="Date of Birth" value={formatDate(personal.dob || emp.dob)} />
+                  <KVItem label="Gender" value={personal.gender || emp.gender} />
+                  <KVItem label="Marital Status" value={personal.marriageStatus || emp.marriageStatus} />
+                  <KVItem label="Blood Group" value={personal.bloodGroup || emp.bloodGroup} />
+                </div>
               </div>
-            </div>
 
-            {/* 8. Bank & Statutory */}
-            <div className="cws-domain-card">
-              <div className="cws-domain-header">
-                <span className="cws-domain-icon"><FaUniversity /></span>
-                <h3 className="cws-domain-title">Bank &amp; Statutory Details</h3>
+              {/* 2. Job */}
+              <div className="cws-card">
+                <div className="cws-card-header">
+                  <div className="cws-card-title-wrap">
+                    <span className="cws-domain-icon" aria-hidden="true"><LuBuilding2 size={14} /></span>
+                    <h3 className="cws-card-title">Job</h3>
+                  </div>
+                  {canUpdateOnboarding && (
+                    <button
+                      type="button"
+                      className="cws-btn-ghost is-accent"
+                      onClick={() =>
+                        navigate(
+                          `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}&tab=professional`
+                        )
+                      }
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+                <div className="cws-kv-grid">
+                  <KVItem label="Assigned Branch" value={branchLabel} />
+                  <KVItem label="Employee Code" value={employeeCode} />
+                  <KVItem label="Department" value={department} />
+                  <KVItem label="Designation" value={designation} />
+                  <KVItem label="Joining Date" value={joinDateDisplay} />
+                  <KVItem label="Login Role" value={assignedRole?.roleName} />
+                  <KVItem label="Reporting Manager" value={managerDisplay} />
+                </div>
               </div>
-              <div className="cws-kv-grid">
-                <KVItem label="Bank Name" value={isUnpaid && !bankDetails.bankName ? "Not required (Unpaid)" : bankDetails.bankName} />
-                <KVItem label="Account Number" value={maskAccount(bankDetails.accountNumber)} />
-                <KVItem label="IFSC Code" value={bankDetails.ifscCode || bankDetails.ifsc} />
-                <KVItem label="Bank Branch" value={bankDetails.branchName} />
-                <KVItem label="PAN Number" value={statutory.panNo} />
-                <KVItem label="Aadhaar Number" value={maskAccount(statutory.aadhaarNo)} />
-                <KVItem label="PF UAN" value={statutory.pfUan} />
-                <KVItem label="ESI Number" value={statutory.esiNo} />
+
+              {/* 3. Salary */}
+              <div className="cws-card">
+                <div className="cws-card-header">
+                  <div className="cws-card-title-wrap">
+                    <span className="cws-domain-icon" aria-hidden="true"><LuBanknote size={14} /></span>
+                    <h3 className="cws-card-title">Salary</h3>
+                  </div>
+                  <div className="d-flex align-items-center gap-2">
+                    {(piiMasked || comp.piiMasked) && (
+                      <Badge bg="light" className="text-muted border extra-small rounded-pill px-2.5 py-1">
+                        <LuLock size={11} className="me-1" aria-hidden="true" />
+                        Hidden: you don&apos;t have permission to view
+                      </Badge>
+                    )}
+                    {canUpdateOnboarding && (
+                      <button
+                        type="button"
+                        className="cws-btn-ghost is-accent"
+                        onClick={() =>
+                          navigate(
+                            `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}&tab=compensation`
+                          )
+                        }
+                      >
+                        Edit
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {piiMasked || comp.piiMasked ? (
+                  <div className="small text-muted py-2 d-flex align-items-center gap-2">
+                    <LuLock size={13} aria-hidden="true" />
+                    <span>You don&apos;t have permission to view compensation figures.</span>
+                  </div>
+                ) : (
+                  <div className="cws-kv-grid">
+                    <KVItem label="Employment Type" value={employmentTypeDisplay} />
+                    <KVItem label="Compensation Type" value={isUnpaid ? "Unpaid" : comp.compensationType} />
+                    <KVItem
+                      label={
+                        comp.compensationType === "STIPEND"
+                          ? "Stipend"
+                          : comp.compensationType === "CONTRACT_PAYMENT"
+                            ? "Contract Rate"
+                            : "Annual CTC"
+                      }
+                      value={
+                        isUnpaid
+                          ? "Unpaid"
+                          : formatCurrency(
+                              comp.annualCtc || comp.stipendAmount || comp.contractRate || comp.compensationAmount,
+                              comp.currency || "INR"
+                            )
+                      }
+                    />
+                    <KVItem
+                      label="Monthly Gross"
+                      value={isUnpaid ? "N/A" : formatCurrency(comp.monthlyGross, comp.currency || "INR")}
+                    />
+                    <KVItem label="Pay Frequency" value={comp.paymentFrequency} />
+                    <KVItem label="Payment Method" value={comp.paymentMethod} />
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Bank & Statutory */}
+              <div className="cws-card">
+                <div className="cws-card-header flex-wrap">
+                  <div className="cws-card-title-wrap">
+                    <span className="cws-domain-icon" aria-hidden="true"><LuLandmark size={14} /></span>
+                    <h3 className="cws-card-title">Bank &amp; Statutory</h3>
+                  </div>
+                  <div className="d-flex align-items-center gap-2">
+                    {piiMasked && (
+                      <Badge bg="light" className="text-muted border extra-small rounded-pill px-2.5 py-1">
+                        <LuLock size={11} className="me-1" aria-hidden="true" />
+                        Hidden: you don&apos;t have permission to view
+                      </Badge>
+                    )}
+                    {canUpdateOnboarding && (
+                      <button
+                        type="button"
+                        className="cws-btn-ghost is-accent"
+                        onClick={() =>
+                          navigate(
+                            `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}&tab=documents`
+                          )
+                        }
+                      >
+                        Edit
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="cws-kv-grid">
+                  <KVItem label="Bank Name" value={isUnpaid && !bankDetails.bankName ? "Not required (Unpaid)" : bankDetails.bankName} />
+                  <KVItem
+                    label="Account Number"
+                    value={piiMasked ? bankDetails.accountNumber : maskAccount(bankDetails.accountNumber)}
+                  />
+                  <KVItem label="IFSC Code" value={bankDetails.ifscCode || bankDetails.ifsc} />
+                  <KVItem label="Bank Branch" value={bankDetails.branchName} />
+                  <KVItem label="PAN Number" value={statutory.panNo} />
+                  <KVItem
+                    label="Aadhaar Number"
+                    value={piiMasked ? statutory.aadhaarNo : maskAccount(statutory.aadhaarNo)}
+                  />
+                  <KVItem label="PF UAN" value={statutory.pfUan || statutory.uanNo} />
+                  <KVItem label="ESI Number" value={statutory.esiNo} />
+                </div>
+              </div>
+
+              {/* 5. Address */}
+              <div className="cws-card">
+                <div className="cws-card-header">
+                  <div className="cws-card-title-wrap">
+                    <span className="cws-domain-icon" aria-hidden="true"><LuHouse size={14} /></span>
+                    <h3 className="cws-card-title">Address</h3>
+                  </div>
+                  {canUpdateOnboarding && (
+                    <button
+                      type="button"
+                      className="cws-btn-ghost is-accent"
+                      onClick={() =>
+                        navigate(
+                          `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}&tab=address`
+                        )
+                      }
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+                {addresses.length === 0 ? (
+                  <div className="cws-kv-grid">
+                    <KVItem label="Primary Address" value={null} full />
+                  </div>
+                ) : (
+                  addresses.map((addr, idx) => (
+                    <div key={addr._id || idx} className="cws-sub-item">
+                      <div className="cws-kv-grid">
+                        <KVItem label="Type" value={addr.addressType || "Permanent"} />
+                        <KVItem label="Pincode" value={addr.pincode || addr.postalCode} />
+                        <KVItem
+                          label="Street / Line 1"
+                          value={[addr.address1 || addr.addressLine1, addr.address2 || addr.addressLine2].filter(Boolean).join(", ")}
+                          full
+                        />
+                        <KVItem label="City" value={addr.city} />
+                        <KVItem label="State & Country" value={[addr.state, addr.country].filter(Boolean).join(", ")} />
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* 6. Emergency Contact */}
+              <div className="cws-card">
+                <div className="cws-card-header">
+                  <div className="cws-card-title-wrap">
+                    <span className="cws-domain-icon" aria-hidden="true"><LuUsers size={14} /></span>
+                    <h3 className="cws-card-title">Emergency Contact</h3>
+                  </div>
+                  {canUpdateOnboarding && (
+                    <button
+                      type="button"
+                      className="cws-btn-ghost is-accent"
+                      onClick={() =>
+                        navigate(
+                          `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}&tab=family`
+                        )
+                      }
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+                <div className="cws-kv-grid mb-2">
+                  <KVItem label="Contact Name" value={emergencyContact.name} />
+                  <KVItem label="Relationship" value={emergencyContact.relationship} />
+                  <KVItem label="Phone" value={emergencyContact.phone || emergencyContact.mobileNo} />
+                </div>
+                {familyMembers.length > 0 && (
+                  <div className="mt-2 pt-2 border-top">
+                    <div className="cws-kv-label mb-1">Family Members ({familyMembers.length})</div>
+                    {familyMembers.map((fm, idx) => (
+                      <div key={fm._id || idx} className="cws-sub-item d-flex justify-content-between align-items-center">
+                        <div>
+                          <span className="fw-semibold small text-dark">{fm.name}</span>
+                          <span className="text-muted extra-small ms-2">({fm.relationship || "Family"})</span>
+                        </div>
+                        <span className="extra-small text-muted">{fm.phone || fm.occupation || "—"}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
         )}
 
-        {/* ── TAB 2: DOCUMENTS & COMPLIANCE ── */}
+        {/* ── TAB 2: DOCUMENTS ── */}
         {activeTab === "compliance" && (
-          <div>
-            {/* Top: Live 9-Section Validation Matrix */}
-            <div className="cws-section-card">
-              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div className="d-flex flex-column gap-3">
+            <div className="cws-card">
+              <div className="cws-card-header">
                 <div>
-                  <h5 className="fw-bold mb-0 text-dark" style={{ fontSize: "15px" }}>
-                    9-Section Validation Matrix
-                  </h5>
-                  <span className="extra-small text-muted">
-                    {validation.mandatoryValidCount}/{validation.mandatoryTotalCount} mandatory sections passed · {validation.validCount}/{validation.totalSections} total valid
+                  <h5 className="cws-card-title mb-1">Candidate documents</h5>
+                  <span style={{ fontSize: "12.5px", color: "#64748B" }}>
+                    {allDocuments.length} uploaded · opens securely through protected preview
                   </span>
                 </div>
                 {canUpdateOnboarding && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="cws-stage-btn"
-                    onClick={handleRunValidation}
-                    disabled={validating}
-                  >
-                    <FaSyncAlt className={validating ? "fa-spin" : ""} size={11} />
-                    {validating ? "Scanning..." : "Run Check"}
-                  </Button>
+                  <div>
+                    <input
+                      ref={quickDocUploadInputRef}
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const picked = e.target.files?.[0];
+                        e.target.value = "";
+                        if (picked) handleQuickUploadDoc(picked);
+                      }}
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="cws-btn-outline is-sm"
+                      disabled={uploadingProofType === "__quick__"}
+                      onClick={() => quickDocUploadInputRef.current?.click()}
+                    >
+                      <LuUpload size={13} aria-hidden="true" />
+                      <span>{uploadingProofType === "__quick__" ? "Uploading..." : "Upload"}</span>
+                    </Button>
+                  </div>
                 )}
               </div>
 
-              <div className="cws-validation-grid">
-                {validation.sections.map((sec) => {
-                  const isMandatory = sec.requirementLevel !== "OPTIONAL";
-                  const cardStateClass = sec.valid
-                    ? "is-valid"
-                    : isMandatory
-                      ? "is-incomplete"
-                      : "is-optional-incomplete";
-                  return (
-                    <div
-                      key={sec.key}
-                      className={`cws-val-item ${cardStateClass}`}
+              {allDocuments.length === 0 ? (
+                <div className="text-center py-4 bg-light rounded-3 border">
+                  <LuFileText size={22} className="text-muted mb-2 opacity-50" aria-hidden="true" />
+                  <div className="small fw-semibold text-dark mb-1">No documents yet</div>
+                  {canUpdateOnboarding ? (
+                    <button
+                      type="button"
+                      className="cws-btn-ghost is-accent mx-auto"
+                      disabled={uploadingProofType === "__quick__"}
+                      onClick={() => quickDocUploadInputRef.current?.click()}
                     >
-                      <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-                        <span className="fw-bold small text-dark">{sec.label}</span>
-                        <div className="d-flex align-items-center gap-1">
-                          <span
-                            className={`cws-req-badge ${isMandatory ? "is-mandatory" : "is-optional"}`}
-                          >
-                            {isMandatory ? "Mandatory" : "Optional"}
-                          </span>
-                          <span
-                            className={`cws-status-pill ${
-                              sec.valid ? "is-success" : isMandatory ? "is-warning" : "is-neutral"
-                            }`}
-                            style={{ padding: "2px 8px", fontSize: "11px" }}
-                          >
-                            {sec.valid ? "Valid" : "Incomplete"}
-                          </span>
-                        </div>
-                      </div>
-                      {!sec.valid && Array.isArray(sec.missingFields) && sec.missingFields.length > 0 && (
-                        <ul className="cws-val-missing">
-                          {sec.missingFields.map((mf, i) => (
-                            <li key={i}>{mf}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Middle: Required & Configured Proof Checklist */}
-            <div className="cws-section-card">
-              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <div>
-                  <h5 className="fw-bold mb-0 text-dark" style={{ fontSize: "15px" }}>
-                    Required &amp; Configured Proof Checklist
-                  </h5>
-                  <span className="extra-small text-muted">
-                    Organization document requirements enforced before onboarding completion
-                  </span>
-                </div>
-                <Badge bg="light" text="dark" className="border rounded-pill px-2.5 py-1 extra-small">
-                  {configuredProofRequirements.filter((r) => Boolean(matchProofDocument(r))).length} / {configuredProofRequirements.length} Uploaded
-                </Badge>
-              </div>
-
-              {configuredProofRequirements.length === 0 ? (
-                <div className="text-center py-3 bg-light rounded-3 border extra-small text-muted">
-                  No custom proof requirements configured in company policy.
+                      <span>Upload document</span>
+                      <LuArrowRight size={13} aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <div className="extra-small text-muted">No files uploaded yet.</div>
+                  )}
                 </div>
               ) : (
-                <div className="d-flex flex-column gap-2">
-                  {configuredProofRequirements.map((reqDoc) => {
-                    const docKey = String(reqDoc.documentType || "").toUpperCase().trim();
-                    const matchedDoc = matchProofDocument(reqDoc);
-                    const isBusy = uploadingProofType === docKey;
-                    const statusLabel = !matchedDoc
-                      ? "Missing"
-                      : matchedDoc.status === "VERIFIED"
-                        ? "Verified"
-                        : matchedDoc.status === "REJECTED"
-                          ? "Rejected"
-                          : "Pending Verification";
-                    const statusClass = !matchedDoc
-                      ? reqDoc.isRequired ? "is-warning" : "is-neutral"
-                      : matchedDoc.status === "VERIFIED"
-                        ? "is-success"
-                        : matchedDoc.status === "REJECTED"
-                          ? "is-danger"
-                          : "is-neutral";
-                    return (
-                      <div key={reqDoc._id || docKey} className="cws-doc-row">
-                        <div className="d-flex align-items-center gap-3 min-w-0">
-                          <span className="cws-domain-icon"><FaFileAlt /></span>
-                          <div className="min-w-0">
-                            <div className="d-flex align-items-center gap-2 flex-wrap">
-                              <span className="fw-semibold small text-dark">{reqDoc.title || docKey}</span>
-                              <span className={`cws-req-badge ${reqDoc.isRequired ? "is-mandatory" : "is-optional"}`}>
-                                {reqDoc.isRequired ? "MANDATORY" : "OPTIONAL"}
-                              </span>
+                <Table responsive hover className="cws-doc-table align-middle mb-0" style={{ fontSize: "13px" }}>
+                  <thead>
+                    <tr>
+                      <th>Document</th>
+                      <th>Status</th>
+                      <th>Uploaded</th>
+                      <th className="text-end">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allDocuments.map((doc) => {
+                      const isRowBusy = docActionBusyId === doc.id;
+                      const badgeBg =
+                        doc.status === "VERIFIED"
+                          ? "success"
+                          : doc.status === "REJECTED"
+                            ? "danger"
+                            : "secondary";
+                      const statusText =
+                        doc.status === "VERIFIED"
+                          ? "Verified"
+                          : doc.status === "REJECTED"
+                            ? "Rejected"
+                            : "Pending";
+                      return (
+                        <tr key={doc.id}>
+                          <td>
+                            <div className="fw-semibold text-dark">{doc.label}</div>
+                            <div className="extra-small text-muted">{doc.fileName}</div>
+                            {doc.status === "REJECTED" && doc.rejectionReason && (
+                              <div className="extra-small text-danger mt-1">
+                                Reason: {doc.rejectionReason}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <Badge bg={badgeBg} className="rounded-pill px-2 py-1" style={{ fontSize: "11px" }}>
+                              {statusText}
+                            </Badge>
+                          </td>
+                          <td className="text-muted">{formatDate(doc.uploadedAt) || "—"}</td>
+                          <td className="text-end">
+                            <div className="d-inline-flex align-items-center gap-1 flex-wrap justify-content-end">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="cws-btn-outline is-sm"
+                                onClick={() => openSecureDocument(doc.url)}
+                              >
+                                <LuExternalLink size={12} aria-hidden="true" />
+                                <span>View</span>
+                              </Button>
+                              {canUpdateOnboarding && doc.isSystemDoc && doc.status !== "VERIFIED" && (
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  className="cws-btn-primary is-sm"
+                                  disabled={isRowBusy}
+                                  onClick={() => handleVerifyDocumentRow(doc)}
+                                >
+                                  <LuCheck size={12} aria-hidden="true" />
+                                  <span>{isRowBusy ? "..." : "Verify"}</span>
+                                </Button>
+                              )}
+                              {canUpdateOnboarding && doc.isSystemDoc && doc.status !== "REJECTED" && (
+                                <button
+                                  type="button"
+                                  className="cws-btn-ghost"
+                                  style={{ color: "#DC2626" }}
+                                  disabled={isRowBusy}
+                                  onClick={() => {
+                                    setRejectDocTarget(doc);
+                                    setRejectReasonText("");
+                                  }}
+                                >
+                                  Reject
+                                </button>
+                              )}
                             </div>
-                            <div className="extra-small text-muted text-truncate">
-                              {matchedDoc ? matchedDoc.fileName : "No file uploaded for this requirement yet"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              )}
+            </div>
+
+            {configuredProofRequirements.some((r) => !matchProofDocument(r)) && (
+              <div className="cws-card">
+                <div className="cws-card-header">
+                  <h6 className="cws-card-title">Missing required &amp; configured proofs</h6>
+                  <span style={{ fontSize: "12.5px", color: "#64748B" }}>
+                    {configuredProofRequirements.filter((r) => Boolean(matchProofDocument(r))).length}/
+                    {configuredProofRequirements.length} uploaded
+                  </span>
+                </div>
+                <div className="d-flex flex-column gap-2">
+                  {configuredProofRequirements
+                    .filter((r) => !matchProofDocument(r))
+                    .map((reqDoc) => {
+                      const docKey = String(reqDoc.documentType || "").toUpperCase().trim();
+                      const isBusy = uploadingProofType === docKey;
+                      return (
+                        <div key={reqDoc._id || docKey} className="cws-doc-row">
+                          <div className="d-flex align-items-center gap-2 min-w-0">
+                            <span className="cws-domain-icon" aria-hidden="true"><LuFileText size={14} /></span>
+                            <div className="min-w-0">
+                              <div className="d-flex align-items-center gap-2">
+                                <span className="fw-semibold small text-dark">{reqDoc.title || docKey}</span>
+                                <Badge bg={reqDoc.isRequired ? "warning" : "light"} text="dark" className="border rounded-pill" style={{ fontSize: "10.5px" }}>
+                                  {reqDoc.isRequired ? "Required" : "Optional"}
+                                </Badge>
+                              </div>
+                              <div className="extra-small text-muted">Not uploaded yet</div>
                             </div>
                           </div>
-                        </div>
-
-                        <div className="d-flex align-items-center gap-2 flex-shrink-0 flex-wrap">
-                          <span className={`cws-status-pill ${statusClass}`} style={{ padding: "2px 9px", fontSize: "11px" }}>
-                            {statusLabel}
-                          </span>
-                          {matchedDoc && (
-                            <Button
-                              variant="outline-secondary"
-                              size="sm"
-                              style={{ height: "30px", fontSize: "12px" }}
-                              onClick={() => setPreviewDoc(matchedDoc)}
-                            >
-                              <FaExternalLinkAlt size={10} /> Preview
-                            </Button>
-                          )}
                           {canUpdateOnboarding && (
-                            <>
+                            <div className="flex-shrink-0">
                               <input
                                 type="file"
                                 accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
@@ -1718,236 +2208,328 @@ function CandidateWorkspacePage() {
                                 }}
                               />
                               <Button
-                                variant={matchedDoc ? "outline" : "primary"}
+                                variant="primary"
                                 size="sm"
-                                style={{ height: "30px", fontSize: "12px" }}
+                                className="cws-btn-primary is-sm"
                                 disabled={isBusy}
                                 onClick={() => proofFileInputsRef.current[docKey]?.click()}
                               >
-                                <FaUpload size={10} />
-                                {isBusy ? "Uploading..." : matchedDoc ? "Replace File" : "Upload Proof"}
+                                <LuUpload size={12} aria-hidden="true" />
+                                <span>{isBusy ? "Uploading..." : "Upload"}</span>
                               </Button>
-                            </>
+                            </div>
                           )}
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Bottom: Uploaded Documents */}
-            <div className="cws-section-card">
-              <div className="d-flex justify-content-between align-items-center mb-3">
-                <div>
-                  <h5 className="fw-bold mb-0 text-dark" style={{ fontSize: "15px" }}>
-                    Uploaded Documents
-                  </h5>
-                  <span className="extra-small text-muted">
-                    {allDocuments.length} file{allDocuments.length !== 1 ? "s" : ""} attached to candidate profile
-                  </span>
+                      );
+                    })}
                 </div>
               </div>
-
-              {allDocuments.length === 0 ? (
-                <div className="text-center py-4 bg-light rounded-3 border">
-                  <FaFileAlt size={24} className="text-muted mb-2 opacity-50" />
-                  <div className="small fw-semibold text-dark">No documents uploaded yet</div>
-                  <div className="extra-small text-muted">
-                    Upload certificates, ID proofs, or bank passbook inside Edit 9-Step Profile.
-                  </div>
-                </div>
-              ) : (
-                <div className="d-flex flex-column gap-2">
-                  {allDocuments.map((doc) => (
-                    <div key={doc.id} className="cws-doc-row">
-                      <div className="d-flex align-items-center gap-3 min-w-0">
-                        <span className="cws-domain-icon"><FaFileAlt /></span>
-                        <div className="min-w-0">
-                          <div className="fw-semibold small text-dark text-truncate">{doc.label}</div>
-                          <div className="extra-small text-muted text-truncate">{doc.fileName}</div>
-                        </div>
-                      </div>
-                      <div className="d-flex align-items-center gap-2 flex-shrink-0">
-                        <Badge
-                          bg={
-                            doc.status === "VERIFIED"
-                              ? "success"
-                              : doc.status === "REJECTED"
-                                ? "danger"
-                                : "secondary"
-                          }
-                          className="rounded-pill px-2 py-1"
-                          style={{ fontSize: "10.5px" }}
-                        >
-                          {doc.status}
-                        </Badge>
-                        <Button
-                          variant="outline-secondary"
-                          size="sm"
-                          style={{ height: "30px", fontSize: "12px" }}
-                          onClick={() => setPreviewDoc(doc)}
-                        >
-                          <FaExternalLinkAlt size={10} /> Preview
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            )}
           </div>
         )}
 
-        {/* ── TAB 3: HR VERIFICATION CHECKLIST ── */}
+        {/* ── C4: TAB 3: VERIFICATION (2-Column Layout) ── */}
         {activeTab === "checklist" && (
-          <div className="cws-section-card">
-            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-              <div>
-                <h5 className="fw-bold mb-0 text-dark" style={{ fontSize: "15px" }}>
-                  HR Verification Checklist
-                </h5>
-                <span className="extra-small text-muted">
-                  Track internal HR sign-offs and custom verification items ({checklistCompletedCount} of {checklist.length} completed)
-                </span>
-              </div>
-              <div className="d-flex flex-wrap align-items-center gap-2">
-                <span className={`cws-status-pill ${checklist.length > 0 && checklistCompletedCount === checklist.length ? "is-success" : "is-neutral"}`}>
-                  {checklistCompletedCount}/{checklist.length} Verified
-                </span>
+          <div className="cws-verification-layout">
+            {/* Left Column: Checklist Card */}
+            <div className="cws-card">
+              <div className="cws-card-header flex-wrap">
+                <div>
+                  <h5 className="cws-card-title mb-1">HR verification checklist</h5>
+                  <span style={{ fontSize: "12.5px", color: "#64748B" }}>
+                    Evidence-linked checks before activating employee status
+                  </span>
+                </div>
                 {canUpdateOnboarding && checklist.length > 0 && (
-                  checklistPendingCount > 0 ? (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      className="cws-stage-btn cws-verify-all-btn"
-                      disabled={isEmpActive}
-                      onClick={() => handleBulkChecklistVerify(true)}
-                      title={
-                        isEmpActive
-                          ? "Checklist locked once employee is active"
-                          : "Verify all pending HR checklist items"
-                      }
-                    >
-                      <FaCheckDouble size={11} /> Verify All
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="cws-stage-btn cws-uncheck-all-btn"
-                      disabled={isEmpActive}
-                      onClick={() => handleBulkChecklistVerify(false)}
-                      title={
-                        isEmpActive
-                          ? "Checklist locked once employee is active"
-                          : "Reset all checklist verifications"
-                      }
-                    >
-                      Uncheck All
-                    </Button>
-                  )
+                  <div className="d-flex align-items-center gap-2">
+                    {checklistCompletedCount > 0 && !isEmpActive && (
+                      <Dropdown align="end">
+                        <Dropdown.Toggle
+                          variant="outline-secondary"
+                          size="sm"
+                          id="cws-checklist-more"
+                          className="cws-icon-btn"
+                          style={{ width: "30px", height: "30px" }}
+                          aria-label="More checklist actions"
+                        >
+                          <LuEllipsis size={14} aria-hidden="true" />
+                        </Dropdown.Toggle>
+                        <Dropdown.Menu>
+                          <Dropdown.Item
+                            className="text-danger small"
+                            onClick={() => setShowUncheckAllConfirm(true)}
+                          >
+                            Uncheck all
+                          </Dropdown.Item>
+                        </Dropdown.Menu>
+                      </Dropdown>
+                    )}
+
+                    {readyPendingItemsCount > 0 ? (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        className="cws-btn-primary is-sm"
+                        disabled={isEmpActive || checklistBusyKey === "__all__"}
+                        onClick={handleVerifyAllReady}
+                      >
+                        <LuCheck size={13} aria-hidden="true" />
+                        <span>
+                          Verify {readyPendingItemsCount} ready item
+                          {readyPendingItemsCount === 1 ? "" : "s"}
+                        </span>
+                      </Button>
+                    ) : (
+                      missingChecklistItemsCount > 0 && (
+                        <span style={{ fontSize: "12.5px", color: "#64748B" }}>
+                          Add missing details to verify
+                        </span>
+                      )
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
 
-            <div className="cws-checklist-grid mb-3">
-              {checklist.map((item) => {
-                const isDone = Boolean(item.completed);
-                const isTemp = String(item.key || "").startsWith("custom_temp_");
-                const isInteractive = Boolean(canUpdateOnboarding && !isTemp);
-                const verifiedDateLabel = formatDate(item.completedAt);
-                return (
-                  <div
-                    key={item.key}
-                    role={canUpdateOnboarding ? "button" : undefined}
-                    tabIndex={isInteractive ? 0 : -1}
-                    aria-pressed={canUpdateOnboarding ? isDone : undefined}
-                    aria-disabled={!isInteractive ? true : undefined}
-                    className={`cws-checklist-card ${isDone ? "is-verified" : "is-pending"} ${isInteractive ? "is-clickable" : "is-readonly"}`}
-                    onClick={() => {
-                      if (isInteractive) handleToggleChecklistItem(item);
-                    }}
-                    onKeyDown={(e) => {
-                      if (!isInteractive) return;
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        handleToggleChecklistItem(item);
-                      }
-                    }}
-                  >
-                    <div className="cws-checklist-card-main">
-                      <span
-                        className={`cws-checklist-indicator ${isDone ? "is-verified" : "is-pending"}`}
-                        aria-hidden="true"
-                      >
-                        {isDone && <FaCheck size={10} />}
-                      </span>
-                      <div className="min-w-0 flex-grow-1">
-                        <div className="cws-checklist-title">{item.label}</div>
-                        <div className="cws-checklist-meta">
-                          {isDone
-                            ? verifiedDateLabel
-                              ? `Verified ${verifiedDateLabel}`
-                              : item.isCustom
-                                ? "Custom check · Verified"
-                                : "Core HR check · Verified"
-                            : item.isCustom
-                              ? "Custom check"
-                              : "Core HR check"}
+              <div className="cws-checklist-list">
+                {checklist.map((item) => {
+                  const isDone = Boolean(item.completed);
+                  const isNa = Boolean(item.notApplicable);
+                  const evidenceStatus = item.evidenceStatus || (item.isCustom ? "ready" : "missing");
+                  const isMissing = !isDone && !isNa && evidenceStatus === "missing";
+                  const isTemp = String(item.key || "").startsWith("custom_temp_");
+                  const isRowBusy = checklistBusyKey === item.key;
+                  const verifiedDateLabel = formatDate(item.completedAt);
+                  const verifierName = formatVerifierName(item.completedBy);
+
+                  return (
+                    <div key={item.key} className="cws-checklist-row">
+                      <div className="cws-checklist-row-left">
+                        <span
+                          className={`cws-checklist-status-icon ${
+                            isDone
+                              ? "is-verified"
+                              : isNa
+                                ? "is-na"
+                                : isMissing
+                                  ? "is-missing"
+                                  : "is-ready"
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {isDone ? (
+                            <LuCheck size={15} />
+                          ) : isNa ? (
+                            <LuMinus size={15} />
+                          ) : isMissing ? (
+                            <LuTriangleAlert size={15} />
+                          ) : (
+                            <span className="cws-ready-dot" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-grow-1">
+                          <div className="cws-checklist-title">{item.label}</div>
+                          <div className="cws-checklist-evidence">
+                            {isDone ? (
+                              <>
+                                verified by {verifierName}
+                                {verifiedDateLabel ? ` · ${verifiedDateLabel}` : ""}
+                                {item.evidenceSummary ? ` · ${item.evidenceSummary}` : ""}
+                              </>
+                            ) : isNa ? (
+                              <>
+                                N/A · {item.naReason || item.evidenceSummary || "Not applicable"}
+                              </>
+                            ) : isMissing ? (
+                              <>
+                                <span>
+                                  {item.evidenceSummary || `Missing ${item.label.toLowerCase()}`}
+                                </span>
+                                {item.wizardTab && canUpdateOnboarding && (
+                                  <>
+                                    {" · "}
+                                    <button
+                                      type="button"
+                                      className="cws-btn-ghost is-accent p-0 align-baseline d-inline-flex"
+                                      style={{ fontSize: "12.5px" }}
+                                      onClick={() =>
+                                        navigate(
+                                          `/hr-onboarding?editId=${encodeURIComponent(editQueryId)}&from=workspace&candidateId=${encodeURIComponent(id)}&tab=${encodeURIComponent(
+                                            item.wizardTab
+                                          )}`
+                                        )
+                                      }
+                                    >
+                                      <span>Add details</span>
+                                      <LuArrowRight size={12} aria-hidden="true" />
+                                    </button>
+                                  </>
+                                )}
+                              </>
+                            ) : (
+                              <span>{item.evidenceSummary || "Ready to verify"}</span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="cws-checklist-card-actions">
-                      <span className={`cws-checklist-badge ${isDone ? "is-verified" : "is-pending"}`}>
-                        {isDone ? "Verified" : "Pending"}
-                      </span>
-                      {item.isCustom && canUpdateOnboarding && !isTemp && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRemoveChecklistItem(item);
-                          }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          title="Remove custom verification item"
-                          aria-label={`Remove ${item.label}`}
-                          className="cws-checklist-remove-btn"
-                        >
-                          <FaTrash size={12} />
-                        </button>
-                      )}
+                      <div className="cws-checklist-row-right">
+                        {isDone || isNa ? (
+                          canUpdateOnboarding &&
+                          !isEmpActive &&
+                          !isTemp && (
+                            <button
+                              type="button"
+                              className="cws-btn-ghost"
+                              disabled={isRowBusy}
+                              onClick={() => handleUnverifyChecklistItem(item)}
+                            >
+                              Undo
+                            </button>
+                          )
+                        ) : (
+                          canUpdateOnboarding &&
+                          !isEmpActive &&
+                          !isTemp && (
+                            isMissing ? (
+                              !item.isCustom && (
+                                <button
+                                  type="button"
+                                  className="cws-btn-ghost"
+                                  disabled={isRowBusy}
+                                  onClick={() => handleOpenNaModal(item)}
+                                >
+                                  Mark N/A
+                                </button>
+                              )
+                            ) : (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                className="cws-btn-primary is-sm"
+                                disabled={isRowBusy}
+                                onClick={() => handleVerifyChecklistItem(item)}
+                              >
+                                {isRowBusy ? "Saving..." : "Verify"}
+                              </Button>
+                            )
+                          )
+                        )}
+
+                        {item.isCustom && canUpdateOnboarding && !isTemp && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveChecklistItem(item)}
+                            title="Remove custom verification item"
+                            aria-label={`Remove ${item.label}`}
+                            className="cws-checklist-remove-btn"
+                          >
+                            <LuTrash2 size={13} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+
+              {canUpdateOnboarding && !isEmpActive && (
+                <Form onSubmit={handleAddChecklistItem} className="cws-checklist-add-footer">
+                  <InputGroup size="sm" style={{ maxWidth: "420px" }}>
+                    <Form.Control
+                      type="text"
+                      placeholder="Add custom check..."
+                      value={customChecklistLabel}
+                      onChange={(e) => setCustomChecklistLabel(e.target.value)}
+                      style={{ height: "32px", fontSize: "13px" }}
+                    />
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      disabled={!customChecklistLabel.trim()}
+                      className="cws-btn-outline is-sm"
+                    >
+                      <LuPlus size={13} aria-hidden="true" />
+                      <span>Add</span>
+                    </Button>
+                  </InputGroup>
+                </Form>
+              )}
             </div>
 
-            {/* Inline Add Custom Verification Item */}
-            {canUpdateOnboarding && (
-              <Form onSubmit={handleAddChecklistItem} className="cws-checklist-add-form pt-3 border-top">
-                <InputGroup size="sm" className="cws-checklist-add-group">
-                  <Form.Control
-                    type="text"
-                    placeholder="Add custom verification item..."
-                    value={customChecklistLabel}
-                    onChange={(e) => setCustomChecklistLabel(e.target.value)}
-                    className="cws-checklist-add-input"
-                  />
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="sm"
-                    disabled={!customChecklistLabel.trim()}
-                    className="cws-stage-btn cws-checklist-add-btn"
-                  >
-                    <FaPlus size={11} /> Add
-                  </Button>
-                </InputGroup>
-              </Form>
-            )}
+            {/* Right Column: Progress Ring Card + Quick Facts Card */}
+            <div className="cws-verification-aside">
+              <div className="cws-card">
+                <div className="cws-ring-wrap">
+                  <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r="24"
+                      fill="none"
+                      stroke="#EEF2F6"
+                      strokeWidth="6"
+                    />
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r="24"
+                      fill="none"
+                      stroke={verificationPct === 100 ? "#059669" : "#1E3A8A"}
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={ringOffset}
+                      transform="rotate(-90 32 32)"
+                    />
+                    <text
+                      x="32"
+                      y="36"
+                      textAnchor="middle"
+                      fontSize="13"
+                      fontWeight="700"
+                      fill="#0F172A"
+                    >
+                      {verificationPct}%
+                    </text>
+                  </svg>
+                  <div>
+                    <div className="fw-semibold" style={{ fontSize: "14px", color: "#0F172A" }}>
+                      {checklistCompletedCount} of {checklist.length} verified
+                    </div>
+                    <div style={{ fontSize: "12.5px", color: "#64748B", marginTop: "2px" }}>
+                      {missingChecklistItemsCount > 0
+                        ? `${missingChecklistItemsCount} need data before verifying`
+                        : readyPendingItemsCount > 0
+                          ? `${readyPendingItemsCount} ready to verify`
+                          : "All checklist items completed"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="cws-card">
+                <h6 className="cws-card-title mb-2">Quick facts</h6>
+                <div className="cws-quick-facts-list">
+                  <div className="cws-quick-fact-row">
+                    <span className="cws-quick-fact-label">Employment type</span>
+                    <span className="cws-quick-fact-val">{employmentTypeDisplay || "Not added"}</span>
+                  </div>
+                  <div className="cws-quick-fact-row">
+                    <span className="cws-quick-fact-label">Work type</span>
+                    <span className="cws-quick-fact-val">{workTypeDisplay}</span>
+                  </div>
+                  <div className="cws-quick-fact-row">
+                    <span className="cws-quick-fact-label">Shift</span>
+                    <span className="cws-quick-fact-val">{shiftDisplay || "Default shift"}</span>
+                  </div>
+                  <div className="cws-quick-fact-row">
+                    <span className="cws-quick-fact-label">Manager</span>
+                    <span className="cws-quick-fact-val">{managerDisplay || "Not assigned"}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -1955,17 +2537,30 @@ function CandidateWorkspacePage() {
       {/* ── Provision Login Modal ── */}
       <Modal
         show={showProvisionModal}
-        onHide={() => setShowProvisionModal(false)}
+        onHide={() => {
+          setShowProvisionModal(false);
+          setProvisionModalError("");
+        }}
         centered
         backdrop="static"
       >
         <Modal.Header closeButton>
           <Modal.Title className="h6 fw-bold d-flex align-items-center gap-2">
-            <FaKey className="text-success" /> Provision Login Account
+            <LuKey size={15} className="text-success" aria-hidden="true" /> Provision Login Account
           </Modal.Title>
         </Modal.Header>
         <Form onSubmit={handleProvisionSubmit}>
           <Modal.Body className="p-4">
+            {(!isOnboardingCompleted || !isEmpActive) && (
+              <Alert variant="warning" className="py-2 px-3 small mb-3">
+                Complete and activate onboarding first.
+              </Alert>
+            )}
+            {provisionModalError && (
+              <Alert variant="danger" className="py-2 px-3 small mb-3">
+                {provisionModalError}
+              </Alert>
+            )}
             <Card className="bg-light border-0 mb-3 p-3 rounded-3">
               <div className="d-flex justify-content-between align-items-start gap-2">
                 <div>
@@ -1999,17 +2594,39 @@ function CandidateWorkspacePage() {
                   type={provisionForm.showPass ? "text" : "password"}
                   value={provisionForm.password}
                   onChange={(e) => setProvisionForm((p) => ({ ...p, password: e.target.value }))}
-                  placeholder="Min 6 characters"
-                  minLength={6}
+                  placeholder="Min 8 chars, letter & number"
+                  minLength={8}
                   required
                 />
                 <Button
                   variant="outline-secondary"
                   onClick={() => setProvisionForm((p) => ({ ...p, showPass: !p.showPass }))}
                 >
-                  {provisionForm.showPass ? <FaEyeSlash /> : <FaEye />}
+                  {provisionForm.showPass ? <LuEyeOff size={15} aria-hidden="true" /> : <LuEye size={15} aria-hidden="true" />}
                 </Button>
               </InputGroup>
+              <div className="d-flex flex-wrap gap-2 mt-2">
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  size="sm"
+                  onClick={handleGenerateProvisionPassword}
+                >
+                  <LuShuffle size={13} className="me-1" aria-hidden="true" /> Generate
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  size="sm"
+                  onClick={handleCopyProvisionPassword}
+                  disabled={!provisionForm.password}
+                >
+                  <LuCopy size={13} className="me-1" aria-hidden="true" /> Copy
+                </Button>
+              </div>
+              <div className="extra-small text-muted mt-1">
+                The employee must change this password at first login.
+              </div>
             </Form.Group>
 
             <Form.Check
@@ -2022,10 +2639,23 @@ function CandidateWorkspacePage() {
             />
           </Modal.Body>
           <Modal.Footer>
-            <Button variant="outline" size="sm" onClick={() => setShowProvisionModal(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setShowProvisionModal(false);
+                setProvisionModalError("");
+              }}
+            >
               Cancel
             </Button>
-            <Button variant="primary" size="sm" type="submit" disabled={provisioning}>
+            <Button
+              variant="primary"
+              size="sm"
+              type="submit"
+              disabled={provisioning || !isOnboardingCompleted || !isEmpActive}
+              title={!isOnboardingCompleted || !isEmpActive ? "Complete and activate onboarding first." : undefined}
+            >
               {provisioning ? "Provisioning..." : "Provision Login"}
             </Button>
           </Modal.Footer>
@@ -2045,22 +2675,23 @@ function CandidateWorkspacePage() {
               <Button variant="outline" size="sm" onClick={() => setPreviewDoc(null)}>
                 Close
               </Button>
-              <a
-                href={resolveBackendFileUrl(previewDoc.url || previewDoc.fileUrl || previewDoc.path)}
-                target="_blank"
-                rel="noopener noreferrer"
-                download={previewDoc.fileName || "document"}
-                className="btn btn-primary btn-sm d-inline-flex align-items-center gap-1.5"
+              <Button
+                variant="primary"
+                size="sm"
+                className="d-inline-flex align-items-center gap-1.5"
+                onClick={() => openSecureDocument(previewDoc.url || previewDoc.fileUrl || previewDoc.path, { title: previewDoc.fileName || previewDoc.label || "Document" })}
               >
-                <FaExternalLinkAlt size={11} /> Open in New Tab / Download
-              </a>
+                <LuExternalLink size={12} aria-hidden="true" /> Open in New Tab / Download
+              </Button>
             </div>
           ) : null
         }
       >
         {previewDoc && (() => {
           const directUrl = resolveBackendFileUrl(previewDoc.url || previewDoc.fileUrl || previewDoc.path);
-          const displayUrl = previewBlobUrl || directUrl;
+          const displayUrl =
+            previewBlobUrl ||
+            (directUrl.startsWith("blob:") || directUrl.startsWith("data:") ? directUrl : "");
           const lowerHint = `${directUrl} ${previewDoc.fileName || ""} ${previewDoc.mimeType || ""}`.toLowerCase();
           const isImageFile =
             /\.(png|jpe?g|webp|gif)(\?|#|$)/i.test(directUrl) ||
@@ -2081,17 +2712,17 @@ function CandidateWorkspacePage() {
 
           if (previewLoading) {
             return (
-              <div className="text-center py-5">
-                <LoadingSpinner color="primary" />
-                <div className="extra-small text-muted mt-2">Loading document preview...</div>
+              <div className="py-5 px-3">
+                <div className="cws-shimmer mx-auto mb-2" style={{ width: "260px", height: "16px" }} />
+                <div className="extra-small text-muted text-center">Loading document preview...</div>
               </div>
             );
           }
 
-          if (previewLoadError) {
+          if (previewLoadError || !displayUrl) {
             return (
               <div className="text-center py-4 bg-light rounded-3 border">
-                <FaExclamationTriangle size={26} className="text-warning mb-2" />
+                <LuTriangleAlert size={24} className="text-warning mb-2" aria-hidden="true" />
                 <div className="small fw-semibold text-dark mb-1">
                   Unable to load file preview
                 </div>
@@ -2136,7 +2767,7 @@ function CandidateWorkspacePage() {
 
           return (
             <div className="text-center py-4 bg-light rounded-3 border">
-              <FaFileAlt size={28} className="text-muted mb-2 opacity-75" />
+              <LuFileText size={26} className="text-muted mb-2 opacity-75" aria-hidden="true" />
               <div className="small fw-semibold text-dark mb-1">
                 Inline preview is not available for this file format.
               </div>
@@ -2146,6 +2777,149 @@ function CandidateWorkspacePage() {
             </div>
           );
         })()}
+      </Modal>
+
+      {/* ── Mark Not Applicable Reason Modal ── */}
+      <Modal
+        show={Boolean(naModalItem)}
+        onHide={() => {
+          setNaModalItem(null);
+          setNaReasonText("");
+          setNaModalError("");
+        }}
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title className="h6 fw-semibold">Mark item Not applicable</Modal.Title>
+        </Modal.Header>
+        <Form onSubmit={handleSubmitChecklistNA}>
+          <Modal.Body className="p-4">
+            <div className="small text-muted mb-3">
+              Item: <strong className="text-dark">{naModalItem?.label}</strong>
+            </div>
+            {naModalError && (
+              <Alert variant="danger" className="py-2 px-3 small mb-3">
+                {naModalError}
+              </Alert>
+            )}
+            <Form.Group>
+              <Form.Label className="small fw-semibold">Reason *</Form.Label>
+              <Form.Control
+                as="textarea"
+                rows={3}
+                value={naReasonText}
+                onChange={(e) => setNaReasonText(e.target.value)}
+                placeholder="Explain why this check does not apply (e.g. Fresher / Unpaid intern)"
+                required
+              />
+            </Form.Group>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setNaModalItem(null);
+                setNaReasonText("");
+                setNaModalError("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              type="submit"
+              disabled={!naReasonText.trim() || Boolean(checklistBusyKey)}
+            >
+              {checklistBusyKey ? "Saving..." : "Mark Not applicable"}
+            </Button>
+          </Modal.Footer>
+        </Form>
+      </Modal>
+
+      {/* ── Uncheck All Confirmation Modal ── */}
+      <Modal
+        show={showUncheckAllConfirm}
+        onHide={() => setShowUncheckAllConfirm(false)}
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title className="h6 fw-semibold">Reset checklist verifications?</Modal.Title>
+        </Modal.Header>
+        <Modal.Body className="p-4">
+          <div className="small text-dark">
+            This removes {checklistCompletedCount} verification{checklistCompletedCount === 1 ? "" : "s"}.
+          </div>
+          <div className="extra-small text-muted mt-1">
+            You will need to re-verify items before completing onboarding.
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="outline" size="sm" onClick={() => setShowUncheckAllConfirm(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={checklistBusyKey === "__all__"}
+            onClick={handleConfirmUncheckAll}
+          >
+            {checklistBusyKey === "__all__" ? "Removing..." : "Remove verifications"}
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      {/* ── Reject Document Reason Modal ── */}
+      <Modal
+        show={Boolean(rejectDocTarget)}
+        onHide={() => {
+          setRejectDocTarget(null);
+          setRejectReasonText("");
+        }}
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title className="h6 fw-semibold">Reject document</Modal.Title>
+        </Modal.Header>
+        <Form onSubmit={handleSubmitRejectDocument}>
+          <Modal.Body className="p-4">
+            <div className="small text-muted mb-3">
+              Document: <strong className="text-dark">{rejectDocTarget?.label}</strong>
+            </div>
+            <Form.Group>
+              <Form.Label className="small fw-semibold">Rejection reason *</Form.Label>
+              <Form.Control
+                as="textarea"
+                rows={3}
+                value={rejectReasonText}
+                onChange={(e) => setRejectReasonText(e.target.value)}
+                placeholder="Explain what needs to be re-uploaded (e.g. Blurred scan, expired ID)"
+                required
+              />
+            </Form.Group>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setRejectDocTarget(null);
+                setRejectReasonText("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              type="submit"
+              disabled={!rejectReasonText.trim() || Boolean(docActionBusyId)}
+            >
+              {docActionBusyId ? "Rejecting..." : "Reject document"}
+            </Button>
+          </Modal.Footer>
+        </Form>
       </Modal>
     </PageShell>
   );

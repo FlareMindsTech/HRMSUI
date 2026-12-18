@@ -29,8 +29,8 @@ import {
   FaShieldAlt,
   FaCopy,
   FaExternalLinkAlt,
-  FaEdit,
 } from "react-icons/fa";
+import { LuBuilding2, LuPencil } from "react-icons/lu";
 import {
   createOrganization,
   updateMyOrganization,
@@ -50,6 +50,7 @@ import {
   selectOrgReportingTree,
 } from '../../redux/slices/organizationSlice';
 import FeedbackAlert from "../Common/FeedbackAlert";
+import { formatFinancialYearPeriod } from "../../utils/employeeDisplay";
 import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
 
@@ -518,15 +519,17 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
           <PageHeader
             title="Organization Overview & Profile"
             subtitle="Manage your organization's basic information, statutory registrations, contact details and HQ location."
+            icon={<LuBuilding2 size={20} />}
             className="mb-4"
             actions={
               canEdit ? (
                 <Button
-                  variant="primary"
+                  variant="outline"
+                  size="sm"
                   className="org-overview-edit-profile-btn"
                   onClick={() => onNavigateTab("edit-profile")}
                 >
-                  <FaEdit className="me-2" /> Edit Profile
+                  <LuPencil size={14} className="me-1" /> Edit Profile
                 </Button>
               ) : null
             }
@@ -708,7 +711,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                     <span className="org-tile-label">Tenant Status</span>
                     {getStr(activeOrg.status) ? (
                       <span className="org-hero-pill-status">
-                        <span className="org-hero-green-circle" /> {getStr(activeOrg.status)} &middot; Verified Tenant
+                        <span className="org-hero-green-circle" /> {getStr(activeOrg.status)} &middot; Active account
                       </span>
                     ) : (
                       "—"
@@ -722,14 +725,24 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
             <Col lg={6}>
               <div className="org-bento-card h-100">
                 <div className="org-bento-header">
-                  <div className="d-flex align-items-center gap-2">
-                    <div className="org-bento-icon purple">
-                      <FaShieldAlt />
+                  <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap w-100">
+                    <div className="d-flex align-items-center gap-2">
+                      <div className="org-bento-icon purple">
+                        <FaShieldAlt />
+                      </div>
+                      <div>
+                        <h4 className="org-bento-title">Tax & Regulatory Compliance</h4>
+                        <div className="org-bento-sub">CIN, PAN, TAN, GSTIN & incorporation</div>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="org-bento-title">Tax & Regulatory Compliance</h4>
-                      <div className="org-bento-sub">CIN, PAN, TAN, GSTIN & incorporation</div>
-                    </div>
+                    {!(activeOrg.pan || activeOrg.panNumber || activeOrg.panNo || "").trim() && (
+                      <span
+                        className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2.5 py-1"
+                        style={{ fontSize: "11px" }}
+                      >
+                        Company compliance details pending
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -843,7 +856,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                   <div className="org-data-tile">
                     <span className="org-tile-label">Financial Year Period</span>
                     <span className="org-tile-val fw-semibold">
-                      {getStr(activeOrg.financialYearStart, "04-01")} (Starts {getStr(activeOrg.financialYearStart) === "01-01" ? "Jan 1" : "Apr 1"})
+                      {formatFinancialYearPeriod(getStr(activeOrg.financialYearStart, "04-01"))}
                     </span>
                   </div>
 

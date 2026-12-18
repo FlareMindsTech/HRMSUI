@@ -31,12 +31,14 @@ function EducationVerification({
             <div className="d-flex align-items-center gap-2">
               <h6 className="fw-bold text-dark mb-0">Academic Verification & HR Remarks</h6>
               {isVerified ? (
-                <Badge bg="success" className="rounded-pill extra-small px-2 py-1">
-                  ● Verified
+                <Badge bg="success" className="rounded-pill extra-small px-2 py-1 d-inline-flex align-items-center gap-1">
+                  <span className="d-inline-block rounded-circle" style={{ width: 6, height: 6, background: "currentColor" }} aria-hidden="true" />
+                  <span>Verified</span>
                 </Badge>
               ) : (
-                <Badge bg="warning" text="dark" className="rounded-pill extra-small px-2 py-1">
-                  ● Not Verified
+                <Badge bg="warning" text="dark" className="rounded-pill extra-small px-2 py-1 d-inline-flex align-items-center gap-1">
+                  <span className="d-inline-block rounded-circle" style={{ width: 6, height: 6, background: "currentColor" }} aria-hidden="true" />
+                  <span>Not Verified</span>
                 </Badge>
               )}
             </div>

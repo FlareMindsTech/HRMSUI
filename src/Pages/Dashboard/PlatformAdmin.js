@@ -13,6 +13,7 @@ import {
   MdPeople,
   MdDataUsage
 } from 'react-icons/md';
+import { LuArrowRight } from 'react-icons/lu';
 import { useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { selectAuthUser } from '../../redux/slices/authSlice';
@@ -558,8 +559,10 @@ function PlatformAdmin() {
       key: 'dates',
       header: 'Valid Period',
       render: (row) => (
-        <small>
-          {row.startDate ? new Date(row.startDate).toLocaleDateString() : ''} → {row.endDate ? new Date(row.endDate).toLocaleDateString() : 'Continuous'}
+        <small className="d-inline-flex align-items-center gap-1">
+          <span>{row.startDate ? new Date(row.startDate).toLocaleDateString() : ''}</span>
+          <LuArrowRight size={11} aria-hidden="true" />
+          <span>{row.endDate ? new Date(row.endDate).toLocaleDateString() : 'Continuous'}</span>
         </small>
       ),
     },

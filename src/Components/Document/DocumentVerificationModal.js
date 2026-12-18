@@ -3,7 +3,9 @@ import Button from "../Common/Button";
 import { Form, Row, Col, Badge } from "react-bootstrap";
 import { AppModal as Modal } from "../Common/AppModal";
 import { FaShieldAlt, FaCheckCircle, FaTimesCircle } from "react-icons/fa";
+import { LuArrowUpRight } from "react-icons/lu";
 import FeedbackAlert from "../Common/FeedbackAlert";
+import { openSecureDocument } from "../../utils/secureDocument";
 
 const DocumentVerificationModal = ({
   show,
@@ -88,14 +90,14 @@ const DocumentVerificationModal = ({
             </div>
             <div className="fw-bold small text-dark mt-1">{attachment.title}</div>
             {attachment.fileUrl && (
-              <a
-                href={attachment.fileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="extra-small text-primary text-decoration-underline mt-1 d-inline-block"
+              <button
+                type="button"
+                onClick={() => openSecureDocument(attachment.fileUrl, { title: attachment.title || "Document File" })}
+                className="btn btn-link p-0 extra-small text-primary text-decoration-underline mt-1 d-inline-flex align-items-center gap-1"
               >
-                View / Review Document File ↗
-              </a>
+                <span>View / Review Document File</span>
+                <LuArrowUpRight size={12} aria-hidden="true" />
+              </button>
             )}
           </div>
 

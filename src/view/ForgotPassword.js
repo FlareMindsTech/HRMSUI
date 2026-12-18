@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FiMail, FiHash } from "react-icons/fi";
+import { FiMail, FiHash, FiArrowRight } from "react-icons/fi";
 import { requestPasswordReset } from "../services/passwordResetService";
 import { toast } from "../Components/Common/StateToast";
 import { SAAS_NAME, SAAS_LOGO } from "../config/brand";
@@ -127,10 +127,11 @@ const ForgotPassword = () => {
                     <div>{success}</div>
                     <button
                       type="button"
-                      className="recovery-status-cta"
+                      className="recovery-status-cta d-inline-flex align-items-center gap-1"
                       onClick={() => navigate("/reset-password")}
                     >
-                      Enter reset code →
+                      <span>Enter reset code</span>
+                      <FiArrowRight size={13} aria-hidden="true" />
                     </button>
                   </div>
                 )}

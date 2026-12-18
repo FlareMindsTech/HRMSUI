@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuSettings } from "react-icons/lu";
 import { Row, Col, Card, Form, Spinner } from "react-bootstrap";
 import {
-  FaCodeBranch,
   FaSave,
   FaClock,
   FaBuilding,
@@ -37,6 +38,7 @@ import { useBranch } from "../../context/BranchContext";
 import AttendanceVerificationMethodConfig from "../Attendance/AttendanceVerificationMethodConfig";
 import "./BranchSettingsSection.css";
 import { VERIFICATION_OPTIONS } from "./OrganizationSettingsSection";
+import { getLegacyOfficeRuleNotice } from "../../utils/attendanceWorkType";
 
 export default function BranchSettingsSection({ lockedBranchId = null, onNavigateTab }) {
   const [searchParams] = useSearchParams();
@@ -72,6 +74,7 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [showAdvancedAttendance, setShowAdvancedAttendance] = useState(false);
   const requestedTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState(
     ["schedules", "attendance", "profile"].includes(requestedTab) ? requestedTab : "schedules"
@@ -175,6 +178,9 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
       {
         const rawMode = data.attendanceMode || null;
         const isOverridden = Boolean(rawMode && rawMode !== "INHERIT");
+        if (String(rawMode || "").toUpperCase() === "BOTH") {
+          setShowAdvancedAttendance(true);
+        }
         setFormData({
           timeZone: data.timeZone || "Asia/Kolkata",
           defaultShiftId: data.defaultShiftId?._id || data.defaultShiftId || "",
@@ -256,9 +262,11 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   const isBranchAttendanceValidForSave = (() => {
     if (activeTab !== "attendance" || !formData.isOverridden) return true;
     const mode = formData.attendanceMode || "GEOFENCE";
+    if (getLegacyOfficeRuleNotice(mode)) return false;
     if (mode === "GEOFENCE") return hasValidBranchGeoCoords;
     if (mode === "STATIC_IP") return hasValidBranchStaticIps;
     if (mode === "BOTH") return hasValidBranchGeoCoords && hasValidBranchStaticIps;
+    if (mode === "ANY") return hasValidBranchGeoCoords || hasValidBranchStaticIps;
     return true;
   })();
 
@@ -306,6 +314,12 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
           : { enabled: false, allowedIps: [] },
       };
 
+      if (formData.isOverridden && getLegacyOfficeRuleNotice(payload.attendanceMode)) {
+        setError("Please select one of the supported office attendance rules above before saving.");
+        setSaving(false);
+        return;
+      }
+
       if (formData.isOverridden && (payload.attendanceMode === "GEOFENCE" || payload.attendanceMode === "BOTH")) {
         if (!hasValidBranchGeoCoords) {
           setError("Valid office Latitude, Longitude, and positive Radius (meters) are required for Geofence or Both mode.");
@@ -322,11 +336,20 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
         }
       }
 
+      if (formData.isOverridden && payload.attendanceMode === "ANY") {
+        if (!hasValidBranchGeoCoords && (!payload.staticIp?.allowedIps || payload.staticIp.allowedIps.length === 0)) {
+          setError("Configure at least one verification option (Office Wi-Fi IP or Office Geofence coordinates) for Either mode.");
+          setSaving(false);
+          return;
+        }
+      }
+
       const res = await updateBranch(activeBranchId, payload);
       if (!res) {
         throw new Error("The server did not confirm the branch update. Nothing was changed.");
       }
       setSuccess(res?.message || "Branch configuration and overrides saved successfully!");
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       if (refreshBranches) refreshBranches();
       await loadBranchConfig(activeBranchId);
       setTimeout(() => setSuccess(""), 4000);
@@ -340,40 +363,35 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   return (
     <div className="branch-settings-section">
       {/* ── Header ── */}
-      <div className="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-3">
-        <div>
-          <h3 className="fw-bold mb-1 d-flex align-items-center gap-2 text-dark">
-            <FaCodeBranch className="text-success" /> Branch Settings
-          </h3>
-          <p className="text-muted small mb-0">
-            Configure default work shift schedules, work calendars, holiday catalogs, operational time zone, and attendance verification overrides.
-          </p>
-        </div>
-
-        {/* Branch Selector */}
-        {!lockedBranchId && branches.length > 0 ? (
-          <div className="d-flex align-items-center gap-2">
-            <span className="small fw-semibold text-secondary">Branch:</span>
-            <Form.Select
-              value={activeBranchId}
-              onChange={(e) => setActiveBranchId(e.target.value)}
-              style={{ width: "240px" }}
-              className="form-select-sm fw-semibold"
-            >
-              {branches.map((b) => (
-                <option key={b._id || b.id} value={b._id || b.id}>
-                  {b.branchName} ({b.branchCode || b.city})
-                </option>
-              ))}
-            </Form.Select>
-          </div>
-        ) : lockedBranchId ? (
-          <div className="d-flex align-items-center gap-2 px-3 py-1 bg-light rounded border">
-            <span className="badge bg-secondary-subtle text-secondary border">Scoped Branch</span>
-            <span className="small fw-bold text-dark">{formData.branchName || "Assigned Branch"}</span>
-          </div>
-        ) : null}
-      </div>
+      <PageHeader
+        title="Branch Settings"
+        subtitle="Configure default work shift schedules, work calendars, holiday catalogs, operational time zone, and attendance verification overrides."
+        icon={<LuSettings size={20} />}
+        actions={
+          !lockedBranchId && branches.length > 0 ? (
+            <div className="d-flex align-items-center gap-2">
+              <span className="small fw-semibold text-secondary">Branch:</span>
+              <Form.Select
+                value={activeBranchId}
+                onChange={(e) => setActiveBranchId(e.target.value)}
+                style={{ width: "240px" }}
+                className="form-select-sm fw-semibold"
+              >
+                {branches.map((b) => (
+                  <option key={b._id || b.id} value={b._id || b.id}>
+                    {b.branchName} ({b.branchCode || b.city})
+                  </option>
+                ))}
+              </Form.Select>
+            </div>
+          ) : lockedBranchId ? (
+            <div className="d-flex align-items-center gap-2 px-3 py-1.5 bg-light rounded border">
+              <span className="small fw-semibold text-secondary">Scoped Branch:</span>
+              <span className="small fw-bold text-dark">{formData.branchName || "Assigned Branch"}</span>
+            </div>
+          ) : null
+        }
+      />
 
       <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
       <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
@@ -563,8 +581,10 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
                             <ActiveOrgIcon />
                           </div>
                           <div>
-                            <div className="fw-bold text-dark fs-6">{activeOrgOption?.title || orgDefaultAttendanceMode}</div>
-                            <p className="text-muted extra-small mb-0">{activeOrgOption?.desc}</p>
+                            <div className="fw-bold text-dark fs-6">
+                              {activeOrgOption?.title || getLegacyOfficeRuleNotice(orgDefaultAttendanceMode) || orgDefaultAttendanceMode}
+                            </div>
+                            <p className="text-muted extra-small mb-0">{activeOrgOption?.desc || "Inherited organization-wide attendance rule."}</p>
                           </div>
                           <span className="badge bg-secondary-subtle text-secondary ms-auto px-2 py-1">
                             {activeOrgOption?.badge || "Org Default"}
@@ -587,8 +607,14 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
                         </div>
                       </div>
 
-                      <div className="verification-options-grid mb-4">
-                        {VERIFICATION_OPTIONS.map((opt) => {
+                      {getLegacyOfficeRuleNotice(formData.attendanceMode) && (
+                        <div className="alert alert-warning py-2 px-3 small mb-3">
+                          <strong>{getLegacyOfficeRuleNotice(formData.attendanceMode)}</strong> is currently saved on this branch. Pick a new rule below to switch; your existing value stays unchanged until you save.
+                        </div>
+                      )}
+
+                      <div className="verification-options-grid mb-3">
+                        {VERIFICATION_OPTIONS.filter((opt) => !opt.advanced || showAdvancedAttendance).map((opt) => {
                           const IconComp = opt.icon;
                           const isSelected = formData.attendanceMode === opt.key;
                           return (
@@ -604,7 +630,7 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
                                   attendanceMode: opt.key,
                                   staticIp: {
                                     ...prev.staticIp,
-                                    enabled: opt.key === "STATIC_IP" || opt.key === "BOTH",
+                                    enabled: opt.key === "STATIC_IP" || opt.key === "BOTH" || opt.key === "ANY",
                                   },
                                 }));
                               }}
@@ -628,6 +654,17 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
                             </div>
                           );
                         })}
+                      </div>
+
+                      <div className="mb-3">
+                        <Form.Check
+                          type="switch"
+                          id="branch-attendance-advanced-both"
+                          label="Show Advanced option (Both Wi-Fi + Location strict mode)"
+                          checked={showAdvancedAttendance}
+                          onChange={(e) => setShowAdvancedAttendance(e.target.checked)}
+                          className="small text-muted"
+                        />
                       </div>
 
                       {/* Reusable contextual verification config (IP list, Geofence coordinates) */}
@@ -765,10 +802,10 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
                   </span>
                 )}
                 <Button
-                  variant="success"
+                  variant="primary"
                   size="sm"
                   type="submit"
-                  className="d-flex align-items-center gap-1 fw-semibold px-3"
+                  className="d-flex align-items-center gap-1 fw-semibold px-3 org-action-btn"
                   disabled={
                     saving ||
                     loadState !== "ready" ||

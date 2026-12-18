@@ -1,5 +1,7 @@
 ﻿import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuUmbrella, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
@@ -7,11 +9,9 @@ import {
   Row,
   Col,
   Spinner,
-  Nav,
 } from "react-bootstrap";
 import {
   FaUmbrellaBeach,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaCalendarAlt,
@@ -32,7 +32,7 @@ import {
 import { useSelector, useDispatch } from 'react-redux';
 import { invalidateOrgResource } from '../../redux/slices/organizationSlice';
 import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
-import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import EmptyState from "../Common/EmptyState";
 import QuickStartTemplates from "./QuickStartTemplates";
 import DataTable from "../Common/DataTable";
@@ -41,75 +41,68 @@ import ConfirmModal from "../Common/ConfirmModal";
 import "./HolidayCalendarsSection.css";
 import CrudModal from "../Common/CrudModal";
 
-const INDIA_HOLIDAY_TEMPLATE_YEARS = [2026, 2027];
+const CURRENT_CALENDAR_YEAR = new Date().getFullYear();
+const INDIA_HOLIDAY_TEMPLATE_YEARS = Array.from(
+  new Set([CURRENT_CALENDAR_YEAR, CURRENT_CALENDAR_YEAR + 1])
+);
 
-const buildIndiaHolidayTemplate = ({ year, holidays, description }) => {
-  const calendarName = `India National & Festival Holidays ${year}`;
-  const nationalCount = holidays.filter((h) => h.type === "NATIONAL").length;
-  const otherCount = holidays.length - nationalCount;
+const buildEmptyHolidayTemplate = ({ year }) => {
+  const calendarName = `Holiday Calendar ${year}`;
   return {
-    id: `india-${year}`,
-    title: calendarName,
-    // Derive the badge from the actual payload so the count can never drift
-    // from the holidays that the template creates.
-    badge: `${year} · ${holidays.length} Holidays`,
-    badgeTone: "success",
-    subtitle: `Creates the ${year} annual calendar with core Indian public and festival holidays ready to edit or customize.`,
-    highlights: [
-      `Republic Day (Jan 26)`,
-      `Independence Day (Aug 15)`,
-      `Gandhi Jayanti (Oct 2)`,
-      `+${otherCount} Festival & Public Holidays`,
-    ],
-    icon: <FaUmbrellaBeach />,
-    matchNames: [calendarName, "India National & Festival Holidays"],
+    id: `empty-${year}`,
+    title: `Create empty calendar for ${year}`,
+    badge: `${year} · Empty`,
+    badgeTone: "neutral",
+    subtitle: `Creates an empty ${year} holiday calendar so HR can add regional and company holidays.`,
+    highlights: [`Year: ${year}`, "Editable anytime"],
+    icon: <FaCalendarAlt />,
+    matchNames: [calendarName],
     payload: {
       calendarName,
       calendarCode: "",
       year,
-      description,
+      description: `Holiday calendar for ${year}.`,
+      status: "ACTIVE",
+      holidays: [],
+    },
+  };
+};
+
+const buildIndiaHolidayTemplate = ({ year }) => {
+  const calendarName = `India national holidays ${year}`;
+  const holidays = [
+    { date: `${year}-01-26`, name: "Republic Day", type: "NATIONAL" },
+    { date: `${year}-08-15`, name: "Independence Day", type: "NATIONAL" },
+    { date: `${year}-10-02`, name: "Gandhi Jayanti", type: "NATIONAL" },
+  ];
+  return {
+    id: `india-${year}`,
+    title: calendarName,
+    badge: `${year} · ${holidays.length} Holidays`,
+    badgeTone: "success",
+    subtitle: `Creates the ${year} calendar with India's 3 national holidays. Add regional or company holidays afterwards.`,
+    highlights: [
+      `Republic Day (Jan 26)`,
+      `Independence Day (Aug 15)`,
+      `Gandhi Jayanti (Oct 2)`,
+    ],
+    icon: <FaUmbrellaBeach />,
+    matchNames: [calendarName, `India National & Festival Holidays ${year}`, "India National & Festival Holidays"],
+    payload: {
+      calendarName,
+      calendarCode: "",
+      year,
+      description: `India national holidays for ${year} (editable by HR).`,
       status: "ACTIVE",
       holidays,
     },
   };
 };
 
-const HOLIDAY_CALENDAR_TEMPLATES = [
-  buildIndiaHolidayTemplate({
-    year: 2026,
-    description: "Core Indian national and festival holidays for 2026.",
-    holidays: [
-      { date: "2026-01-01", name: "New Year's Day", type: "COMPANY_HOLIDAY" },
-      { date: "2026-01-14", name: "Makar Sankranti / Pongal", type: "FESTIVAL" },
-      { date: "2026-01-26", name: "Republic Day", type: "NATIONAL" },
-      { date: "2026-03-04", name: "Holi", type: "FESTIVAL" },
-      { date: "2026-04-03", name: "Good Friday", type: "PUBLIC" },
-      { date: "2026-05-01", name: "May Day / Labour Day", type: "PUBLIC" },
-      { date: "2026-08-15", name: "Independence Day", type: "NATIONAL" },
-      { date: "2026-10-02", name: "Gandhi Jayanti", type: "NATIONAL" },
-      { date: "2026-10-20", name: "Dussehra / Vijayadashami", type: "FESTIVAL" },
-      { date: "2026-11-08", name: "Diwali / Deepavali", type: "FESTIVAL" },
-      { date: "2026-12-25", name: "Christmas Day", type: "PUBLIC" },
-    ],
-  }),
-  buildIndiaHolidayTemplate({
-    year: 2027,
-    description: "Core Indian national and festival holidays for 2027.",
-    holidays: [
-      { date: "2027-01-01", name: "New Year's Day", type: "COMPANY_HOLIDAY" },
-      { date: "2027-01-14", name: "Makar Sankranti / Pongal", type: "FESTIVAL" },
-      { date: "2027-01-26", name: "Republic Day", type: "NATIONAL" },
-      { date: "2027-03-22", name: "Holi", type: "FESTIVAL" },
-      { date: "2027-03-26", name: "Good Friday", type: "PUBLIC" },
-      { date: "2027-05-01", name: "May Day / Labour Day", type: "PUBLIC" },
-      { date: "2027-08-15", name: "Independence Day", type: "NATIONAL" },
-      { date: "2027-10-02", name: "Gandhi Jayanti", type: "NATIONAL" },
-      { date: "2027-10-09", name: "Dussehra / Vijayadashami", type: "FESTIVAL" },
-      { date: "2027-10-29", name: "Diwali / Deepavali", type: "FESTIVAL" },
-      { date: "2027-12-25", name: "Christmas Day", type: "PUBLIC" },
-    ],
-  }),
-];
+const HOLIDAY_CALENDAR_TEMPLATES = INDIA_HOLIDAY_TEMPLATE_YEARS.flatMap((year) => [
+  buildEmptyHolidayTemplate({ year }),
+  buildIndiaHolidayTemplate({ year }),
+]);
 
 
 function HolidayCalendarsSection({ lockedBranchId }) {
@@ -137,8 +130,6 @@ function HolidayCalendarsSection({ lockedBranchId }) {
   const [departments, setDepartments] = useState([]);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   // Search & Filter
   const [search, setSearch] = useState("");
@@ -195,7 +186,6 @@ function HolidayCalendarsSection({ lockedBranchId }) {
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      setError("");
 
       if (activeSubTab === "calendars") {
         const res = await fetchHolidayCalendars({
@@ -224,7 +214,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
         }
       }
     } catch (err) {
-      setError(err.message || "Failed to load holiday data");
+      toast.error("Failed to load holiday data", err.message || "Failed to load holiday data");
     } finally {
       setLoading(false);
     }
@@ -333,7 +323,6 @@ function HolidayCalendarsSection({ lockedBranchId }) {
     if (!canManageCalendars || !tpl?.payload) return;
     try {
       setApplyingTemplateId(tpl.id);
-      setError("");
       const resolvedBranchId =
         lockedBranchId ||
         (isBranchScoped ? (authUser?.branchId?._id || authUser?.branchId || "") : "") ||
@@ -342,19 +331,22 @@ function HolidayCalendarsSection({ lockedBranchId }) {
         ...tpl.payload,
         branchId: resolvedBranchId,
       });
+      if (!res || res.success === false) {
+        throw new Error(res?.message || `Failed to create ${tpl.title}`);
+      }
       const createdId = res?.data?._id || "";
-      setFilterYear(tpl.payload.year || 2026);
+      setFilterYear(tpl.payload.year || CURRENT_CALENDAR_YEAR);
       if (createdId) {
         setCalendarFilterId(createdId);
       }
-      setSuccess(res.message || `${tpl.title} added with editable holidays.`);
+      toast.success("Holiday calendar added", res.message || `${tpl.title} added (editable anytime).`);
       dispatch(invalidateOrgResource("holidayCalendars"));
       dispatch(invalidateOrgResource("holidays"));
-      loadAuxiliaryData();
-      loadData();
-      setTimeout(() => setSuccess(""), 4000);
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
+      await loadAuxiliaryData();
+      await loadData();
     } catch (err) {
-      setError(err.message || `Failed to create ${tpl.title}`);
+      toast.error("Failed to create holiday calendar", err?.message || `Failed to create ${tpl.title}`);
     } finally {
       setApplyingTemplateId(null);
     }
@@ -377,16 +369,16 @@ function HolidayCalendarsSection({ lockedBranchId }) {
 
       if (editingCal) {
         const res = await updateHolidayCalendar(editingCal._id, payload);
-        setSuccess(res.message || "Holiday calendar updated successfully");
+        toast.success("Holiday calendar updated", res.message || "Holiday calendar updated successfully");
       } else {
         const res = await createHolidayCalendar(payload);
-        setSuccess(res.message || "Holiday calendar created successfully");
+        toast.success("Holiday calendar created", res.message || "Holiday calendar created successfully");
       }
       setShowCalModal(false);
       dispatch(invalidateOrgResource("holidayCalendars"));
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       loadData();
       loadAuxiliaryData();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setModalError(err.message || "Failed to save holiday calendar");
     } finally {
@@ -413,12 +405,12 @@ function HolidayCalendarsSection({ lockedBranchId }) {
       };
 
       const res = await declareBulkHoliday(payload);
-      setSuccess(res.message || "Holiday declared successfully");
+      toast.success("Holiday declared", res.message || "Holiday declared successfully");
       setShowHolidayModal(false);
       dispatch(invalidateOrgResource("holidayCalendars"));
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       loadData();
       loadAuxiliaryData();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setModalError(err.message || "Failed to declare holiday");
     } finally {
@@ -431,18 +423,18 @@ function HolidayCalendarsSection({ lockedBranchId }) {
       setModalLoading(true);
       if (deletingType === "calendar") {
         const res = await deleteHolidayCalendar(deletingId);
-        setSuccess(res.message || "Holiday calendar deleted");
+        toast.success("Holiday calendar deleted", res.message || "Holiday calendar deleted");
       } else {
         const res = await cancelDeclaredHoliday(deletingId);
-        setSuccess(res.message || "Declared holiday cancelled");
+        toast.success("Declared holiday cancelled", res.message || "Declared holiday cancelled");
       }
       setShowDeleteModal(false);
       dispatch(invalidateOrgResource("holidayCalendars"));
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       loadData();
       loadAuxiliaryData();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
-      setError(err.message || "Operation failed");
+      toast.error("Operation failed", err.message || "Operation failed");
       setShowDeleteModal(false);
     } finally {
       setModalLoading(false);
@@ -452,68 +444,72 @@ function HolidayCalendarsSection({ lockedBranchId }) {
   return (
     <div className="org-section-container holiday-calendars-section">
       {/* â”€â”€ Section Header â”€â”€ */}
-      <div className="org-section-header">
-        <div>
-          <h3 className="org-section-title">
-            <FaUmbrellaBeach className="text-success me-2" /> Holiday Calendars & Public Holidays
-          </h3>
-          <p className="org-section-sub">
-            Declare official company holidays, festival breaks, regional days off, and annual holiday catalogs.
-          </p>
-        </div>
-        <div className="d-flex align-items-center gap-2">
-          <Nav className="holiday-calendars-tabs" variant="pills" activeKey={activeSubTab} onSelect={(k) => { setActiveSubTab(k); setPage(1); }}>
-            <Nav.Item>
-              <Nav.Link eventKey="holidays" className="py-1 px-3">Declared Holidays</Nav.Link>
-            </Nav.Item>
-            <Nav.Item>
-              <Nav.Link eventKey="calendars" className="py-1 px-3">Annual Calendars</Nav.Link>
-            </Nav.Item>
-          </Nav>
-          {canManageCalendars && (
-            <Form.Select
-              size="sm"
-              value={templateYear}
-              onChange={(e) => setTemplateYear(Number(e.target.value))}
-              style={{ width: "150px" }}
-              aria-label="Holiday template year"
-              title="Choose which year's quick-start holiday template to add"
-            >
-              {INDIA_HOLIDAY_TEMPLATE_YEARS.map((year) => (
-                <option key={year} value={year}>
-                  {year} Template
-                </option>
-              ))}
-            </Form.Select>
-          )}
-          {canManageCalendars && (
-            <QuickStartTemplates
-              variant="dropdown"
-              templates={visibleHolidayTemplates}
-              onUseTemplate={handleUseHolidayTemplate}
-              applyingId={applyingTemplateId}
-              disabled={!canManageCalendars}
-              existingKeys={[
-                ...holidayCalendars.map((c) => c.calendarName),
-                ...calendarsDropdown.map((c) => c.calendarName),
-              ]}
-            />
-          )}
-          {activeSubTab === "holidays" && canDeclareHoliday && (
-            <Button variant="success" className="org-action-btn holiday-calendar-action-btn ms-2" onClick={handleOpenHolidayCreate}>
-              <FaPlus className="me-2" /> Declare Holiday
-            </Button>
-          )}
-          {activeSubTab === "calendars" && canManageCalendars && (
-            <Button variant="success" className="org-action-btn holiday-calendar-action-btn ms-2" onClick={handleOpenCalendarCreate}>
-              <FaPlus className="me-2" /> Add Calendar
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
-      <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
+      <PageHeader
+        title="Holiday Calendars & Public Holidays"
+        subtitle="Declare official company holidays, regional breaks, and annual catalogs."
+        icon={<LuUmbrella size={20} />}
+        actions={
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <div className="org-view-toggle" role="tablist" aria-label="Holiday view">
+              <button
+                type="button"
+                className={`org-view-toggle-btn ${activeSubTab === "holidays" ? "active" : ""}`}
+                onClick={() => { setActiveSubTab("holidays"); setPage(1); }}
+              >
+                Declared Holidays
+              </button>
+              <button
+                type="button"
+                className={`org-view-toggle-btn ${activeSubTab === "calendars" ? "active" : ""}`}
+                onClick={() => { setActiveSubTab("calendars"); setPage(1); }}
+              >
+                Annual Calendars
+              </button>
+            </div>
+            {canManageCalendars && (
+              <Form.Select
+                size="sm"
+                value={templateYear}
+                onChange={(e) => setTemplateYear(Number(e.target.value))}
+                style={{ width: "148px", height: "36px" }}
+                aria-label="Holiday template year"
+                title="Choose which year's quick-start holiday template to add"
+              >
+                {INDIA_HOLIDAY_TEMPLATE_YEARS.map((year) => (
+                  <option key={year} value={year}>
+                    {year} Template
+                  </option>
+                ))}
+              </Form.Select>
+            )}
+            {canManageCalendars && (
+              <QuickStartTemplates
+                variant="dropdown"
+                templates={visibleHolidayTemplates}
+                onUseTemplate={handleUseHolidayTemplate}
+                applyingId={applyingTemplateId}
+                disabled={!canManageCalendars}
+                existingKeys={[
+                  ...holidayCalendars.map((c) => c.calendarName),
+                  ...calendarsDropdown.map((c) => c.calendarName),
+                ]}
+              />
+            )}
+            {activeSubTab === "holidays" && canDeclareHoliday && (
+              <Button variant="primary" size="sm" className="org-action-btn holiday-calendar-action-btn" onClick={handleOpenHolidayCreate}>
+                <LuPlus size={14} aria-hidden="true" />
+                <span>Declare Holiday</span>
+              </Button>
+            )}
+            {activeSubTab === "calendars" && canManageCalendars && (
+              <Button variant="primary" size="sm" className="org-action-btn holiday-calendar-action-btn" onClick={handleOpenCalendarCreate}>
+                <LuPlus size={14} aria-hidden="true" />
+                <span>Add Calendar</span>
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       {/* â”€â”€ Year Filter Bar â”€â”€ */}
       <Card className="org-filter-card mb-3">

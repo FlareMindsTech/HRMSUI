@@ -1,16 +1,16 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuCalendarCheck, LuLayers, LuSlidersHorizontal, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
   Form,
   Row,
   Col,
-  Nav,
 } from "react-bootstrap";
 import {
   FaCalendarCheck,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaSlidersH,
@@ -35,7 +35,7 @@ import {
 import { fetchBranchesDropdown } from "../../services/organizationService";
 import { useSelector } from "react-redux";
 import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from "../../redux/slices/authSlice";
-import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import EmptyState from "../Common/EmptyState";
 import QuickStartTemplates from "./QuickStartTemplates";
 import DataTable from "../Common/DataTable";
@@ -146,8 +146,6 @@ function LeaveSettingsSection({ lockedBranchId }) {
   const [branches, setBranches] = useState([]);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   // Search & Filter
   const [search, setSearch] = useState("");
@@ -231,7 +229,6 @@ function LeaveSettingsSection({ lockedBranchId }) {
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    setError("");
     try {
       if (activeSubTab === "types") {
         const params = {
@@ -262,7 +259,7 @@ function LeaveSettingsSection({ lockedBranchId }) {
         }
       }
     } catch (err) {
-      setError(err.message || "Failed to load leave settings");
+      toast.error("Failed to load leave settings", err.message || "Failed to load leave settings");
     } finally {
       setLoading(false);
     }
@@ -315,14 +312,15 @@ function LeaveSettingsSection({ lockedBranchId }) {
       };
 
       if (editingType) {
-        await updateLeaveTypeApi(editingType._id, payload);
-        setSuccess("Leave type updated successfully.");
+        const res = await updateLeaveTypeApi(editingType._id, payload);
+        toast.success("Leave type updated", res?.message || "Leave type updated successfully.");
       } else {
-        await createLeaveTypeApi(payload);
-        setSuccess("Leave type created successfully.");
+        const res = await createLeaveTypeApi(payload);
+        toast.success("Leave type created", res?.message || "Leave type created successfully.");
       }
 
       setShowTypeModal(false);
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       loadData();
     } catch (err) {
       setModalError(err.message || "Failed to save leave type.");
@@ -335,7 +333,6 @@ function LeaveSettingsSection({ lockedBranchId }) {
     if (!canManage || !tpl?.payload) return;
     try {
       setApplyingTemplateId(tpl.id);
-      setError("");
       const scopedBranchId =
         lockedBranchId ||
         (filterBranchId && filterBranchId !== "all" && filterBranchId !== "org" ? filterBranchId : "") ||
@@ -346,8 +343,12 @@ function LeaveSettingsSection({ lockedBranchId }) {
         ...tpl.payload,
         branchId: scopedBranchId,
       });
+      if (!createdRes || createdRes.success === false) {
+        throw new Error(createdRes?.message || `Failed to create ${tpl.title}.`);
+      }
 
       const createdLeaveTypeId = createdRes?.data?._id || createdRes?._id || null;
+      let policyWarning = "";
       if (createdLeaveTypeId && tpl.entitlement > 0) {
         try {
           await createOrUpdateLeavePolicyApi({
@@ -361,15 +362,22 @@ function LeaveSettingsSection({ lockedBranchId }) {
             isActive: true,
           });
         } catch (policyErr) {
-          console.warn("Leave type created, default policy skipped:", policyErr?.message || policyErr);
+          policyWarning = policyErr?.message || "Default leave policy could not be saved.";
         }
       }
 
-      setSuccess(`${tpl.title} added successfully.`);
-      loadData();
-      setTimeout(() => setSuccess(""), 4000);
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
+      await loadData();
+      if (policyWarning) {
+        toast.warning(
+          "Leave type created, policy failed",
+          `${tpl.title} was created, but its default leave policy failed to save: ${policyWarning}`
+        );
+      } else {
+        toast.success("Leave type added", createdRes?.message || `${tpl.title} added successfully.`);
+      }
     } catch (err) {
-      setError(err.message || `Failed to create ${tpl.title}.`);
+      toast.error("Failed to create leave type", err?.message || `Failed to create ${tpl.title}.`);
     } finally {
       setApplyingTemplateId(null);
     }
@@ -480,8 +488,8 @@ function LeaveSettingsSection({ lockedBranchId }) {
         branchId: policyFormData.branchId || null,
       };
 
-      await createOrUpdateLeavePolicyApi(payload);
-      setSuccess("Leave policy saved successfully.");
+      const res = await createOrUpdateLeavePolicyApi(payload);
+      toast.success("Leave policy saved", res?.message || "Leave policy saved successfully.");
       setShowPolicyModal(false);
       loadData();
     } catch (err) {
@@ -493,13 +501,15 @@ function LeaveSettingsSection({ lockedBranchId }) {
 
   // ── Quick Toggle Leave Type Active Status ──
   const handleToggleTypeStatus = async (lt) => {
-    setError("");
     try {
-      await updateLeaveTypeApi(lt._id, { isActive: !lt.isActive });
-      setSuccess(`Leave type '${lt.name}' ${lt.isActive ? "deactivated" : "activated"}.`);
+      const res = await updateLeaveTypeApi(lt._id, { isActive: !lt.isActive });
+      toast.success(
+        "Status updated",
+        res?.message || `Leave type '${lt.name}' ${lt.isActive ? "deactivated" : "activated"}.`
+      );
       loadData();
     } catch (err) {
-      setError(err.message || "Failed to update leave type status.");
+      toast.error("Failed to update status", err.message || "Failed to update leave type status.");
     }
   };
 
@@ -509,19 +519,23 @@ function LeaveSettingsSection({ lockedBranchId }) {
     setLoading(true);
     try {
       if (deletingItemType === "type") {
-        await deleteLeaveTypeApi(deletingId);
-        setSuccess("Leave type deleted / deactivated successfully.");
+        const res = await deleteLeaveTypeApi(deletingId);
+        toast.success("Leave type deleted", res?.message || "Leave type deleted / deactivated successfully.");
       } else if (deletingItemType === "revert_policy") {
-        await deleteLeavePolicyApi(deletingId);
-        setSuccess("Branch override reverted successfully. The branch will now inherit the organization default policy.");
+        const res = await deleteLeavePolicyApi(deletingId);
+        toast.success(
+          "Override reverted",
+          res?.message || "Branch override reverted successfully. The branch will now inherit the organization default policy."
+        );
       } else {
-        await deleteLeavePolicyApi(deletingId);
-        setSuccess("Leave policy deleted successfully.");
+        const res = await deleteLeavePolicyApi(deletingId);
+        toast.success("Leave policy deleted", res?.message || "Leave policy deleted successfully.");
       }
       setShowDeleteModal(false);
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       loadData();
     } catch (err) {
-      setError(err.message || "Action failed.");
+      toast.error("Action failed", err.message || "Action failed.");
     } finally {
       setLoading(false);
     }
@@ -548,76 +562,72 @@ function LeaveSettingsSection({ lockedBranchId }) {
   });
 
   return (
-    <div className="leave-settings-container leave-settings-section p-3">
-      {/* ── Sub Navigation Tabs ── */}
-      <Card className="shadow-sm mb-4 border-0">
-        <Card.Body className="p-3">
-          <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
-            <Nav variant="pills" className="custom-nav-pills">
-              <Nav.Item>
-                <Nav.Link
-                  active={activeSubTab === "types"}
-                  onClick={() => {
-                    setActiveSubTab("types");
-                    setSearch("");
-                  }}
-                  className="d-flex align-items-center gap-2"
-                >
-                  <FaLayerGroup /> Leave Types
-                </Nav.Link>
-              </Nav.Item>
-              <Nav.Item>
-                <Nav.Link
-                  active={activeSubTab === "policies"}
-                  onClick={() => {
-                    setActiveSubTab("policies");
-                    setSearch("");
-                  }}
-                  className="d-flex align-items-center gap-2"
-                >
-                  <FaSlidersH /> Leave Policies
-                </Nav.Link>
-              </Nav.Item>
-            </Nav>
+    <div className="leave-settings-container leave-settings-section">
+      {/* ── Section Header ── */}
+      <PageHeader
+        title="Leave Types & Policies"
+        subtitle="Configure company leave entitlements, accrual rules, and branch-level leave policies."
+        icon={<LuCalendarCheck size={20} />}
+        actions={
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <div className="org-view-toggle" role="tablist" aria-label="Leave settings view">
+              <button
+                type="button"
+                className={`org-view-toggle-btn ${activeSubTab === "types" ? "active" : ""}`}
+                onClick={() => {
+                  setActiveSubTab("types");
+                  setSearch("");
+                }}
+              >
+                <LuLayers size={13} /> Leave Types
+              </button>
+              <button
+                type="button"
+                className={`org-view-toggle-btn ${activeSubTab === "policies" ? "active" : ""}`}
+                onClick={() => {
+                  setActiveSubTab("policies");
+                  setSearch("");
+                }}
+              >
+                <LuSlidersHorizontal size={13} /> Leave Policies
+              </button>
+            </div>
 
-            {canManage && (
-              <div className="d-flex align-items-center gap-2 flex-wrap">
-                {activeSubTab === "types" && (
-                  <QuickStartTemplates
-                    variant="dropdown"
-                    templates={LEAVE_TYPE_TEMPLATES}
-                    onUseTemplate={handleUseLeaveTemplate}
-                    applyingId={applyingTemplateId}
-                    disabled={!canManage}
-                    existingKeys={leaveTypes.map((lt) => lt.name)}
-                  />
-                )}
-                {activeSubTab === "types" ? (
-                  <Button
-                    variant="primary"
-                    onClick={() => handleOpenTypeModal()}
-                    className="d-flex align-items-center gap-2 leave-settings-header-action"
-                  >
-                    <FaPlus /> Add Leave Type
-                  </Button>
-                ) : (
-                  <Button
-                    variant="primary"
-                    onClick={() => handleOpenPolicyModal()}
-                    className="d-flex align-items-center gap-2 leave-settings-header-action"
-                  >
-                    <FaPlus /> Configure Policy
-                  </Button>
-                )}
-              </div>
+            {canManage && activeSubTab === "types" && (
+              <QuickStartTemplates
+                variant="dropdown"
+                templates={LEAVE_TYPE_TEMPLATES}
+                onUseTemplate={handleUseLeaveTemplate}
+                applyingId={applyingTemplateId}
+                disabled={!canManage}
+                existingKeys={leaveTypes.map((lt) => lt.name)}
+              />
+            )}
+            {canManage && activeSubTab === "types" && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => handleOpenTypeModal()}
+                className="leave-settings-header-action"
+              >
+                <LuPlus size={14} aria-hidden="true" />
+                <span>Add Leave Type</span>
+              </Button>
+            )}
+            {canManage && activeSubTab === "policies" && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => handleOpenPolicyModal()}
+                className="leave-settings-header-action"
+              >
+                <LuPlus size={14} aria-hidden="true" />
+                <span>Configure Policy</span>
+              </Button>
             )}
           </div>
-        </Card.Body>
-      </Card>
-
-      {/* ── Alerts ── */}
-      {error && <FeedbackAlert variant="danger" message={error} onClose={() => setError("")} />}
-      {success && <FeedbackAlert variant="success" message={success} onClose={() => setSuccess("")} />}
+        }
+      />
 
       {/* ── Filter & Search Toolbar ── */}
       <Card className="shadow-sm mb-4 border-0">

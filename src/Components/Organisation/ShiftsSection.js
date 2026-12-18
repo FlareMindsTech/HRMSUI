@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuClock, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
@@ -10,7 +12,6 @@ import {
 } from "react-bootstrap";
 import {
   FaClock,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaMoon,
@@ -28,7 +29,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { invalidateOrgResource } from '../../redux/slices/organizationSlice';
 import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
 import PaginationBar from "../Common/PaginationBar";
-import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import EmptyState from "../Common/EmptyState";
 import QuickStartTemplates from "./QuickStartTemplates";
 import DataTable from "../Common/DataTable";
@@ -122,8 +123,6 @@ function ShiftsSection({ lockedBranchId }) {
   const [branches, setBranches] = useState([]);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   // Search & Filter
   const [search, setSearch] = useState("");
@@ -176,7 +175,6 @@ function ShiftsSection({ lockedBranchId }) {
   const loadShifts = useCallback(async () => {
     try {
       setLoading(true);
-      setError("");
       const params = {
         page,
         limit: 10,
@@ -193,7 +191,7 @@ function ShiftsSection({ lockedBranchId }) {
         }
       }
     } catch (err) {
-      setError(err.message || "Failed to load shifts");
+      toast.error("Failed to load shifts", err.message || "Failed to load shifts");
     } finally {
       setLoading(false);
     }
@@ -220,7 +218,6 @@ function ShiftsSection({ lockedBranchId }) {
     if (!canCreate || !tpl?.payload) return;
     try {
       setApplyingTemplateId(tpl.id);
-      setError("");
       const resolvedBranchId =
         lockedBranchId ||
         filterBranch ||
@@ -230,12 +227,15 @@ function ShiftsSection({ lockedBranchId }) {
         ...tpl.payload,
         branchId: resolvedBranchId,
       });
-      setSuccess(res.message || `${tpl.title} added successfully.`);
+      if (!res || res.success === false) {
+        throw new Error(res?.message || `Failed to create ${tpl.title}`);
+      }
+      toast.success("Shift added", res.message || `${tpl.title} added successfully.`);
       dispatch(invalidateOrgResource("shifts"));
-      loadShifts();
-      setTimeout(() => setSuccess(""), 4000);
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
+      await loadShifts();
     } catch (err) {
-      setError(err.message || `Failed to create ${tpl.title}`);
+      toast.error("Failed to create shift", err?.message || `Failed to create ${tpl.title}`);
     } finally {
       setApplyingTemplateId(null);
     }
@@ -286,15 +286,15 @@ function ShiftsSection({ lockedBranchId }) {
 
       if (editingShift) {
         const res = await updateShift(editingShift._id, payload);
-        setSuccess(res.message || "Shift updated successfully");
+        toast.success("Shift updated", res.message || "Shift updated successfully");
       } else {
         const res = await createShift(payload);
-        setSuccess(res.message || "Shift created successfully");
+        toast.success("Shift created", res.message || "Shift created successfully");
       }
       setShowModal(false);
       dispatch(invalidateOrgResource("shifts"));
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       loadShifts();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setModalError(err.message || "Failed to save shift");
     } finally {
@@ -306,13 +306,13 @@ function ShiftsSection({ lockedBranchId }) {
     try {
       setModalLoading(true);
       const res = await deleteShift(deletingId);
-      setSuccess(res.message || "Shift deleted successfully");
+      toast.success("Shift deleted", res.message || "Shift deleted successfully");
       setShowDeleteModal(false);
       dispatch(invalidateOrgResource("shifts"));
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       loadShifts();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
-      setError(err.message || "Failed to delete shift");
+      toast.error("Failed to delete shift", err.message || "Failed to delete shift");
       setShowDeleteModal(false);
     } finally {
       setModalLoading(false);
@@ -322,34 +322,29 @@ function ShiftsSection({ lockedBranchId }) {
   return (
     <div className="org-section-container shifts-section">
       {/* ── Section Header ── */}
-      <div className="org-section-header">
-        <div>
-          <h3 className="org-section-title">
-            <FaClock className="text-success me-2" /> Shift Timings & Policies
-          </h3>
-          <p className="org-section-sub">
-            Configure work timings, punch-in grace periods, lunch breaks, and late calculation thresholds for attendance tracking.
-          </p>
-        </div>
-        {canCreate && (
-          <div className="d-flex align-items-center gap-2 flex-wrap">
-            <QuickStartTemplates
-              variant="dropdown"
-              templates={SHIFT_TEMPLATES}
-              onUseTemplate={handleUseShiftTemplate}
-              applyingId={applyingTemplateId}
-              disabled={!canCreate}
-              existingKeys={shifts.map((s) => s.shiftName)}
-            />
-            <Button variant="success" className="org-action-btn" onClick={handleOpenCreate}>
-              <FaPlus className="me-2" /> Add Shift
-            </Button>
-          </div>
-        )}
-      </div>
-
-      <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
-      <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
+      <PageHeader
+        title="Shift Timings & Policies"
+        subtitle="Configure work timings, punch-in grace periods, lunch breaks, and late calculation thresholds for attendance tracking."
+        icon={<LuClock size={20} />}
+        actions={
+          canCreate ? (
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <QuickStartTemplates
+                variant="dropdown"
+                templates={SHIFT_TEMPLATES}
+                onUseTemplate={handleUseShiftTemplate}
+                applyingId={applyingTemplateId}
+                disabled={!canCreate}
+                existingKeys={shifts.map((s) => s.shiftName)}
+              />
+              <Button variant="primary" size="sm" className="org-action-btn" onClick={handleOpenCreate}>
+                <LuPlus size={14} aria-hidden="true" />
+                <span>Add Shift</span>
+              </Button>
+            </div>
+          ) : null
+        }
+      />
 
       {/* ── Filters & Search ── */}
       <Card className="org-filter-card mb-3">

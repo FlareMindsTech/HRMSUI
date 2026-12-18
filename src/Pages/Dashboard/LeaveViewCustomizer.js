@@ -417,11 +417,11 @@ function LeaveViewCustomizer({ currentUser, isOwner, onConfigSaved }) {
                 style={{ maxWidth: "340px" }}
               >
                 {isAdmin && (
-                  <option value="default">🏢 Organization Default (Org-wide Baseline)</option>
+                  <option value="default">Organization Default (Org-wide Baseline)</option>
                 )}
                 {accessibleBranches.map((b) => (
                   <option key={b._id || b.id} value={String(b._id || b.id)}>
-                    🌿 Branch: {b.branchName} ({b.branchCode})
+                    Branch: {b.branchName} ({b.branchCode})
                   </option>
                 ))}
               </Form.Select>

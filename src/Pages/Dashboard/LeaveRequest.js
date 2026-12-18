@@ -17,6 +17,7 @@ import {
   FaCalendarAlt, FaClock, FaCheckCircle,
   FaTimesCircle, FaPlus, FaBan, FaHistory, FaUserCheck, FaExclamationTriangle, FaUsers, FaUndo, FaSitemap
 } from "react-icons/fa";
+import { LuArrowRight } from "react-icons/lu";
 import { useSelector } from 'react-redux';
 import { selectAuthUser, useHasPermission } from '../../redux/slices/authSlice';
 import LoadingSpinner from '../../Components/Common/LoadingSpinner';
@@ -1175,7 +1176,11 @@ function LeaveRequest() {
                                 </div>
                                 <div className="d-flex justify-content-between align-items-center mb-1 extra-small text-muted">
                                   <span>Date Range:</span>
-                                  <span>{calculationPreview.startDate} → {calculationPreview.endDate} ({calculationPreview.totalCalendarDays} cal days)</span>
+                                  <span className="d-inline-flex align-items-center gap-1">
+                                    <span>{calculationPreview.startDate}</span>
+                                    <LuArrowRight size={11} aria-hidden="true" />
+                                    <span>{calculationPreview.endDate} ({calculationPreview.totalCalendarDays} cal days)</span>
+                                  </span>
                                 </div>
                                 {calculationPreview.excludedWeeklyOffs?.length > 0 && (
                                   <div className="extra-small text-secondary mb-1">

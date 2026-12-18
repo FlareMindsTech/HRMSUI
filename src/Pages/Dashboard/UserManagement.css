@@ -323,16 +323,15 @@
 }
 
 .rw-module-check.checked::after {
-  content: "✓";
+  content: "";
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 900;
-  line-height: 1;
+  left: 50%;
+  top: 46%;
+  width: 5px;
+  height: 10px;
+  border-right: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .rw-module-icon {
@@ -1536,4 +1535,18 @@
     align-items: center;
     gap: 0.5rem;
   }
+}
+
+.user-mgmt-row-clickable {
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.user-mgmt-row-clickable:hover {
+  background-color: rgba(15, 23, 42, 0.035);
+}
+
+.user-mgmt-row-clickable:focus-visible {
+  outline: 2px solid var(--color-brand, #0f766e);
+  outline-offset: -2px;
 }

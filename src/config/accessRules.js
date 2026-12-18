@@ -171,6 +171,8 @@ const ROUTE_RULES = [
   { test: /^\/(?:lifecycle|resignation|offboarding)(?:\/|$)/, ...LIFECYCLE_RULE },
   { test: /^\/people\/teams(?:\/|$)/, anyPermissions: ['team.view'] },
   { test: /^\/people\/hierarchy(?:\/|$)/, anyPermissions: ['people.hierarchy.view', 'reportingHierarchy.view'] },
+  { test: /^\/people\/[^/]+(?:\/|$)/, anyPermissions: ['people.members.view', 'user.read', 'user.read_own', 'onboarding.read'] },
+  { test: /^\/people\/?$/, anyPermissions: ['people.members.view', 'user.read', 'onboarding.read'] },
   { test: /^\/users(?:\/|$)/, menu: 'ROLE_MANAGEMENT' },
   { test: /^\/roles(?:\/|$)/, ...ROLE_MANAGEMENT_RULE },
   { test: /^\/roles\/create(?:\/|$)/, anyPermissions: ['role.create'] },

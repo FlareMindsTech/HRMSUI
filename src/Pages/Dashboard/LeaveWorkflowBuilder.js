@@ -602,12 +602,12 @@ function LeaveWorkflowBuilder({ currentUser, isOwner }) {
                 >
                   {canEditOrgDefault && (
                     <option value="default">
-                      🏢 Organization Default (Org-wide Baseline)
+                      Organization Default (Org-wide Baseline)
                     </option>
                   )}
                   {accessibleBranches.map((b) => (
                     <option key={b._id || b.id} value={b._id || b.id}>
-                      🌿 Branch: {b.branchName} ({b.branchCode || "Standard"})
+                      Branch: {b.branchName} ({b.branchCode || "Standard"})
                     </option>
                   ))}
                 </Form.Select>

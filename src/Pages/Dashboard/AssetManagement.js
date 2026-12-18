@@ -27,6 +27,7 @@ import {
   FaUser,
 } from "react-icons/fa";
 import { MdDevices } from "react-icons/md";
+import { LuLaptop } from "react-icons/lu";
 import { useSelector, useDispatch } from 'react-redux';
 import { useHasMenu, useHasPermission, selectAuthStatus } from '../../redux/slices/authSlice';
 import DataTable from '../../Components/Common/DataTable';
@@ -66,36 +67,49 @@ const getCategoryIcon = (category) => {
 };
 
 // Helper for status badge styling
+const statusDot = (
+  <span
+    className="d-inline-block rounded-circle me-1"
+    style={{ width: 6, height: 6, background: "currentColor" }}
+    aria-hidden="true"
+  />
+);
+
 const getStatusBadge = (status) => {
   switch (status) {
     case "AVAILABLE":
       return (
-        <span className="asset-status-pill asset-status-pill--available">
-          ● Available
+        <span className="asset-status-pill asset-status-pill--available d-inline-flex align-items-center">
+          {statusDot}
+          <span>Available</span>
         </span>
       );
     case "ASSIGNED":
       return (
-        <span className="asset-status-pill asset-status-pill--assigned">
-          ● Assigned
+        <span className="asset-status-pill asset-status-pill--assigned d-inline-flex align-items-center">
+          {statusDot}
+          <span>Assigned</span>
         </span>
       );
     case "DAMAGED":
       return (
-        <span className="asset-status-pill asset-status-pill--damaged">
-          ● Damaged
+        <span className="asset-status-pill asset-status-pill--damaged d-inline-flex align-items-center">
+          {statusDot}
+          <span>Damaged</span>
         </span>
       );
     case "UNDER_REPAIR":
       return (
-        <span className="asset-status-pill asset-status-pill--under-repair">
-          ● Under Repair
+        <span className="asset-status-pill asset-status-pill--under-repair d-inline-flex align-items-center">
+          {statusDot}
+          <span>Under Repair</span>
         </span>
       );
     case "RETIRED":
       return (
-        <span className="asset-status-pill asset-status-pill--retired">
-          ● Retired
+        <span className="asset-status-pill asset-status-pill--retired d-inline-flex align-items-center">
+          {statusDot}
+          <span>Retired</span>
         </span>
       );
     default:
@@ -430,6 +444,7 @@ function AssetManagement() {
       <PageHeader
         title="Asset Management"
         subtitle="Manage company asset inventory, hardware allocations, and lifecycle returns"
+        icon={<LuLaptop size={20} />}
         actions={
           <div className="d-flex align-items-center gap-2">
             <Button

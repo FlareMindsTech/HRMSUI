@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, createContext, useContext } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import PageShell from "../../Components/Common/PageShell";
+import PageHeader from "../../Components/Common/PageHeader";
 import BaseButton from "../../Components/Common/Button";
 import {
+  Alert,
   Container,
   Row,
   Col,
@@ -18,9 +20,13 @@ import {
 import { AppModal as Modal } from "../../Components/Common/AppModal";
 import LoadingSpinner from "../../Components/Common/LoadingSpinner";
 import { toast } from "../../Components/Common/StateToast";
-import SearchInput from "../../Components/Common/SearchInput";
 import PaginationBar from "../../Components/Common/PaginationBar";
 import { apiFetch } from "../../config/api";
+import {
+  openSecureDocument,
+  downloadSecureDocument,
+  fetchSecureDocumentBlobUrl,
+} from "../../utils/secureDocument";
 import {
   FaUser,
   FaBriefcase,
@@ -36,7 +42,6 @@ import {
   FaEyeSlash,
   FaUserCheck,
   FaCog,
-  FaTasks,
   FaShieldAlt,
   FaSyncAlt,
   FaSearch,
@@ -47,15 +52,11 @@ import {
   FaUserGraduate,
   FaBook,
   FaCheck,
-  FaClock,
   FaBuilding,
-  FaMoneyCheckAlt,
   FaUniversity,
-  FaEdit,
   FaSave,
   FaCamera,
   FaFileUpload,
-  FaPhoneAlt,
   FaEnvelope,
   FaChevronDown,
   FaExternalLinkAlt,
@@ -63,8 +64,40 @@ import {
   FaMoneyBillWave,
   FaClipboardCheck,
   FaExclamationTriangle,
+  FaCopy,
+  FaRandom,
+  FaLock,
 } from "react-icons/fa";
+import {
+  LuPlus,
+  LuUserPlus,
+  LuSlidersHorizontal,
+  LuUserCheck,
+  LuArchive,
+  LuSearch,
+  LuRefreshCw,
+  LuX,
+  LuUsers,
+  LuClock,
+  LuCircleCheck,
+  LuKeyRound,
+} from "react-icons/lu";
+import {
+  resolveOnboardingStage,
+  getAvatarTint,
+  toTitleCase,
+} from "../../utils/onboardingStage";
+import FastTrackAdminModal from "../../Components/Organisation/FastTrackAdminModal";
+import AttendanceSetupModal from "../../Components/Organisation/AttendanceSetupModal";
+import {
+  WORK_TYPE_OPTIONS,
+  WORK_TYPE_HELP_TEXT,
+  deriveWorkTypeFromMember,
+  workTypeToStoredFields,
+  getWorkTypeDescription,
+} from "../../utils/attendanceWorkType";
 import { createEducation, getEducationByUserId, updateEducation } from "../../Api/Education/educationApi";
+import { validateEducationForm, hasAnyEducationInput } from "../../utils/educationRules";
 import { formatEmployeeOptionLabel } from "../../utils/employeeDisplay";
 import EducationSummary from "../../Components/Education/EducationSummary";
 import SSLCSection from "../../Components/Education/SSLCSection";
@@ -137,9 +170,11 @@ import {
   fetchWorkCalendars,
   fetchHolidayCalendars,
   fetchBranchReadiness,
+  fetchBranchById,
   fetchSetupChecklist,
 } from "../../services/organizationService";
 import { isFoundingOwner } from "../../utils/roleModalAccess";
+import { generateTemporaryPassword, isValidPassword } from "../../utils/passwordPolicy";
 import {
   fetchInventory,
 } from "../../redux/slices/assetsSlice";
@@ -148,6 +183,7 @@ import { selectAuthUser, useHasPermission, selectIsSystemAdmin, fetchAuth } from
 import {
   fetchPipeline,
   selectPipelineList,
+  selectPipelineError,
 } from '../../redux/slices/onboardingSlice';
 import {
   fetchAccessMasters,
@@ -350,8 +386,9 @@ const StateSearchDropdown = ({ value, onChange, placeholder = "Select State" }) 
                 className="state-search-clear"
                 onClick={() => setSearchTerm("")}
                 title="Clear filter"
+                aria-label="Clear filter"
               >
-                ✕
+                <LuX size={12} aria-hidden="true" />
               </span>
             )}
           </div>
@@ -771,6 +808,7 @@ const INITIAL_ONBOARDING_FORM_DATA = {
   uanNo: "",
   pfNo: "",
   esiNo: "",
+  piiMasked: false,
   passbookFile: null,
   passbookFileName: "",
   customProofFiles: {},
@@ -778,6 +816,98 @@ const INITIAL_ONBOARDING_FORM_DATA = {
   familyContacts: [
     { name: "", relationship: "Father", phone: "", email: "", occupation: "" },
   ],
+};
+
+const SENSITIVE_ONBOARDING_DRAFT_KEYS = new Set([
+  "aadhaarno",
+  "panno",
+  "passportno",
+  "accountno",
+  "accountnumber",
+  "uanno",
+  "pfuan",
+  "esino",
+  "pfno",
+]);
+
+const sanitizeDraftValue = (val) => {
+  if (val === null || val === undefined) return val;
+  if (typeof File !== "undefined" && val instanceof File) return undefined;
+  if (typeof Blob !== "undefined" && val instanceof Blob) return undefined;
+  if (typeof val === "string") {
+    return val.startsWith("blob:") ? undefined : val;
+  }
+  if (Array.isArray(val)) {
+    return val
+      .map((item) => sanitizeDraftValue(item))
+      .filter((item) => item !== undefined);
+  }
+  if (typeof val === "object") {
+    const cleaned = {};
+    for (const [k, v] of Object.entries(val)) {
+      const lower = k.toLowerCase();
+      if (lower.includes("password") || lower.includes("token")) continue;
+      if (SENSITIVE_ONBOARDING_DRAFT_KEYS.has(lower)) continue;
+      const cleanedChild = sanitizeDraftValue(v);
+      if (cleanedChild !== undefined) {
+        cleaned[k] = cleanedChild;
+      }
+    }
+    return cleaned;
+  }
+  return val;
+};
+
+const stripSensitiveOnboardingDraft = (draft) => {
+  if (!draft || typeof draft !== "object") return {};
+  return sanitizeDraftValue(draft) || {};
+};
+
+const clearOnboardingSessionStorage = () => {
+  try {
+    const keysToRemove = [];
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const key = sessionStorage.key(i);
+      if (key && key.startsWith("hrms_onboarding_")) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((key) => sessionStorage.removeItem(key));
+  } catch (e) { }
+};
+
+const buildOnboardingDirtySnapshot = (data) => {
+  if (!data || typeof data !== "object") return "";
+  const sanitized = stripSensitiveOnboardingDraft(data);
+  const { primaryBranchId, branchIds, organizationId, compensation, ...rest } = sanitized;
+  const { effectiveDate, ...compRest } = compensation || {};
+  return JSON.stringify({ ...rest, compensation: compRest });
+};
+
+const VALID_ONBOARDING_TAB_IDS = new Set([
+  "personal",
+  "professional",
+  "compensation",
+  "documents",
+  "address",
+  "family",
+  "education",
+  "experience",
+  "review",
+]);
+
+const resolveValidOnboardingTab = (tabId) => {
+  const raw = typeof tabId === "string" ? tabId.trim() : "";
+  return VALID_ONBOARDING_TAB_IDS.has(raw) ? raw : "personal";
+};
+
+const hasBinaryFileAttached = (val) => {
+  if (!val) return false;
+  if (typeof File !== "undefined" && val instanceof File) return true;
+  if (typeof Blob !== "undefined" && val instanceof Blob) return true;
+  if (Array.isArray(val)) return val.some(hasBinaryFileAttached);
+  if (typeof val === "object") return Object.values(val).some(hasBinaryFileAttached);
+  return false;
 };
 
 const ATTENDANCE_MODE_OPTIONS = [
@@ -814,11 +944,14 @@ function HrOnboarding() {
   const [searchParams] = useSearchParams();
   const queryBranchId = searchParams.get("branchId") || "";
   const queryEditId = searchParams.get("editId") || "";
+  const queryTab = searchParams.get("tab") || "";
   const handledEditIdRef = useRef("");
   const isOwnerUser =
     String(currentUser?.roleCode || "").toUpperCase() === "OWNER" ||
     currentUser?.isOwner === true ||
     currentUser?.priority === 1;
+  const [showFastTrackModal, setShowFastTrackModal] = useState(false);
+  const [showAttendanceSetupModal, setShowAttendanceSetupModal] = useState(false);
   const { organization, branches: contextBranches, selectedBranchId, selectedBranchObj, primaryBranchId: contextPrimaryBranchId } = useBranch();
 
   // Automatically resolve the creator's / selected candidate branch
@@ -873,11 +1006,13 @@ function HrOnboarding() {
   // with request-identity protection); search/filter/page UI state stays
   // local. Declared here (before first use) to preserve hook order.
   const onboardings = useSelector(selectPipelineList);
+  const pipelineError = useSelector(selectPipelineError);
   const [loadingPipeline, setLoadingPipeline] = useState(false);
   const [pipelineSearch, setPipelineSearch] = useState("");
   const [pipelineStatusFilter, setPipelineStatusFilter] = useState("ALL");
+  const [pipelineBranchFilter, setPipelineBranchFilter] = useState("ALL");
   const [pipelinePage, setPipelinePage] = useState(1);
-  const PIPELINE_PAGE_SIZE = 6;
+  const PIPELINE_PAGE_SIZE = 10;
 
   const handlePipelineSearchChange = (val) => {
     setPipelineSearch(val);
@@ -889,42 +1024,169 @@ function HrOnboarding() {
     setPipelinePage(1);
   };
 
-  const handleResetPipelineFilters = () => {
-    setPipelineSearch("");
-    setPipelineStatusFilter("ALL");
+  const handlePipelineBranchFilterChange = (val) => {
+    setPipelineBranchFilter(val);
     setPipelinePage(1);
   };
 
-  const totalPipelineCandidates = onboardings.length;
+  const handleResetPipelineFilters = () => {
+    setPipelineSearch("");
+    setPipelineStatusFilter("ALL");
+    setPipelineBranchFilter("ALL");
+    setPipelinePage(1);
+  };
+
+  const getPipelineStageInfo = useCallback((item) => {
+    const emp = item?.employeeId && typeof item.employeeId === "object" ? item.employeeId : {};
+    return resolveOnboardingStage({
+      status: item?.status,
+      lifecycleStatus: emp?.lifecycleStatus,
+      mandatorySectionsPassed:
+        typeof item?.mandatorySectionsPassed === "boolean"
+          ? item.mandatorySectionsPassed
+          : undefined,
+      mandatoryValidCount: item?.mandatoryValidCount ?? 0,
+      mandatoryTotalCount: item?.mandatoryTotalCount ?? 0,
+      validationPassed: Boolean(item?.validationPassed),
+      checklistCompletedCount: item?.checklistCompletedCount ?? 0,
+      checklistTotalCount: item?.checklistTotalCount ?? 0,
+      requireHrChecklistBeforeComplete: item?.requireHrChecklistBeforeComplete !== false,
+      hasLogin: Boolean(item?.hasLogin ?? emp?.hasLoginAccess),
+      isFastTrack: Boolean(item?.isFastTrack ?? emp?.isFastTrack),
+    });
+  }, []);
+
+  const branchFilteredPipeline = useMemo(() => {
+    const query = String(pipelineSearch || "").trim().toLowerCase();
+    return onboardings.filter((item) => {
+      const emp = item?.employeeId && typeof item.employeeId === "object" ? item.employeeId : {};
+      if (pipelineBranchFilter !== "ALL") {
+        const bId =
+          item?.branchId?._id ||
+          item?.branchId ||
+          emp?.branchId?._id ||
+          emp?.branchId ||
+          emp?.primaryBranchId?._id ||
+          emp?.primaryBranchId ||
+          "";
+        if (String(bId) !== String(pipelineBranchFilter)) return false;
+      }
+      if (query) {
+        const fullName = emp.firstName
+          ? `${emp.firstName} ${emp.lastName || ""}`.trim().toLowerCase()
+          : String(item?.name || "").toLowerCase();
+        const email = String(emp.email || item?.email || "").toLowerCase();
+        const code = String(emp.employeeCode || item?.candidateCode || "").toLowerCase();
+        if (!fullName.includes(query) && !email.includes(query) && !code.includes(query)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [onboardings, pipelineBranchFilter, pipelineSearch]);
+
+  const pipelineTabCounts = useMemo(() => {
+    const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const counts = {
+      ALL: branchFilteredPipeline.length,
+      DETAILS_PENDING: 0,
+      READY_FOR_ACTIVATE: 0,
+      WAITING_FOR_LOGIN: 0,
+      COMPLETED_30D: 0,
+    };
+    branchFilteredPipeline.forEach((item) => {
+      const info = getPipelineStageInfo(item);
+      if (info.stageKey === "IN_PROGRESS" || info.stageKey === "VERIFICATION_PENDING") {
+        counts.DETAILS_PENDING += 1;
+      } else if (info.stageKey === "READY_FOR_ACTIVATE") {
+        counts.READY_FOR_ACTIVATE += 1;
+      } else if (info.stageKey === "WAITING_FOR_LOGIN") {
+        counts.WAITING_FOR_LOGIN += 1;
+      } else if (info.stageKey === "COMPLETED") {
+        const dt = item?.completedDate || item?.updatedAt || item?.createdAt;
+        const ts = dt ? new Date(dt).getTime() : NaN;
+        if (Number.isNaN(ts) || ts >= thirtyDaysAgo) counts.COMPLETED_30D += 1;
+      }
+    });
+    return counts;
+  }, [branchFilteredPipeline, getPipelineStageInfo]);
+
+  const filteredPipeline = useMemo(() => {
+    if (pipelineStatusFilter === "ALL") return branchFilteredPipeline;
+    const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return branchFilteredPipeline.filter((item) => {
+      const info = getPipelineStageInfo(item);
+      if (pipelineStatusFilter === "DETAILS_PENDING") {
+        return info.stageKey === "IN_PROGRESS" || info.stageKey === "VERIFICATION_PENDING";
+      }
+      if (pipelineStatusFilter === "COMPLETED_30D") {
+        if (info.stageKey !== "COMPLETED") return false;
+        const dt = item?.completedDate || item?.updatedAt || item?.createdAt;
+        const ts = dt ? new Date(dt).getTime() : NaN;
+        return Number.isNaN(ts) || ts >= thirtyDaysAgo;
+      }
+      return info.stageKey === pipelineStatusFilter;
+    });
+  }, [branchFilteredPipeline, pipelineStatusFilter, getPipelineStageInfo]);
+
+  const totalPipelineCandidates = filteredPipeline.length;
   const totalPipelinePages = Math.ceil(totalPipelineCandidates / PIPELINE_PAGE_SIZE) || 1;
   const paginatedPipeline = useMemo(() => {
     const start = (pipelinePage - 1) * PIPELINE_PAGE_SIZE;
-    return onboardings.slice(start, start + PIPELINE_PAGE_SIZE);
-  }, [onboardings, pipelinePage]);
+    return filteredPipeline.slice(start, start + PIPELINE_PAGE_SIZE);
+  }, [filteredPipeline, pipelinePage]);
 
   const renderPipelinePagination = () => {
-    if (totalPipelineCandidates === 0) return null;
-    const startIdx = (pipelinePage - 1) * PIPELINE_PAGE_SIZE + 1;
+    const startIdx = totalPipelineCandidates === 0 ? 0 : (pipelinePage - 1) * PIPELINE_PAGE_SIZE + 1;
     const endIdx = Math.min(pipelinePage * PIPELINE_PAGE_SIZE, totalPipelineCandidates);
 
+    if (totalPipelineCandidates === 0 && pipelineTabCounts.COMPLETED_30D === 0) return null;
+
     return (
-      <PaginationBar
-        size="sm"
-        page={pipelinePage}
-        totalPages={totalPipelinePages}
-        onPageChange={(pg) => setPipelinePage(pg)}
-        showEllipsis
-        prevLabel="Previous"
-        nextLabel="Next"
-        info={
-          <div className="text-muted extra-small">
-            Showing <span className="fw-bold text-dark">{startIdx}–{endIdx}</span> of{" "}
-            <span className="fw-bold text-dark">{totalPipelineCandidates}</span> candidates
-          </div>
-        }
-        wrapperClassName="onboarding-pagination-bar d-flex justify-content-between align-items-center flex-wrap gap-2 px-3 px-md-4 py-2 bg-white border-top"
-        paginationClassName="mb-0 onboarding-pagination"
-      />
+      <div className="onb-table-footer">
+        <div className="d-flex flex-wrap align-items-center gap-3" style={{ fontSize: "12.5px", color: "#475569" }}>
+          {totalPipelineCandidates > 0 ? (
+            <span>
+              Showing <strong style={{ color: "#0F172A" }}>{startIdx}–{endIdx}</strong> of{" "}
+              <strong style={{ color: "#0F172A" }}>{totalPipelineCandidates}</strong>
+            </span>
+          ) : (
+            <span>0 matching candidates</span>
+          )}
+          {pipelineTabCounts.COMPLETED_30D > 0 && (
+            <button
+              type="button"
+              className="btn btn-link btn-sm p-0 text-decoration-none"
+              style={{
+                fontSize: "12.5px",
+                color: pipelineStatusFilter === "COMPLETED_30D" ? "#1E3A8A" : "#64748B",
+                fontWeight: pipelineStatusFilter === "COMPLETED_30D" ? 600 : 500,
+              }}
+              onClick={() =>
+                handlePipelineStatusFilterChange(
+                  pipelineStatusFilter === "COMPLETED_30D" ? "ALL" : "COMPLETED_30D"
+                )
+              }
+            >
+              Completed (30 days): {pipelineTabCounts.COMPLETED_30D}
+            </button>
+          )}
+        </div>
+
+        {totalPipelinePages > 1 && (
+          <PaginationBar
+            size="sm"
+            page={pipelinePage}
+            totalPages={totalPipelinePages}
+            onPageChange={(pg) => setPipelinePage(pg)}
+            showEllipsis
+            prevLabel="Previous"
+            nextLabel="Next"
+            wrapperClassName="m-0 p-0 border-0 bg-transparent"
+            paginationClassName="mb-0 onboarding-pagination"
+          />
+        )}
+      </div>
     );
   };
 
@@ -950,14 +1212,14 @@ function HrOnboarding() {
   const [readinessGateMissing, setReadinessGateMissing] = useState([]);
   const officeAttendanceModeRef = useRef("INHERIT");
 
-  // ── Pre-Onboarding 5-Item Core Setup Blocker Gate ──
+  // ── Pre-Onboarding Core Setup State (Non-blocking banner on Onboarding; blocks Complete & Activate only) ──
   const [coreSetupState, setCoreSetupState] = useState({
     loaded: false,
     coreReady: false,
     isComplete: false,
     modules: [],
     completedCount: 0,
-    totalCount: 5,
+    totalCount: 4,
     error: "",
   });
 
@@ -965,21 +1227,24 @@ function HrOnboarding() {
     try {
       const data = await fetchSetupChecklist();
       const modules = Array.isArray(data?.modules) ? data.modules : [];
+      const requiredModules = modules.filter((m) => m?.required !== false);
       const coreReady =
         typeof data?.coreReady === "boolean"
           ? data.coreReady
-          : Boolean(data?.isComplete);
+          : Boolean(data?.requiredComplete ?? data?.isComplete);
       setCoreSetupState({
         loaded: true,
         coreReady,
         isComplete: Boolean(data?.isComplete),
         modules,
         completedCount:
-          typeof data?.completedCount === "number"
-            ? data.completedCount
-            : modules.filter((m) => m?.done).length,
+          typeof data?.requiredCompletedCount === "number"
+            ? data.requiredCompletedCount
+            : requiredModules.filter((m) => m?.done).length,
         totalCount:
-          typeof data?.totalCount === "number" ? data.totalCount : modules.length || 5,
+          typeof data?.requiredTotalCount === "number"
+            ? data.requiredTotalCount
+            : requiredModules.length || 4,
         error: "",
       });
     } catch (err) {
@@ -995,16 +1260,18 @@ function HrOnboarding() {
 
   useEffect(() => {
     loadCoreSetupChecklist();
+    const handleUpdated = () => loadCoreSetupChecklist();
+    window.addEventListener("teamhub:setup-checklist-updated", handleUpdated);
+    return () => window.removeEventListener("teamhub:setup-checklist-updated", handleUpdated);
   }, [loadCoreSetupChecklist]);
 
   const isCoreSetupReady =
-    coreSetupState.loaded && Boolean(coreSetupState.coreReady || coreSetupState.isComplete);
+    coreSetupState.loaded && Boolean(coreSetupState.coreReady);
   const coreSetupBlocked = coreSetupState.loaded && !isCoreSetupReady;
 
   // ── Per-Organization Onboarding Validation & Proof Rules Modal ──
   const canEditPolicy = (isOwnerUser || isSystemAdmin || canUpdateOnboarding) && !isReadOnlyViewer;
   const [policyLoaded, setPolicyLoaded] = useState(false);
-  const autoOpenedPolicyGateRef = useRef(false);
   const [orgPolicy, setOrgPolicy] = useState(() => ({
     ...DEFAULT_ONBOARDING_POLICY,
     sectionRules: { ...DEFAULT_ONBOARDING_POLICY.sectionRules },
@@ -1089,16 +1356,6 @@ function HrOnboarding() {
       });
       setDocRules(loadedDocs);
       setPolicyLoaded(true);
-      if (
-        isCoreSetupReady &&
-        !res?.fallbackUsed &&
-        !loadedPolicy.isConfigured &&
-        canEditPolicy &&
-        !autoOpenedPolicyGateRef.current
-      ) {
-        autoOpenedPolicyGateRef.current = true;
-        setShowPolicyModal(true);
-      }
       return { policy: loadedPolicy, documentRequirements: loadedDocs };
     } catch (err) {
       setPolicyLoaded(true);
@@ -1109,27 +1366,22 @@ function HrOnboarding() {
     } finally {
       if (!silent) setLoadingPolicy(false);
     }
-  }, [canEditPolicy, isCoreSetupReady]);
+  }, []);
 
   useEffect(() => {
     loadOrgPolicy({ silent: true });
   }, [loadOrgPolicy]);
 
-  const handleOpenPolicyModal = async () => {
+  const handleOpenPolicyModal = () => {
     setShowPolicyModal(true);
-    await loadOrgPolicy({ silent: false });
+    if (!policyLoaded) {
+      loadOrgPolicy({ silent: false });
+    }
   };
 
   const handleDismissPolicyModal = useCallback(() => {
     setShowPolicyModal(false);
-    if (canEditPolicy && policyLoaded && !hasConfiguredValidationRules) {
-      if (window.history.length > 1) {
-        navigate(-1);
-      } else {
-        navigate("/dashboard", { replace: true });
-      }
-    }
-  }, [canEditPolicy, policyLoaded, hasConfiguredValidationRules, navigate]);
+  }, []);
 
   const handleUseDefaultPolicy = async () => {
     if (!canEditPolicy) return;
@@ -1256,12 +1508,24 @@ function HrOnboarding() {
   // ── Initiate Multi-Step Form State (Restored from session if navigated away) ──
   const [activeFormTab, setActiveFormTab] = useState(() => {
     try {
-      return sessionStorage.getItem("hrms_onboarding_activeFormTab") || "personal";
+      return resolveValidOnboardingTab(sessionStorage.getItem("hrms_onboarding_activeFormTab"));
     } catch {
       return "personal";
     }
   });
   const [submittingForm, setSubmittingForm] = useState(false);
+  const [showDiscardConfirmModal, setShowDiscardConfirmModal] = useState(false);
+  const [showReadinessDetails, setShowReadinessDetails] = useState(false);
+  const [attemptedSections, setAttemptedSections] = useState({});
+  const [loadingEditForm, setLoadingEditForm] = useState(false);
+  const [submittedCandidateResult, setSubmittedCandidateResult] = useState(null);
+  const initialEditSnapshotRef = useRef("");
+  // P4-1c: track the manager loaded from the server (edit mode) and whether the
+  // user has deliberately picked/cleared the field, so saves only send the
+  // manager when it actually changed and never wipe a server default.
+  const originalManagerIdRef = useRef("");
+  const [managerTouched, setManagerTouched] = useState(false);
+  const [branchHeadId, setBranchHeadId] = useState("");
   const [employmentTypes, setEmploymentTypes] = useState([
     { value: "FULL_TIME", label: "Full Time" },
     { value: "PART_TIME", label: "Part Time" },
@@ -1335,7 +1599,7 @@ function HrOnboarding() {
     try {
       const saved = sessionStorage.getItem("hrms_onboarding_formData");
       if (saved) {
-        const parsed = JSON.parse(saved);
+        const parsed = stripSensitiveOnboardingDraft(JSON.parse(saved));
         return { ...INITIAL_ONBOARDING_FORM_DATA, ...parsed };
       }
     } catch (e) {
@@ -1372,37 +1636,35 @@ function HrOnboarding() {
   // ── Auto-save navigation & form progress to Session Storage ──
   useEffect(() => {
     try {
-      sessionStorage.setItem("hrms_onboarding_viewTab", viewTab);
+      if (viewTab === "onboard") {
+        sessionStorage.setItem("hrms_onboarding_viewTab", viewTab);
+      } else {
+        sessionStorage.removeItem("hrms_onboarding_viewTab");
+      }
     } catch (e) { }
   }, [viewTab]);
 
   useEffect(() => {
-    try {
-      sessionStorage.setItem("hrms_onboarding_activeFormTab", activeFormTab);
-    } catch (e) { }
+    if (viewTab === "onboard") {
+      try {
+        sessionStorage.setItem("hrms_onboarding_activeFormTab", activeFormTab);
+      } catch (e) { }
+    }
 
     const activeEl = document.querySelector(".onboarding-step-tabs-nav .onboarding-step-nav-link.active");
     if (activeEl && typeof activeEl.scrollIntoView === "function") {
       activeEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
     }
-  }, [activeFormTab]);
+  }, [activeFormTab, viewTab]);
 
   useEffect(() => {
+    if (viewTab !== "onboard") return;
     try {
-      // Persist only serializable draft fields. File/Blob objects serialize
-      // to "{}" (a truthy husk that breaks `if (field)` checks on restore),
-      // and blob: preview URLs are dead after reload — both are dropped so a
-      // restored draft falls back to the clean initial values instead.
-      const serializable = {};
-      for (const [key, value] of Object.entries(formData)) {
-        if (key.toLowerCase().includes("password") || key.toLowerCase().includes("token")) continue;
-        if (value instanceof File || value instanceof Blob) continue;
-        if (typeof value === "string" && value.startsWith("blob:")) continue;
-        serializable[key] = value;
-      }
+      // Persist only serializable, non-sensitive draft fields (M8 privacy).
+      const serializable = stripSensitiveOnboardingDraft(formData);
       sessionStorage.setItem("hrms_onboarding_formData", JSON.stringify(serializable));
     } catch (e) { }
-  }, [formData]);
+  }, [formData, viewTab]);
 
   // ── Education Form Sections & File Handlers ──
   const [expandedEduSections, setExpandedEduSections] = useState({
@@ -1579,6 +1841,7 @@ function HrOnboarding() {
   // ── Feedback & Alerts ──
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [warningMsg, setWarningMsg] = useState("");
 
   // All transient onboarding feedback uses the global unified StateToast system.
   useEffect(() => {
@@ -1588,6 +1851,10 @@ function HrOnboarding() {
   useEffect(() => {
     if (errorMsg) toast.error("Action required", errorMsg);
   }, [errorMsg]);
+
+  useEffect(() => {
+    if (warningMsg) toast.warning("Partial save — action needed", warningMsg, { duration: 10000 });
+  }, [warningMsg]);
 
   // ── Selected Candidate Context & Form Errors ──
   const [selectedOnboarding] = useState(null);
@@ -1627,19 +1894,9 @@ function HrOnboarding() {
     if (typeof urlOrFile === "string" && urlOrFile.trim()) {
       let u = urlOrFile.trim().replace(/\\/g, "/");
       if (u) {
-        u = resolveBackendFileUrl(u) || u;
-        // Remove invalid fl_inline from Cloudinary raw/upload paths if present
         u = u.replace(/\/raw\/upload\/fl_inline\//g, "/raw/upload/");
-        
-        // If Cloudinary URL, route through secure streaming endpoint to prevent 401 ACL/delivery blocks
-        if (u.includes("res.cloudinary.com") || u.includes("api.cloudinary.com")) {
-          const streamUrl = `${API_BASE_URL}/document/view-file?url=${encodeURIComponent(u)}`;
-          previewUrl = streamUrl;
-          rawRemoteUrl = streamUrl;
-        } else {
-          previewUrl = u;
-          rawRemoteUrl = u;
-        }
+        rawRemoteUrl = u;
+        previewUrl = u.startsWith("blob:") || u.startsWith("data:") ? u : "";
       }
     } else if (urlOrFile instanceof File || urlOrFile instanceof Blob) {
       previewUrl = URL.createObjectURL(urlOrFile);
@@ -1653,34 +1910,17 @@ function HrOnboarding() {
       title: finalTitle || (fileObj?.name ? fileObj.name : "Document Preview"),
       type,
       file: fileObj,
-      loading: !!rawRemoteUrl,
+      loading: !!rawRemoteUrl && !previewUrl,
     });
 
-    // Try converting remote URL to inline Blob (falling back to authenticated backend stream for Bunny/Cloudinary URLs)
-    if (rawRemoteUrl && !previewUrl.startsWith("blob:")) {
+    // Always stream remote/uploads files through the authenticated backend proxy
+    if (rawRemoteUrl && !previewUrl) {
       try {
-        let response = await fetch(rawRemoteUrl, { mode: "cors" }).catch(() => null);
-        if (
-          (!response || !response.ok) &&
-          /^https?:\/\/[^/]*(b-cdn\.net|storage\.bunnycdn\.com|cloudinary\.com)/i.test(rawRemoteUrl) &&
-          !rawRemoteUrl.includes("/document/view-file")
-        ) {
-          const proxyUrl = `${API_BASE_URL || ""}/document/view-file?url=${encodeURIComponent(rawRemoteUrl)}`;
-          response = await fetch(proxyUrl, {
-            method: "GET",
-            headers: authHeaders("/document/view-file"),
-          }).catch(() => null);
-        }
-        if (response && response.ok) {
-          const blobData = await response.blob();
-          const lowerName = (finalTitle + " " + rawRemoteUrl).toLowerCase();
-          const isImg = lowerName.includes(".png") || lowerName.includes(".jpg") || lowerName.includes(".jpeg") || lowerName.includes(".webp") || blobData.type?.startsWith("image/");
-          const contentType = isImg ? (blobData.type && blobData.type !== "application/octet-stream" ? blobData.type : "image/jpeg") : "application/pdf";
-          const inlineBlob = new Blob([blobData], { type: contentType });
-          const inlineBlobUrl = URL.createObjectURL(inlineBlob);
+        const inlineBlobUrl = await fetchSecureDocumentBlobUrl(rawRemoteUrl, {
+          title: finalTitle,
+        });
+        if (inlineBlobUrl) {
           setDocPreview((prev) => {
-            // The inline copy replaces the earlier preview URL — revoke the
-            // old blob URL so each preview swap does not leak one.
             if (prev?.url && prev.url.startsWith("blob:") && prev.url !== inlineBlobUrl) {
               try {
                 URL.revokeObjectURL(prev.url);
@@ -1725,37 +1965,29 @@ function HrOnboarding() {
     setErrorMsg("");
     try {
       const fileObj = uploadDocForm.file;
-      const fileBlobUrl = URL.createObjectURL(fileObj);
       const fd = new FormData();
       fd.append("file", fileObj);
       fd.append("documentType", uploadDocForm.documentType);
       fd.append("title", uploadDocForm.fileName || uploadDocForm.documentType);
 
-      const uploadedResult = await uploadOnboardingDocument(selectedOnboarding._id, fd, {
-        userId: targetEmp._id || selectedOnboarding?.userId || selectedOnboarding?.employeeId,
-      });
+      const uploadedResult = await uploadOnboardingDocument(selectedOnboarding._id, fd);
 
       const newDocRecord = {
-        _id: uploadedResult?._id || uploadedResult?.id || "doc_" + Date.now(),
-        documentType: uploadDocForm.documentType,
-        originalFileName: fileObj.name,
-        fileName: fileObj.name,
-        title: uploadDocForm.fileName || uploadDocForm.documentType.replace(/_/g, " "),
-        fileUrl: uploadedResult?.fileUrl || uploadedResult?.url || fileBlobUrl,
-        file: fileObj,
-        verificationStatus: uploadedResult?.verificationStatus || "VERIFIED",
+        ...(uploadedResult && typeof uploadedResult === "object" ? uploadedResult : {}),
+        _id: uploadedResult?._id || uploadedResult?.id,
+        documentType: uploadedResult?.documentType || uploadDocForm.documentType,
+        originalFileName: uploadedResult?.originalFileName || fileObj.name,
+        fileName: uploadedResult?.fileName || uploadedResult?.originalFileName || fileObj.name,
+        title: uploadedResult?.title || uploadDocForm.fileName || uploadDocForm.documentType.replace(/_/g, " "),
+        fileUrl: uploadedResult?.fileUrl || uploadedResult?.url || "",
+        verificationStatus: uploadedResult?.verificationStatus || "PENDING_VERIFICATION",
         uploadedAt: uploadedResult?.uploadedAt || new Date().toISOString(),
-        isVerified: true,
       };
 
-      try {
-        const updatedDocs = await fetchOnboardingDocuments(selectedOnboarding._id).catch(() => null);
-        if (updatedDocs && Array.isArray(updatedDocs) && updatedDocs.length > 0) {
-          setDetailDocs(toArray(updatedDocs));
-        } else {
-          setDetailDocs((prev) => [newDocRecord, ...(prev || []).filter((d) => d.originalFileName !== fileObj.name)]);
-        }
-      } catch (fErr) {
+      const updatedDocs = await fetchOnboardingDocuments(selectedOnboarding._id).catch(() => null);
+      if (updatedDocs && Array.isArray(updatedDocs) && updatedDocs.length > 0) {
+        setDetailDocs(toArray(updatedDocs));
+      } else {
         setDetailDocs((prev) => [newDocRecord, ...(prev || []).filter((d) => d.originalFileName !== fileObj.name)]);
       }
 
@@ -1858,59 +2090,12 @@ function HrOnboarding() {
     }
 
     if (sectionId === "education") {
-      const eduMandatory = isSectionMandatory("education");
-      const currentYear = new Date().getFullYear();
-      const hasSslcInput = Boolean(
-        formData.sslcSchoolName?.trim() ||
-        formData.sslcBoard?.trim() ||
-        formData.sslcYearOfPassing ||
-        (formData.sslcPercentage !== undefined && formData.sslcPercentage !== null && String(formData.sslcPercentage).trim() !== "")
-      );
-
-      if (eduMandatory || hasSslcInput) {
-        if (eduMandatory && !formData.sslcSchoolName?.trim()) {
-          errors.sslcSchoolName = "SSLC School Name is required";
-        }
-        if (eduMandatory && !formData.sslcBoard?.trim()) {
-          errors.sslcBoard = "SSLC Board / Examination Authority is required";
-        }
-        if (eduMandatory && !formData.sslcYearOfPassing) {
-          errors.sslcYearOfPassing = "SSLC Year of Passing is required";
-        } else if (
-          formData.sslcYearOfPassing &&
-          (Number(formData.sslcYearOfPassing) < 1950 || Number(formData.sslcYearOfPassing) > currentYear + 1)
-        ) {
-          errors.sslcYearOfPassing = `SSLC passing year must be between 1950 and ${currentYear + 1}`;
-        }
-        if (eduMandatory && !formData.sslcPercentage && formData.sslcPercentage !== 0) {
-          errors.sslcPercentage = "SSLC Percentage is required";
-        } else if (
-          formData.sslcPercentage !== undefined &&
-          formData.sslcPercentage !== null &&
-          String(formData.sslcPercentage).trim() !== "" &&
-          (Number(formData.sslcPercentage) < 0 || Number(formData.sslcPercentage) > 100)
-        ) {
-          errors.sslcPercentage = "SSLC Percentage must be between 0 and 100";
-        }
-      }
-
-      if (formData.hscYearOfPassing && (Number(formData.hscYearOfPassing) < 1950 || Number(formData.hscYearOfPassing) > currentYear + 1)) {
-        errors.hscYearOfPassing = `HSC passing year must be between 1950 and ${currentYear + 1}`;
-      }
-      if (formData.hscPercentage && (Number(formData.hscPercentage) < 0 || Number(formData.hscPercentage) > 100)) {
-        errors.hscPercentage = "HSC Percentage must be between 0 and 100";
-      }
-      if (formData.ugYearOfPassing && (Number(formData.ugYearOfPassing) < 1950 || Number(formData.ugYearOfPassing) > currentYear + 5)) {
-        errors.ugYearOfPassing = `UG passing year must be between 1950 and ${currentYear + 5}`;
-      }
-      if (formData.ugCgpa && (Number(formData.ugCgpa) < 0 || Number(formData.ugCgpa) > 100)) {
-        errors.ugCgpa = "UG CGPA / Percentage must be between 0 and 100";
-      }
-      if (formData.pgYearOfPassing && (Number(formData.pgYearOfPassing) < 1950 || Number(formData.pgYearOfPassing) > currentYear + 5)) {
-        errors.pgYearOfPassing = `PG passing year must be between 1950 and ${currentYear + 5}`;
-      }
-      if (formData.pgCgpa && (Number(formData.pgCgpa) < 0 || Number(formData.pgCgpa) > 100)) {
-        errors.pgCgpa = "PG CGPA / Percentage must be between 0 and 100";
+      const eduValidation = validateEducationForm(formData, {
+        isMandatory: isSectionMandatory("education"),
+      });
+      Object.assign(errors, eduValidation.fieldErrors);
+      if (eduValidation.sectionError) {
+        errors.education = eduValidation.sectionError;
       }
     }
 
@@ -2010,6 +2195,9 @@ function HrOnboarding() {
     }
 
     if (sectionId === "documents") {
+      if (formData.piiMasked) {
+        return { isValid: true, errors };
+      }
       const bankStatMandatory = isSectionMandatory("bankStatutory");
       const isUnpaidCandidate = Boolean(
         formData.compensationType === "UNPAID" ||
@@ -2391,15 +2579,31 @@ function HrOnboarding() {
     }
   };
 
-  // ── Step Navigation Handlers with Per-Section Validation ──
+  // ── Step Navigation Handlers with Per-Section Validation (ID-based) ──
   const handleTabClick = async (targetTabId) => {
+    const resolvedTargetId = resolveValidOnboardingTab(targetTabId);
     const currentIdx = formTabs.findIndex((t) => t.id === activeFormTab);
-    const targetIdx = formTabs.findIndex((t) => t.id === targetTabId);
+    const targetIdx = formTabs.findIndex((t) => t.id === resolvedTargetId);
+
     if (!editingOnboardingId && targetIdx > currentIdx) {
-      for (let i = 0; i < targetIdx; i++) {
+      if (activeFormTab && activeFormTab !== "review") {
+        const currentValidation = validateSection(activeFormTab);
+        if (!currentValidation.isValid && (isWizardSectionRequired(activeFormTab) || hasSectionDataMap[activeFormTab])) {
+          setAttemptedSections((prev) => ({ ...prev, [activeFormTab]: true }));
+          setFormErrors(currentValidation.errors);
+          const firstCurErr = Object.values(currentValidation.errors)[0];
+          if (firstCurErr) setErrorMsg(firstCurErr);
+          return;
+        }
+      }
+
+      for (let i = 0; i < targetIdx; i += 1) {
         const tab = formTabs[i];
+        const mustValidateTab = isWizardSectionRequired(tab.id) || Boolean(hasSectionDataMap[tab.id]);
+        if (!mustValidateTab) continue;
         const { isValid, errors } = validateSection(tab.id);
         if (!isValid) {
+          setAttemptedSections((prev) => ({ ...prev, [tab.id]: true }));
           setFormErrors(errors);
           setActiveFormTab(tab.id);
           const firstErr = Object.values(errors)[0];
@@ -2409,6 +2613,7 @@ function HrOnboarding() {
         if (tab.id === "personal") {
           const isUnique = await checkDuplicateCandidateIdentity();
           if (!isUnique) {
+            setAttemptedSections((prev) => ({ ...prev, personal: true }));
             setActiveFormTab("personal");
             return;
           }
@@ -2417,10 +2622,11 @@ function HrOnboarding() {
     }
     setErrorMsg("");
     setFormErrors({});
-    setActiveFormTab(targetTabId);
+    setActiveFormTab(resolvedTargetId);
   };
 
   const handleNextStep = async () => {
+    setAttemptedSections((prev) => ({ ...prev, [activeFormTab]: true }));
     const { isValid, errors } = validateSection(activeFormTab);
     if (!isValid) {
       setFormErrors(errors);
@@ -2438,18 +2644,22 @@ function HrOnboarding() {
 
     setErrorMsg("");
     setFormErrors({});
-    const idx = formTabs.findIndex((t) => t.id === activeFormTab);
-    if (idx < formTabs.length - 1) {
-      setActiveFormTab(formTabs[idx + 1].id);
+    const nextTab = getNextTabById(activeFormTab);
+    if (nextTab) {
+      setActiveFormTab(nextTab.id);
     }
+  };
+
+  const handleSkipToReview = () => {
+    handleTabClick("review");
   };
 
   const handlePrevStep = () => {
     setErrorMsg("");
     setFormErrors({});
-    const idx = formTabs.findIndex((t) => t.id === activeFormTab);
-    if (idx > 0) {
-      setActiveFormTab(formTabs[idx - 1].id);
+    const prevTab = getPrevTabById(activeFormTab);
+    if (prevTab) {
+      setActiveFormTab(prevTab.id);
     }
   };
 
@@ -2463,6 +2673,7 @@ function HrOnboarding() {
     showPass: false,
   });
   const [provisionLoading, setProvisionLoading] = useState(false);
+  const [provisionModalError, setProvisionModalError] = useState("");
 
   const [showManageModal, setShowManageModal] = useState(false);
   const [manageTarget] = useState(null);
@@ -2520,6 +2731,41 @@ function HrOnboarding() {
   ]);
 
   const activeOnboardingBranchId = effectiveBranchId;
+
+  // P4-1c: resolve the selected branch's head so the wizard can show the same
+  // default the backend applies on create. The branch dropdown does not carry
+  // branchHeadId, so fall back to the branch API. The head is shown in the
+  // select but is NOT written into the payload while untouched: the server's
+  // own default resolver stays authoritative (including its eligibility checks).
+  useEffect(() => {
+    let cancelled = false;
+    if (!effectiveBranchId) {
+      setBranchHeadId("");
+      return () => { cancelled = true; };
+    }
+    const contextBranch = (contextBranches || []).find(
+      (b) => String(b._id || b.id) === String(effectiveBranchId)
+    );
+    const inlineHead = contextBranch?.branchHeadId;
+    const inlineHeadId = inlineHead
+      ? String(typeof inlineHead === "object" ? (inlineHead._id || inlineHead.id || "") : inlineHead)
+      : "";
+    if (inlineHeadId) {
+      setBranchHeadId(inlineHeadId);
+      return () => { cancelled = true; };
+    }
+    setBranchHeadId("");
+    fetchBranchById(effectiveBranchId)
+      .then((branch) => {
+        if (cancelled) return;
+        const head = branch?.branchHeadId;
+        setBranchHeadId(
+          head ? String(typeof head === "object" ? (head._id || head.id || "") : head) : ""
+        );
+      })
+      .catch(() => { if (!cancelled) setBranchHeadId(""); });
+    return () => { cancelled = true; };
+  }, [effectiveBranchId, contextBranches]);
 
   const loadBranchReadiness = useCallback(async (branchId) => {
     if (!branchId) {
@@ -2867,18 +3113,19 @@ function HrOnboarding() {
     try {
       await dispatch(
         fetchPipeline({
-          status: pipelineStatusFilter === "ALL" ? "" : pipelineStatusFilter,
+          status: "",
           search: debouncedPipelineSearch,
           ...(options.force ? { force: true } : {}),
         })
-      ).catch(() => null);
+      ).unwrap();
     } catch (err) {
       if (pipelineRequestRef.current !== reqId) return;
-      console.warn("Failed to load onboarding pipeline:", err.message);
+      if (err?.name === "ConditionError" || err?.message?.includes("condition callback")) return;
+      console.warn("Failed to load onboarding pipeline:", err?.message || err);
     } finally {
       if (pipelineRequestRef.current === reqId) setLoadingPipeline(false);
     }
-  }, [dispatch, pipelineStatusFilter, debouncedPipelineSearch]);
+  }, [dispatch, debouncedPipelineSearch]);
 
   // ── Load Directory & Master Data ──
   // The user roster comes from the guarded directory slice; `forceDirectory`
@@ -3041,6 +3288,9 @@ function HrOnboarding() {
   // ── Initiate Edit Mode for Candidate Onboarding in Multi-Step Wizard ──
   const handleStartEditOnboarding = async (targetOnboarding, existingProfile = null, initialTab = "personal") => {
     loadOrgPolicy({ silent: true }).catch(() => null);
+    setSubmittedCandidateResult(null);
+    setAttemptedSections({});
+    const targetTabId = resolveValidOnboardingTab(initialTab);
     try {
       const onboardingId =
         typeof targetOnboarding === "string"
@@ -3053,7 +3303,9 @@ function HrOnboarding() {
 
       // If we don't have full profile details yet, fetch via onboarding ID or fallback by user ID
       if (!profile || !onbRecord) {
+        setLoadingEditForm(true);
         setLoadingPipeline(true);
+        setViewTab("onboard");
         try {
           let fetchedRes = await fetchOnboardingById(onboardingId).catch(() => null);
           if (!fetchedRes) {
@@ -3099,6 +3351,7 @@ function HrOnboarding() {
           console.warn("fetchOnboardingById / fetchEmployeeInfo error:", e);
         } finally {
           setLoadingPipeline(false);
+          setLoadingEditForm(false);
         }
       }
 
@@ -3131,7 +3384,20 @@ function HrOnboarding() {
       );
 
       const candidateJoiningDate = profile?.personal?.joiningDate || emp.joiningDate || profile?.joiningDate || onbRecord?.joiningDate || "";
-      const candidateManagerId = emp.reportingManager?._id || emp.reportingManager || onbRecord?.reportingManager?._id || onbRecord?.reportingManager || "";
+      const pickReportId = (value) =>
+        value && typeof value === "object" ? (value._id || value.id || "") : (value || "");
+      const candidateManagerId =
+        pickReportId(emp.reportingManagerId) ||
+        pickReportId(emp.reportingManager) ||
+        pickReportId(emp.tlCode) ||
+        pickReportId(onbRecord?.reportingManagerId) ||
+        pickReportId(onbRecord?.reportingManager) ||
+        pickReportId(onbRecord?.tlCode) ||
+        pickReportId(emp.reportedTo) ||
+        pickReportId(onbRecord?.reportedTo) ||
+        pickReportId(profile?.currentCompany?.reportedTo) ||
+        pickReportId(profile?.professional?.[0]?.reportedTo) ||
+        "";
 
       // Professional records
       const rawProf = (Array.isArray(profile?.professional) && profile.professional.length > 0)
@@ -3157,7 +3423,7 @@ function HrOnboarding() {
             employmentType: p.employmentType || emp.employmentType || "FULL_TIME",
             isUnpaid: Boolean(p.isUnpaid || isCandidateUnpaid),
             joiningDate: p.joiningDate ? new Date(p.joiningDate).toISOString().split("T")[0] : (candidateJoiningDate ? new Date(candidateJoiningDate).toISOString().split("T")[0] : ""),
-            reportedTo: p.reportedTo?._id || p.reportedTo || candidateManagerId || "",
+            reportedTo: candidateManagerId || "",
             noticePeriod: p.noticePeriod || "",
             expectedLastWorkingDate: p.expectedLastWorkingDate ? new Date(p.expectedLastWorkingDate).toISOString().split("T")[0] : "",
             employmentStatus: p.employmentStatus || "CURRENTLY_EMPLOYED",
@@ -3375,10 +3641,14 @@ function HrOnboarding() {
         compensationType: isCandidateUnpaid ? "UNPAID" : (candidateComp.compensationType || profile?.compensationType || emp.compensationType || "SALARY"),
         compensationAmount: isCandidateUnpaid ? "" : (candidateComp.annualCtc || candidateComp.stipendAmount || candidateComp.contractRate || profile?.compensationAmount || emp.compensationAmount || ""),
         roleId: emp.roleId?._id || emp.roleId || emp.role?._id || profile?.roleId || onbRecord?.roleId || "",
+        reportingManager: candidateManagerId || "",
         employeeCode: emp.employeeCode || profile?.employeeCode || onbRecord?.employeeCode || "",
         hasLoginAccess: emp.hasLoginAccess !== undefined ? emp.hasLoginAccess : true,
         attendanceMode: emp.attendanceMode || onbRecord?.attendanceMode || "INHERIT",
-        workMode: String(emp.workMode || onbRecord?.workMode || "OFFICE").toUpperCase() === "FIELD" ? "FIELD" : "OFFICE",
+        workMode: (() => {
+          const raw = String(emp.workMode || onbRecord?.workMode || "OFFICE").toUpperCase();
+          return raw === "FIELD" || raw === "FIELD_GPS" ? raw : "OFFICE";
+        })(),
         shiftId:
           profile?.companyRole?.shiftId?._id ||
           profile?.companyRole?.shiftId ||
@@ -3501,9 +3771,14 @@ function HrOnboarding() {
         panNo: statutory.panNo || "",
         aadhaarNo: statutory.aadhaarNo || "",
         passportNo: statutory.passportNo || "",
-        uanNo: statutory.uanNo || "",
+        uanNo: statutory.uanNo || statutory.pfUan || "",
         pfNo: statutory.pfNo || "",
         esiNo: statutory.esiNo || "",
+        piiMasked: Boolean(
+          onbRecord?.piiMasked ||
+          profile?.bankStatutory?.piiMasked ||
+          emp?.piiMasked
+        ),
         passbookUrl: bank.passbookDoc || bank.passbookUrl || "",
 
         // Family Contacts
@@ -3560,6 +3835,9 @@ function HrOnboarding() {
       });
 
       const resolvedEditId = onbRecord?._id || candidateUserId || onboardingId;
+      initialEditSnapshotRef.current = buildOnboardingDirtySnapshot(mappedForm);
+      originalManagerIdRef.current = candidateManagerId || "";
+      setManagerTouched(false);
       setFormData(mappedForm);
       setEditingOnboardingId(resolvedEditId);
       setEditingCandidateUser(emp);
@@ -3577,12 +3855,14 @@ function HrOnboarding() {
       } catch (e) { }
       setBranchDeptMismatchWarning("");
       setFormErrors({});
+      setAttemptedSections({});
       setErrorMsg("");
-      setActiveFormTab(initialTab || "personal");
+      setActiveFormTab(targetTabId);
       setViewTab("onboard");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       console.error("handleStartEditOnboarding failed:", err);
+      setLoadingEditForm(false);
       setErrorMsg("Failed to open candidate onboarding for editing.");
     }
   };
@@ -3590,12 +3870,12 @@ function HrOnboarding() {
   useEffect(() => {
     if (queryEditId && handledEditIdRef.current !== queryEditId) {
       handledEditIdRef.current = queryEditId;
-      handleStartEditOnboarding(queryEditId);
+      handleStartEditOnboarding(queryEditId, null, resolveValidOnboardingTab(queryTab));
     } else if (!queryEditId) {
       handledEditIdRef.current = "";
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryEditId]);
+  }, [queryEditId, queryTab]);
 
   // ── Helper: Add / Remove rows for multi-entry sections in Initiate Form ──
   const addProfessionalRow = () => {
@@ -3750,21 +4030,94 @@ function HrOnboarding() {
     }
   };
 
+  // ── Shared follow-up step collector for honest partial-save reporting ──
+  const runFollowUpSteps = async (steps = [], { parallel = false } = {}) => {
+    const validSteps = steps.filter((item) => item && typeof item.run === "function");
+    const failed = [];
+    if (validSteps.length === 0) return { failed };
+
+    if (parallel) {
+      const settled = await Promise.allSettled(validSteps.map((item) => item.run()));
+      settled.forEach((result, idx) => {
+        if (result.status === "rejected") {
+          failed.push({
+            step: validSteps[idx].label,
+            message: result.reason?.message || "Save failed",
+          });
+        }
+      });
+      return { failed };
+    }
+
+    for (const item of validSteps) {
+      try {
+        await item.run();
+      } catch (err) {
+        failed.push({
+          step: item.label,
+          message: err?.message || "Save failed",
+        });
+      }
+    }
+    return { failed };
+  };
+
+  const formatFollowUpWarning = (prefix, failed = []) => {
+    const details = failed
+      .map((f) => `${f.step} (${f.message || "Failed"})`)
+      .join("; ");
+    return `${prefix}, but ${failed.length} ${failed.length === 1 ? "item" : "items"} failed: ${details}. Please retry these.`;
+  };
+
   // ── Handle Initial Onboarding Form Submit ──
-  const handleOnboardSubmit = async (e) => {
-    if (e) e.preventDefault();
+  const handleOnboardSubmit = async (e, { saveAsDraft = false } = {}) => {
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
     setErrorMsg("");
     setSuccessMsg("");
+    setWarningMsg("");
 
-    // Validate all required form sections before final onboarding submission
-    for (const tab of formTabs) {
-      if (tab.id === "review") continue;
-      const { isValid, errors } = validateSection(tab.id);
-      if (!isValid) {
-        setFormErrors(errors);
-        setActiveFormTab(tab.id);
-        setErrorMsg(`Please complete all required fields in the "${tab.label}" section before submitting.`);
+    if (saveAsDraft) {
+      const personalCheck = validateSection("personal");
+      if (!personalCheck.isValid) {
+        setAttemptedSections((prev) => ({ ...prev, personal: true }));
+        setFormErrors(personalCheck.errors);
+        setActiveFormTab("personal");
+        setErrorMsg('Please complete the required fields in "Personal Information" before saving a draft.');
         return;
+      }
+      const professionalCheck = validateSection("professional");
+      if (!professionalCheck.isValid) {
+        setAttemptedSections((prev) => ({ ...prev, professional: true }));
+        setFormErrors(professionalCheck.errors);
+        setActiveFormTab("professional");
+        setErrorMsg('Please complete the required fields in "Company & Role" (such as Role, Employment Type, and Joining Date) to save this candidate draft.');
+        toast.warning("Company & Role required", "Complete Role, Employment Type, and Joining Date to save this draft.");
+        return;
+      }
+      for (const tab of formTabs) {
+        if (tab.id === "review" || tab.id === "personal" || tab.id === "professional") continue;
+        if (!hasSectionDataMap[tab.id]) continue;
+        const { isValid, errors } = validateSection(tab.id);
+        if (!isValid) {
+          setAttemptedSections((prev) => ({ ...prev, [tab.id]: true }));
+          setFormErrors(errors);
+          setActiveFormTab(tab.id);
+          setErrorMsg(`Please fix the validation errors in "${tab.label}" before saving the draft.`);
+          return;
+        }
+      }
+    } else {
+      // Validate all required form sections before final onboarding submission
+      for (const tab of formTabs) {
+        if (tab.id === "review") continue;
+        const { isValid, errors } = validateSection(tab.id);
+        if (!isValid) {
+          setAttemptedSections((prev) => ({ ...prev, [tab.id]: true }));
+          setFormErrors(errors);
+          setActiveFormTab(tab.id);
+          setErrorMsg(`Please complete all required fields in the "${tab.label}" section before submitting.`);
+          return;
+        }
       }
     }
     setFormErrors({});
@@ -3779,8 +4132,9 @@ function HrOnboarding() {
         const isCandUnpaid = candCompType === "UNPAID" || formData.isUnpaid || formData.professional?.some((p) => p.compensationType === "UNPAID");
         const candCompAmount = isCandUnpaid ? "" : (formData.compensationAmount || formData.compensation?.annualCtc || formData.professional?.[0]?.compensationAmount || formData.professional?.[0]?.salary || "");
 
-        const normalizedProf = (formData.professional || []).map((p) => ({
+        const normalizedProf = (formData.professional || []).map((p, idx) => ({
           ...p,
+          reportedTo: idx === 0 ? (formData.reportingManager ?? "") : (p.reportedTo || ""),
           employmentType: p.employmentType || candEmpType,
           compensationType: p.compensationType || candCompType,
           compensationAmount: (p.compensationType === "UNPAID" || isCandUnpaid) ? "" : (p.compensationAmount || p.salary || candCompAmount),
@@ -3828,6 +4182,17 @@ function HrOnboarding() {
         const editAccountHolder = `${formData.firstName || ""} ${formData.lastName || ""}`.trim();
         const editBranchId = effectiveBranchId || null;
 
+        // P4-1c: only send the manager when it actually changed from what the
+        // server loaded. Clearing a previously-set manager sends an explicit
+        // clear flag; an untouched field is omitted entirely.
+        const currentManagerId = formData.reportingManager || "";
+        const editManagerPayload =
+          currentManagerId === (originalManagerIdRef.current || "")
+            ? {}
+            : currentManagerId
+              ? { reportingManager: currentManagerId }
+              : { reportingManager: "", clearReportingManager: true };
+
         // 1. Unified Update via PUT /api/onboarding/:id across all 9 steps (never duplicates User)
         const updatedRecord = await updateOnboarding(editingOnboardingId, {
           firstName: formData.firstName,
@@ -3844,7 +4209,7 @@ function HrOnboarding() {
           designation: formData.designation,
           designationId: formData.designationId || null,
           joiningDate: formData.joiningDate,
-          reportingManager: formData.reportingManager || formData.professional?.[0]?.reportedTo || "",
+          ...editManagerPayload,
           employmentType: candEmpType,
           compensationType: candCompType,
           compensationAmount: candCompAmount,
@@ -3876,130 +4241,157 @@ function HrOnboarding() {
           familyContacts: formData.familyContacts || [],
           family: formData.familyContacts || [],
           replaceFamilyMembers: true,
-          bankDetails: isCandUnpaid
-            ? {}
-            : {
-                bankName: editBankName,
-                accountHolderName: editAccountHolder,
-                accountNumber: (formData.accountNo || "").trim(),
-                accountType: "SAVINGS",
-                ifsc: editIfscValue,
-                ifscCode: editIfscValue,
-                branchName: (formData.branchName || "").trim(),
-              },
-          statutoryDetails: {
-            panNo: (formData.panNo || "").trim().toUpperCase(),
-            aadhaarNo: (formData.aadhaarNo || "").trim(),
-            uanNo: (formData.uanNo || "").trim(),
-            pfNo: (formData.pfNo || "").trim(),
-            esiNo: (formData.esiNo || "").trim(),
-          },
+          ...(!formData.piiMasked
+            ? {
+                bankDetails: isCandUnpaid
+                  ? {}
+                  : {
+                      bankName: editBankName,
+                      accountHolderName: editAccountHolder,
+                      accountNumber: (formData.accountNo || "").trim(),
+                      accountType: "SAVINGS",
+                      ifsc: editIfscValue,
+                      ifscCode: editIfscValue,
+                      branchName: (formData.branchName || "").trim(),
+                    },
+                statutoryDetails: {
+                  panNo: (formData.panNo || "").trim().toUpperCase(),
+                  aadhaarNo: (formData.aadhaarNo || "").trim(),
+                  uanNo: (formData.uanNo || "").trim(),
+                  pfNo: (formData.pfNo || "").trim(),
+                  esiNo: (formData.esiNo || "").trim(),
+                },
+              }
+            : {}),
         });
         const savedResolvedOid = updatedRecord?.data?._id || updatedRecord?._id || editingOnboardingId;
         const resolvedCandidateUserId =
           candidateUserId || updatedRecord?.data?.employeeId?._id || updatedRecord?.data?.employeeId || updatedRecord?.employeeId?._id;
 
-        // 5. Sync Education qualifications via FormData
-        if (resolvedCandidateUserId) {
-          try {
-            const eduFormData = new FormData();
-            eduFormData.append("userId", String(resolvedCandidateUserId));
-            eduFormData.append("employeeId", String(resolvedCandidateUserId));
-            eduFormData.append("highestQualification", formData.highestQualification || "UG");
+        const editFollowUpSteps = [];
 
-            if (formData.sslcSchoolName) eduFormData.append("sslcSchoolName", formData.sslcSchoolName);
-            if (formData.sslcBoard) eduFormData.append("sslcBoard", formData.sslcBoard);
-            if (formData.sslcYearOfPassing) eduFormData.append("sslcYearOfPassing", String(formData.sslcYearOfPassing));
-            if (formData.sslcPercentage) eduFormData.append("sslcPercentage", String(formData.sslcPercentage));
-            if (formData.sslcDocumentFile instanceof File) eduFormData.append("sslcDocument", formData.sslcDocumentFile);
+        // 5. Sync Education qualifications via FormData (skip if no education field filled)
+        if (resolvedCandidateUserId && hasAnyEducationInput(formData)) {
+          const eduFormData = new FormData();
+          eduFormData.append("userId", String(resolvedCandidateUserId));
+          eduFormData.append("employeeId", String(resolvedCandidateUserId));
+          eduFormData.append("highestQualification", formData.highestQualification || "UG");
 
-            if (formData.hscSchoolName) eduFormData.append("hscSchoolName", formData.hscSchoolName);
-            if (formData.hscBoard) eduFormData.append("hscBoard", formData.hscBoard);
-            if (formData.hscYearOfPassing) eduFormData.append("hscYearOfPassing", String(formData.hscYearOfPassing));
-            if (formData.hscPercentage) eduFormData.append("hscPercentage", String(formData.hscPercentage));
-            if (formData.hscDocumentFile instanceof File) eduFormData.append("hscDocument", formData.hscDocumentFile);
+          if (formData.sslcSchoolName) eduFormData.append("sslcSchoolName", formData.sslcSchoolName);
+          if (formData.sslcBoard) eduFormData.append("sslcBoard", formData.sslcBoard);
+          if (formData.sslcYearOfPassing) eduFormData.append("sslcYearOfPassing", String(formData.sslcYearOfPassing));
+          if (formData.sslcPercentage) eduFormData.append("sslcPercentage", String(formData.sslcPercentage));
+          if (formData.sslcDocumentFile instanceof File) eduFormData.append("sslcDocument", formData.sslcDocumentFile);
 
-            if (formData.itiinstituteName) eduFormData.append("itiinstituteName", formData.itiinstituteName);
-            if (formData.iticourse) eduFormData.append("iticourse", formData.iticourse);
-            if (formData.itiyearOfPassing) eduFormData.append("itiyearOfPassing", String(formData.itiyearOfPassing));
-            if (formData.itipercentage) eduFormData.append("itipercentage", String(formData.itipercentage));
-            if (formData.itiDocumentFile instanceof File) eduFormData.append("itiDocument", formData.itiDocumentFile);
+          if (formData.hscSchoolName) eduFormData.append("hscSchoolName", formData.hscSchoolName);
+          if (formData.hscBoard) eduFormData.append("hscBoard", formData.hscBoard);
+          if (formData.hscYearOfPassing) eduFormData.append("hscYearOfPassing", String(formData.hscYearOfPassing));
+          if (formData.hscPercentage) eduFormData.append("hscPercentage", String(formData.hscPercentage));
+          if (formData.hscDocumentFile instanceof File) eduFormData.append("hscDocument", formData.hscDocumentFile);
 
-            if (formData.diplomainstitution) eduFormData.append("diplomainstitution", formData.diplomainstitution);
-            if (formData.diplomacourse) eduFormData.append("diplomacourse", formData.diplomacourse);
-            if (formData.diplomayearOfPassing) eduFormData.append("diplomayearOfPassing", String(formData.diplomayearOfPassing));
-            if (formData.diplomapercentage) eduFormData.append("diplomapercentage", String(formData.diplomapercentage));
-            if (formData.diplomaDocumentFile instanceof File) eduFormData.append("diplomaDocument", formData.diplomaDocumentFile);
+          if (formData.itiinstituteName) eduFormData.append("itiinstituteName", formData.itiinstituteName);
+          if (formData.iticourse) eduFormData.append("iticourse", formData.iticourse);
+          if (formData.itiyearOfPassing) eduFormData.append("itiyearOfPassing", String(formData.itiyearOfPassing));
+          if (formData.itipercentage) eduFormData.append("itipercentage", String(formData.itipercentage));
+          if (formData.itiDocumentFile instanceof File) eduFormData.append("itiDocument", formData.itiDocumentFile);
 
-            if (formData.ugInstituteName) eduFormData.append("ugInstituteName", formData.ugInstituteName);
-            if (formData.ugUniversityName) eduFormData.append("ugUniversityName", formData.ugUniversityName);
-            if (formData.ugDegree) eduFormData.append("ugDegree", formData.ugDegree);
-            if (formData.ugDepartmentCourse) eduFormData.append("ugDepartmentCourse", formData.ugDepartmentCourse);
-            if (formData.ugYearOfPassing) eduFormData.append("ugYearOfPassing", String(formData.ugYearOfPassing));
-            if (formData.ugCgpa) eduFormData.append("ugCgpa", String(formData.ugCgpa));
-            if (formData.ugDocumentFile instanceof File) eduFormData.append("ugDocument", formData.ugDocumentFile);
+          if (formData.diplomainstitution) eduFormData.append("diplomainstitution", formData.diplomainstitution);
+          if (formData.diplomacourse) eduFormData.append("diplomacourse", formData.diplomacourse);
+          if (formData.diplomayearOfPassing) eduFormData.append("diplomayearOfPassing", String(formData.diplomayearOfPassing));
+          if (formData.diplomapercentage) eduFormData.append("diplomapercentage", String(formData.diplomapercentage));
+          if (formData.diplomaDocumentFile instanceof File) eduFormData.append("diplomaDocument", formData.diplomaDocumentFile);
 
-            if (formData.pgInstituteName) eduFormData.append("pgInstituteName", formData.pgInstituteName);
-            if (formData.pgUniversityName) eduFormData.append("pgUniversityName", formData.pgUniversityName);
-            if (formData.pgDegree) eduFormData.append("pgDegree", formData.pgDegree);
-            if (formData.pgDepartmentCourse) eduFormData.append("pgDepartmentCourse", formData.pgDepartmentCourse);
-            if (formData.pgYearOfPassing) eduFormData.append("pgYearOfPassing", String(formData.pgYearOfPassing));
-            if (formData.pgCgpa) eduFormData.append("pgCgpa", String(formData.pgCgpa));
-            if (formData.pgDocumentFile instanceof File) eduFormData.append("pgDocument", formData.pgDocumentFile);
+          if (formData.ugInstituteName) eduFormData.append("ugInstituteName", formData.ugInstituteName);
+          if (formData.ugUniversityName) eduFormData.append("ugUniversityName", formData.ugUniversityName);
+          if (formData.ugDegree) eduFormData.append("ugDegree", formData.ugDegree);
+          if (formData.ugDepartmentCourse) eduFormData.append("ugDepartmentCourse", formData.ugDepartmentCourse);
+          if (formData.ugYearOfPassing) eduFormData.append("ugYearOfPassing", String(formData.ugYearOfPassing));
+          if (formData.ugCgpa) eduFormData.append("ugCgpa", String(formData.ugCgpa));
+          if (formData.ugDocumentFile instanceof File) eduFormData.append("ugDocument", formData.ugDocumentFile);
 
-            if (formData.phdInstituteName) eduFormData.append("phdInstituteName", formData.phdInstituteName);
-            if (formData.phdUniversityName) eduFormData.append("phdUniversityName", formData.phdUniversityName);
-            if (formData.phdResearchArea) eduFormData.append("phdResearchArea", formData.phdResearchArea);
-            if (formData.phdYearOfPassing) eduFormData.append("phdYearOfPassing", String(formData.phdYearOfPassing));
-            if (formData.phdDocumentFile instanceof File) eduFormData.append("phdDocument", formData.phdDocumentFile);
+          if (formData.pgInstituteName) eduFormData.append("pgInstituteName", formData.pgInstituteName);
+          if (formData.pgUniversityName) eduFormData.append("pgUniversityName", formData.pgUniversityName);
+          if (formData.pgDegree) eduFormData.append("pgDegree", formData.pgDegree);
+          if (formData.pgDepartmentCourse) eduFormData.append("pgDepartmentCourse", formData.pgDepartmentCourse);
+          if (formData.pgYearOfPassing) eduFormData.append("pgYearOfPassing", String(formData.pgYearOfPassing));
+          if (formData.pgCgpa) eduFormData.append("pgCgpa", String(formData.pgCgpa));
+          if (formData.pgDocumentFile instanceof File) eduFormData.append("pgDocument", formData.pgDocumentFile);
 
-            await updateEducation(resolvedCandidateUserId, eduFormData).catch(async () => {
-              await createEducation(eduFormData).catch((e) => console.warn("Education sync notice:", e.message));
-            });
-          } catch (eduSyncErr) {
-            console.warn("Education update sync notice:", eduSyncErr.message);
-          }
+          if (formData.phdInstituteName) eduFormData.append("phdInstituteName", formData.phdInstituteName);
+          if (formData.phdUniversityName) eduFormData.append("phdUniversityName", formData.phdUniversityName);
+          if (formData.phdResearchArea) eduFormData.append("phdResearchArea", formData.phdResearchArea);
+          if (formData.phdYearOfPassing) eduFormData.append("phdYearOfPassing", String(formData.phdYearOfPassing));
+          if (formData.phdDocumentFile instanceof File) eduFormData.append("phdDocument", formData.phdDocumentFile);
+
+          editFollowUpSteps.push({
+            label: "Education details & certificates",
+            run: async () => {
+              try {
+                await updateEducation(resolvedCandidateUserId, eduFormData);
+              } catch (eduErr) {
+                if (eduErr?.status === 404) {
+                  await createEducation(eduFormData);
+                } else {
+                  throw eduErr;
+                }
+              }
+            },
+          });
         }
 
         // 6. Sync Current Company & Professional records
         if (resolvedCandidateUserId && Array.isArray(formData.professional) && formData.professional.length > 0) {
-          try {
-            const primaryComp = formData.professional.find((p) => p.isCurrent) || formData.professional[0];
-            if (primaryComp && (primaryComp.companyName || primaryComp.isFresher)) {
-              if (primaryComp.docFile instanceof File) {
-                const compFormData = new FormData();
-                compFormData.append("userId", String(resolvedCandidateUserId));
-                compFormData.append("employeeId", String(resolvedCandidateUserId));
-                compFormData.append("document", primaryComp.docFile);
-                compFormData.append("documentType", primaryComp.docType || "OFFER_LETTER");
-                compFormData.append("companyName", primaryComp.companyName || "");
-                compFormData.append("companyWebsite", primaryComp.companyWebsite || "");
-                compFormData.append("location", primaryComp.location || "");
-                compFormData.append("department", primaryComp.department || formData.department || "");
-                compFormData.append("designation", primaryComp.designation || formData.designation || "");
-                compFormData.append("role", primaryComp.role || "");
-                compFormData.append("salary", String(primaryComp.salary || ""));
-                compFormData.append("joiningDate", primaryComp.joiningDate || formData.joiningDate || "");
-                compFormData.append("reportedTo", primaryComp.reportedTo || formData.reportingManager || "");
-                compFormData.append("noticePeriod", primaryComp.noticePeriod || "");
-                compFormData.append("expectedLastWorkingDate", primaryComp.expectedLastWorkingDate || "");
-                compFormData.append("employmentStatus", primaryComp.employmentStatus || "CURRENTLY_EMPLOYED");
-                compFormData.append("isFresher", String(primaryComp.isFresher || false));
-                await updateCurrentCompanyApi(String(resolvedCandidateUserId), compFormData).catch((e) => console.warn("updateCurrentCompanyApi notice:", e.message));
-                await uploadProfessionalDocument(savedResolvedOid, primaryComp.docFile, primaryComp.companyName, primaryComp.docType || "OFFER_LETTER").catch((e) => console.warn("uploadProfessionalDocument notice:", e.message));
-              }
-            }
-          } catch (compSyncErr) {
-            console.warn("Company sync notice:", compSyncErr.message);
+          const primaryComp = formData.professional.find((p) => p.isCurrent) || formData.professional[0];
+          if (primaryComp && (primaryComp.companyName || primaryComp.isFresher) && primaryComp.docFile instanceof File) {
+            const compFormData = new FormData();
+            compFormData.append("userId", String(resolvedCandidateUserId));
+            compFormData.append("employeeId", String(resolvedCandidateUserId));
+            compFormData.append("document", primaryComp.docFile);
+            compFormData.append("documentType", primaryComp.docType || "OFFER_LETTER");
+            compFormData.append("companyName", primaryComp.companyName || "");
+            compFormData.append("companyWebsite", primaryComp.companyWebsite || "");
+            compFormData.append("location", primaryComp.location || "");
+            compFormData.append("department", primaryComp.department || formData.department || "");
+            compFormData.append("designation", primaryComp.designation || formData.designation || "");
+            compFormData.append("role", primaryComp.role || "");
+            compFormData.append("salary", String(primaryComp.salary || ""));
+            compFormData.append("joiningDate", primaryComp.joiningDate || formData.joiningDate || "");
+            compFormData.append("reportedTo", formData.reportingManager ?? primaryComp.reportedTo ?? "");
+            compFormData.append("noticePeriod", primaryComp.noticePeriod || "");
+            compFormData.append("expectedLastWorkingDate", primaryComp.expectedLastWorkingDate || "");
+            compFormData.append("employmentStatus", primaryComp.employmentStatus || "CURRENTLY_EMPLOYED");
+            compFormData.append("isFresher", String(primaryComp.isFresher || false));
+
+            const profDocLabel = (primaryComp.docType || "OFFER_LETTER").replace(/_/g, " ").toLowerCase();
+            editFollowUpSteps.push({
+              label: "Current company record",
+              run: () => updateCurrentCompanyApi(String(resolvedCandidateUserId), compFormData),
+            });
+            editFollowUpSteps.push({
+              label: `Professional ${profDocLabel} upload`,
+              run: () =>
+                uploadProfessionalDocument(
+                  savedResolvedOid,
+                  primaryComp.docFile,
+                  primaryComp.companyName,
+                  primaryComp.docType || "OFFER_LETTER"
+                ),
+            });
           }
         }
 
         // 7. Upload files if newly attached
         if (formData.passbookFile instanceof File) {
-          await uploadBankPassbook(savedResolvedOid, formData.passbookFile).catch((e) => console.warn("Bank passbook upload notice:", e.message));
+          editFollowUpSteps.push({
+            label: "Bank passbook upload",
+            run: () => uploadBankPassbook(savedResolvedOid, formData.passbookFile),
+          });
         }
         if (formData.profilePicFile instanceof File) {
-          await uploadCandidateProfilePic(savedResolvedOid, formData.profilePicFile).catch((e) => console.warn("Profile pic upload notice:", e.message));
+          editFollowUpSteps.push({
+            label: "Profile photo upload",
+            run: () => uploadCandidateProfilePic(savedResolvedOid, formData.profilePicFile),
+          });
         }
 
         // Upload any newly selected custom required/optional proof files
@@ -4008,25 +4400,36 @@ function HrOnboarding() {
         );
         if (editCustomProofEntries.length > 0) {
           const allProofRules = orgPolicy?.documentRequirements || orgDocRequirements || [];
-          await Promise.all(
-            editCustomProofEntries.map(([docTypeKey, proofFile]) => {
-              const matchedRule = allProofRules.find(
-                (r) => String(r?.documentType || "").toUpperCase().trim() === docTypeKey
-              );
-              return uploadSystemDocument({
-                file: proofFile,
-                employeeId: resolvedCandidateUserId || savedResolvedOid,
-                entityId: savedResolvedOid,
-                module: "ONBOARDING",
-                entityType: "Onboarding",
-                documentType: docTypeKey,
-                title: matchedRule?.title || docTypeKey,
-              }).catch((e) => console.warn(`Proof upload notice (${docTypeKey}):`, e.message));
-            })
-          );
+          editCustomProofEntries.forEach(([docTypeKey, proofFile]) => {
+            const matchedRule = allProofRules.find(
+              (r) => String(r?.documentType || "").toUpperCase().trim() === docTypeKey
+            );
+            const proofLabel = matchedRule?.title || docTypeKey;
+            editFollowUpSteps.push({
+              label: `${proofLabel} upload`,
+              run: () =>
+                uploadSystemDocument({
+                  file: proofFile,
+                  employeeId: resolvedCandidateUserId || savedResolvedOid,
+                  entityId: savedResolvedOid,
+                  module: "ONBOARDING",
+                  entityType: "Onboarding",
+                  documentType: docTypeKey,
+                  title: proofLabel,
+                }),
+            });
+          });
         }
 
-        setSuccessMsg(`Candidate onboarding updated successfully for ${formData.firstName} ${formData.lastName}!`);
+        const { failed: editFailed } = await runFollowUpSteps(editFollowUpSteps);
+
+        if (editFailed.length > 0) {
+          setWarningMsg(formatFollowUpWarning("Main onboarding details were saved", editFailed));
+          loadPipelineData({ force: true }).catch(() => null);
+          loadMasterData({ forceDirectory: true }).catch(() => null);
+          return;
+        }
+
         const savedOid =
           (typeof savedResolvedOid === "string" ? savedResolvedOid : null) ||
           selectedOnboarding?._id ||
@@ -4034,20 +4437,24 @@ function HrOnboarding() {
         setEditingOnboardingId(null);
         setEditingCandidateUser(null);
         setInitialCandidateIdentity({ email: "", mobileNo: "" });
-        try {
-          sessionStorage.removeItem("hrms_onboarding_editingId");
-          sessionStorage.removeItem("hrms_onboarding_formData");
-          sessionStorage.removeItem("hrms_onboarding_activeFormTab");
-          sessionStorage.removeItem("hrms_onboarding_initialIdentity");
-        } catch (e) { }
+        initialEditSnapshotRef.current = "";
+        originalManagerIdRef.current = "";
+        setManagerTouched(false);
+        clearOnboardingSessionStorage();
 
         if (queryEditId) {
           navigate("/hr-onboarding", { replace: true });
         }
-        // Immediately return to pipeline view and display candidate workspace modal
+        setFormData(INITIAL_ONBOARDING_FORM_DATA);
+        setActiveFormTab("personal");
         setViewTab("pipeline");
-        if (savedOid) {
-          handleOpenCandidateWorkspace(savedOid);
+        if (saveAsDraft) {
+          toast.success("Draft saved", `Draft saved for ${formData.firstName} ${formData.lastName}.`);
+        } else {
+          setSuccessMsg(`Candidate onboarding updated successfully for ${formData.firstName} ${formData.lastName}!`);
+          if (savedOid) {
+            handleOpenCandidateWorkspace(savedOid);
+          }
         }
 
         // Background refresh pipeline & master records
@@ -4175,7 +4582,17 @@ function HrOnboarding() {
       const candidateGender = formData.gender || "";
       const candidateMarriageStatus = formData.marriageStatus || "";
 
-      const normalizedProfessional = formData.professional.map((p) => ({
+      const selectedReportingManager = formData.reportingManager ?? "";
+      // P4-1c: the branch head shown in the select is a visual default only.
+      // Send the manager only when the user actually picked one. The key is
+      // omitted while untouched so the server's own default applies; a field
+      // the user deliberately cleared carries explicit clear intent instead.
+      const createManagerPayload = selectedReportingManager
+        ? { reportingManager: selectedReportingManager }
+        : managerTouched
+          ? { clearReportingManager: true }
+          : {};
+      const normalizedProfessional = formData.professional.map((p, idx) => ({
         companyName: p.companyName || "",
         companyWebsite: p.companyWebsite || p.website || "",
         department: candidateDept || p.department || "",
@@ -4189,7 +4606,7 @@ function HrOnboarding() {
         salary: (p.compensationType === "UNPAID" || isUnpaidCandidate) ? "UNPAID" : (p.compensationAmount || p.salary || candidateCompensationAmount),
         isUnpaid: Boolean(p.compensationType === "UNPAID" || isUnpaidCandidate),
         joiningDate: p.joiningDate || "",
-        reportedTo: p.reportedTo || "",
+        reportedTo: idx === 0 ? selectedReportingManager : (p.reportedTo || ""),
         noticePeriod: p.noticePeriod || "",
         expectedLastWorkingDate: p.expectedLastWorkingDate || null,
         employmentStatus: p.employmentStatus || "CURRENTLY_EMPLOYED",
@@ -4253,7 +4670,7 @@ function HrOnboarding() {
         departmentId: candidateDeptId,
         designation: candidateDesig,
         designationId: candidateDesigId,
-        reportingManager: formData.reportingManager || normalizedProfessional[0]?.reportedTo || "",
+        ...createManagerPayload,
         joiningDate: candidateJoiningDate,
         employmentType: candidateEmploymentType,
         compensationType: hasCompAmountInput || isUnpaidCandidate ? candidateCompensationType : undefined,
@@ -4306,65 +4723,72 @@ function HrOnboarding() {
       const createdOnboarding = res?.data?.onboarding || res?.onboarding;
       const onboardingId = createdOnboarding?._id || res?.data?._id || res?._id;
 
-      // 2. Persist full profile domains and payroll details to backend
+      // 2. Persist full profile domains, payroll details, and uploads
+      let followUpFailed = [];
       if (onboardingId) {
-        try {
-          await updateEmployeeInfo(onboardingId, {
-            personal: {
-              firstName: candidateFirstName,
-              middleName: formData.middleName?.trim() || null,
-              lastName: candidateLastName,
-              email: candidateEmail,
-              mobileNo: candidateMobileNo,
-              dob: candidateDob,
-              gender: candidateGender,
-              marriageStatus: candidateMarriageStatus,
-              bloodGroup: formData.bloodGroup || "",
-              department: candidateDept,
-              departmentId: candidateDeptId,
-              designation: candidateDesig,
-              designationId: candidateDesigId,
-              joiningDate: candidateJoiningDate,
-              reportingManager: normalizedProfessional[0]?.reportedTo || "",
-              employmentType: candidateEmploymentType,
-              compensationType: candidateCompensationType,
-              compensationAmount: candidateCompensationAmount,
-              compensation: formData.compensation || {},
-              isUnpaid: isUnpaidCandidate,
-            },
-            employmentType: candidateEmploymentType,
-            compensationType: candidateCompensationType,
-            compensationAmount: candidateCompensationAmount,
-            compensation: formData.compensation || {},
-            isUnpaid: isUnpaidCandidate,
-            salary: isUnpaidCandidate ? "UNPAID" : candidateCompensationAmount,
-            professional: normalizedProfessional,
-            currentCompany: normalizedProfessional[0] || {},
-            education: aggregatedEducation,
-            educationDetails: aggregatedEducation,
-            experience: normalizedExperience,
-            experienceDetails: normalizedExperience,
-            addresses: normalizedAddresses,
-            address: normalizedAddresses,
-            emergencyContact: primaryFamily.name || primaryFamily.phone ? {
-              name: primaryFamily.name,
-              relationship: primaryFamily.relationship,
-              phone: primaryFamily.phone,
-              email: primaryFamily.email || "",
-            } : undefined,
-            family: normalizedFamily,
-          });
-          const hasBankOrStatutoryInput = Boolean(
-            formData.bankName?.trim() ||
-            formData.accountNo?.trim() ||
-            formData.ifsc?.trim() ||
-            formData.panNo?.trim() ||
-            formData.aadhaarNo?.trim() ||
-            formData.uanNo?.trim()
-          );
-          if (hasBankOrStatutoryInput || isSectionMandatory("bankStatutory")) {
-            if (!isUnpaidCandidate) {
-              await updatePayroll(onboardingId, {
+        const domainSteps = [
+          {
+            label: "Profile domain details",
+            run: () =>
+              updateEmployeeInfo(onboardingId, {
+                personal: {
+                  firstName: candidateFirstName,
+                  middleName: formData.middleName?.trim() || null,
+                  lastName: candidateLastName,
+                  email: candidateEmail,
+                  mobileNo: candidateMobileNo,
+                  dob: candidateDob,
+                  gender: candidateGender,
+                  marriageStatus: candidateMarriageStatus,
+                  bloodGroup: formData.bloodGroup || "",
+                  department: candidateDept,
+                  departmentId: candidateDeptId,
+                  designation: candidateDesig,
+                  designationId: candidateDesigId,
+                  joiningDate: candidateJoiningDate,
+                  employmentType: candidateEmploymentType,
+                  compensationType: candidateCompensationType,
+                  compensationAmount: candidateCompensationAmount,
+                  compensation: formData.compensation || {},
+                  isUnpaid: isUnpaidCandidate,
+                },
+                ...createManagerPayload,
+                employmentType: candidateEmploymentType,
+                compensationType: candidateCompensationType,
+                compensationAmount: candidateCompensationAmount,
+                compensation: formData.compensation || {},
+                isUnpaid: isUnpaidCandidate,
+                salary: isUnpaidCandidate ? "UNPAID" : candidateCompensationAmount,
+                professional: normalizedProfessional,
+                currentCompany: normalizedProfessional[0] || {},
+                education: aggregatedEducation,
+                educationDetails: aggregatedEducation,
+                experience: normalizedExperience,
+                experienceDetails: normalizedExperience,
+                addresses: normalizedAddresses,
+                address: normalizedAddresses,
+                emergencyContact: primaryFamily.name || primaryFamily.phone ? {
+                  name: primaryFamily.name,
+                  relationship: primaryFamily.relationship,
+                  phone: primaryFamily.phone,
+                  email: primaryFamily.email || "",
+                } : undefined,
+                family: normalizedFamily,
+              }),
+          },
+        ];
+
+        const hasBankOrStatutoryInput = Boolean(
+          formData.bankName?.trim() ||
+          formData.accountNo?.trim() ||
+          formData.ifsc?.trim() ||
+          formData.panNo?.trim() ||
+          formData.aadhaarNo?.trim() ||
+          formData.uanNo?.trim()
+        );
+        if (hasBankOrStatutoryInput || isSectionMandatory("bankStatutory")) {
+          const payrollPayload = !isUnpaidCandidate
+            ? {
                 bankDetails: {
                   bankName: formData.bankName,
                   accountNumber: formData.accountNo,
@@ -4376,50 +4800,52 @@ function HrOnboarding() {
                   aadhaarNo: formData.aadhaarNo,
                   uanNo: formData.uanNo,
                 },
-              });
-            } else {
-              await updatePayroll(onboardingId, {
+              }
+            : {
                 bankDetails: {},
                 statutoryDetails: {
                   panNo: formData.panNo,
                   aadhaarNo: formData.aadhaarNo,
                   uanNo: formData.uanNo,
                 },
-              });
-            }
-          }
-
-          if (formData.compensation && (hasCompAmountInput || isUnpaidCandidate || isSectionMandatory("salary"))) {
-            try {
-              await updateCandidateCompensation(onboardingId, formData.compensation);
-            } catch (compSaveErr) {
-              console.warn("Compensation persistence notice:", compSaveErr.message);
-            }
-          }
-
-          // updateEmployeeInfo and updatePayroll persist all core domains (personal, professional, education, experience, address, bank, and statutory details) directly.
-        } catch (subSaveErr) {
-          console.warn("Background domain persistence notice:", subSaveErr.message);
+              };
+          domainSteps.push({
+            label: "Bank & statutory details",
+            run: () => updatePayroll(onboardingId, payrollPayload),
+          });
         }
+
+        if (formData.compensation && (hasCompAmountInput || isUnpaidCandidate || isSectionMandatory("salary"))) {
+          domainSteps.push({
+            label: "Compensation details",
+            run: () => updateCandidateCompensation(onboardingId, formData.compensation),
+          });
+        }
+
+        const domainResult = await runFollowUpSteps(domainSteps);
+        followUpFailed.push(...domainResult.failed);
 
         const targetUserId = createdUser?._id || createdUser?.id || (typeof createdUser === "string" ? createdUser : null) || createdOnboarding?.employeeId?._id || createdOnboarding?.employeeId || createdOnboarding?.userId;
 
         // 3. Upload optional files concurrently if provided
-        const uploadPromises = [];
+        const uploadSteps = [];
 
         // Upload Profile Photo
         if (formData.profilePicFile) {
-          uploadPromises.push(uploadCandidateProfilePic(onboardingId, formData.profilePicFile).catch((e) => console.warn("Profile pic upload:", e.message)));
+          uploadSteps.push({
+            label: "Profile photo upload",
+            run: () => uploadCandidateProfilePic(onboardingId, formData.profilePicFile),
+          });
         }
 
         // Upload Professional Documents (Offer Letter / Relieving Letter / Payslip / Experience Letter)
         formData.professional.forEach((prof, idx) => {
           if (prof.docFile) {
-            uploadPromises.push(
-              uploadProfessionalDocument(onboardingId, prof.docFile, prof.companyName, prof.docType || "OFFER_LETTER").catch((e) =>
-                console.warn("Professional doc upload:", e.message)
-              )
-            );
+            const profDocLabel = (prof.docType || "OFFER_LETTER").replace(/_/g, " ").toLowerCase();
+            uploadSteps.push({
+              label: `Professional ${profDocLabel} upload`,
+              run: () => uploadProfessionalDocument(onboardingId, prof.docFile, prof.companyName, prof.docType || "OFFER_LETTER"),
+            });
 
             if (idx === 0 && targetUserId) {
               const compFormData = new FormData();
@@ -4433,41 +4859,64 @@ function HrOnboarding() {
               if (prof.designation) compFormData.append("designation", prof.designation);
               if (prof.role) compFormData.append("role", prof.role);
               if (prof.salary) compFormData.append("salary", String(prof.salary));
-              uploadPromises.push(
-                updateCurrentCompanyApi(String(targetUserId), compFormData).catch((e) =>
-                  console.warn("CurrentCompany upload notice:", e.message)
-                )
-              );
+              uploadSteps.push({
+                label: "Current company document upload",
+                run: () => updateCurrentCompanyApi(String(targetUserId), compFormData),
+              });
             }
           }
         });
 
         // Upload Education Certificates from structured sections & array
         if (formData.sslcDocumentFile) {
-          uploadPromises.push(uploadEducationCertificate(onboardingId, formData.sslcDocumentFile, "SSLC / 10th").catch((e) => console.warn("SSLC doc upload:", e.message)));
+          uploadSteps.push({
+            label: "SSLC certificate upload",
+            run: () => uploadEducationCertificate(onboardingId, formData.sslcDocumentFile, "SSLC / 10th"),
+          });
         }
         if (formData.hscDocumentFile) {
-          uploadPromises.push(uploadEducationCertificate(onboardingId, formData.hscDocumentFile, "HSC / 12th").catch((e) => console.warn("HSC doc upload:", e.message)));
+          uploadSteps.push({
+            label: "HSC certificate upload",
+            run: () => uploadEducationCertificate(onboardingId, formData.hscDocumentFile, "HSC / 12th"),
+          });
         }
         if (formData.itiDocumentFile) {
-          uploadPromises.push(uploadEducationCertificate(onboardingId, formData.itiDocumentFile, "ITI").catch((e) => console.warn("ITI doc upload:", e.message)));
+          uploadSteps.push({
+            label: "ITI certificate upload",
+            run: () => uploadEducationCertificate(onboardingId, formData.itiDocumentFile, "ITI"),
+          });
         }
         if (formData.diplomaDocumentFile) {
-          uploadPromises.push(uploadEducationCertificate(onboardingId, formData.diplomaDocumentFile, "Diploma").catch((e) => console.warn("Diploma doc upload:", e.message)));
+          uploadSteps.push({
+            label: "Diploma certificate upload",
+            run: () => uploadEducationCertificate(onboardingId, formData.diplomaDocumentFile, "Diploma"),
+          });
         }
         if (formData.ugDocumentFile) {
-          uploadPromises.push(uploadEducationCertificate(onboardingId, formData.ugDocumentFile, formData.ugDegree || "UG Degree").catch((e) => console.warn("UG doc upload:", e.message)));
+          uploadSteps.push({
+            label: "UG certificate upload",
+            run: () => uploadEducationCertificate(onboardingId, formData.ugDocumentFile, formData.ugDegree || "UG Degree"),
+          });
         }
         if (formData.pgDocumentFile) {
-          uploadPromises.push(uploadEducationCertificate(onboardingId, formData.pgDocumentFile, formData.pgDegree || "PG Degree").catch((e) => console.warn("PG doc upload:", e.message)));
+          uploadSteps.push({
+            label: "PG certificate upload",
+            run: () => uploadEducationCertificate(onboardingId, formData.pgDocumentFile, formData.pgDegree || "PG Degree"),
+          });
         }
         if (formData.phdDocumentFile) {
-          uploadPromises.push(uploadEducationCertificate(onboardingId, formData.phdDocumentFile, "PhD").catch((e) => console.warn("PhD doc upload:", e.message)));
+          uploadSteps.push({
+            label: "PhD certificate upload",
+            run: () => uploadEducationCertificate(onboardingId, formData.phdDocumentFile, "PhD"),
+          });
         }
         if (Array.isArray(formData.education)) {
           formData.education.forEach((edu) => {
             if (edu.certificateFile) {
-              uploadPromises.push(uploadEducationCertificate(onboardingId, edu.certificateFile, edu.degree || "Degree Certificate").catch((e) => console.warn("Education doc upload:", e.message)));
+              uploadSteps.push({
+                label: `${edu.degree || "Education"} certificate upload`,
+                run: () => uploadEducationCertificate(onboardingId, edu.certificateFile, edu.degree || "Degree Certificate"),
+              });
             }
           });
         }
@@ -4476,14 +4925,21 @@ function HrOnboarding() {
         if (!isFresher) {
           formData.experience.forEach((exp) => {
             if (exp.experienceDocFile) {
-              uploadPromises.push(uploadExperienceDocument(onboardingId, exp.experienceDocFile, exp.prevCompany, exp.docType || "EXPERIENCE_LETTER").catch((e) => console.warn("Experience doc upload:", e.message)));
+              const expDocLabel = (exp.docType || "EXPERIENCE_LETTER").replace(/_/g, " ").toLowerCase();
+              uploadSteps.push({
+                label: `Experience ${expDocLabel} upload`,
+                run: () => uploadExperienceDocument(onboardingId, exp.experienceDocFile, exp.prevCompany, exp.docType || "EXPERIENCE_LETTER"),
+              });
             }
           });
         }
 
         // Upload Bank Passbook / Cheque
         if (formData.passbookFile) {
-          uploadPromises.push(uploadBankPassbook(onboardingId, formData.passbookFile).catch((e) => console.warn("Bank passbook upload:", e.message)));
+          uploadSteps.push({
+            label: "Bank passbook upload",
+            run: () => uploadBankPassbook(onboardingId, formData.passbookFile),
+          });
         }
 
         // Upload custom configured proof requirements selected during onboarding wizard
@@ -4496,22 +4952,25 @@ function HrOnboarding() {
             const matchedRule = allProofRules.find(
               (r) => String(r?.documentType || "").toUpperCase().trim() === docTypeKey
             );
-            uploadPromises.push(
-              uploadSystemDocument({
-                file: proofFile,
-                employeeId: targetUserId || onboardingId,
-                entityId: onboardingId,
-                module: "ONBOARDING",
-                entityType: "Onboarding",
-                documentType: docTypeKey,
-                title: matchedRule?.title || docTypeKey,
-              }).catch((e) => console.warn(`Proof upload (${docTypeKey}):`, e.message))
-            );
+            const proofLabel = matchedRule?.title || docTypeKey;
+            uploadSteps.push({
+              label: `${proofLabel} upload`,
+              run: () =>
+                uploadSystemDocument({
+                  file: proofFile,
+                  employeeId: targetUserId || onboardingId,
+                  entityId: onboardingId,
+                  module: "ONBOARDING",
+                  entityType: "Onboarding",
+                  documentType: docTypeKey,
+                  title: proofLabel,
+                }),
+            });
           });
         }
 
-        // 4. Also persist full education record with files to Education schema
-        if (targetUserId) {
+        // 4. Persist full education record with files to Education schema (skip if no education field filled)
+        if (targetUserId && hasAnyEducationInput(formData)) {
           const eduFormData = new FormData();
           eduFormData.append("userId", targetUserId);
           if (formData.sslcSchoolName) eduFormData.append("sslcSchoolName", formData.sslcSchoolName);
@@ -4564,30 +5023,63 @@ function HrOnboarding() {
           if (formData.pgDocumentFile) eduFormData.append("pgDocument", formData.pgDocumentFile);
           if (formData.phdDocumentFile) eduFormData.append("phdDocument", formData.phdDocumentFile);
 
-          uploadPromises.push(
-            createEducation(eduFormData).catch((e) => console.warn("Education schema create notice:", e.message))
-          );
+          uploadSteps.push({
+            label: "Education details & certificates",
+            run: () => createEducation(eduFormData),
+          });
         }
 
-        if (uploadPromises.length > 0) {
-          await Promise.all(uploadPromises);
-        }
+        const uploadResult = await runFollowUpSteps(uploadSteps, { parallel: true });
+        followUpFailed.push(...uploadResult.failed);
       }
 
-      setSuccessMsg(
-        `Onboarding initiated for ${createdUser?.firstName || formData.firstName} ${createdUser?.lastName || formData.lastName} (${createdUser?.employeeCode || "New"})!`
-      );
+      if (followUpFailed.length > 0) {
+        if (onboardingId) {
+          setEditingOnboardingId(onboardingId);
+          setEditingCandidateUser(createdUser || null);
+        }
+        setWarningMsg(formatFollowUpWarning("Onboarding record was created", followUpFailed));
+        loadPipelineData({ force: true }).catch(() => null);
+        loadMasterData({ forceDirectory: true }).catch(() => null);
+        return;
+      }
 
+      const savedName = `${createdUser?.firstName || formData.firstName} ${createdUser?.lastName || formData.lastName}`.trim();
       await loadPipelineData({ force: true });
       await loadMasterData({ forceDirectory: true });
 
-      if (onboardingId) {
-        try {
-          sessionStorage.removeItem("hrms_onboarding_formData");
-          sessionStorage.removeItem("hrms_onboarding_activeFormTab");
-        } catch (e) { }
-        setViewTab("pipeline");
-        handleOpenCandidateWorkspace(onboardingId);
+      if (onboardingId || saveAsDraft) {
+        clearOnboardingSessionStorage();
+        setAttemptedSections({});
+        setFormData(INITIAL_ONBOARDING_FORM_DATA);
+        setActiveFormTab("personal");
+        if (saveAsDraft) {
+          setSubmittedCandidateResult(null);
+          setViewTab("pipeline");
+          toast.success("Draft saved", savedName ? `Draft saved for ${savedName}.` : "Draft saved");
+        } else {
+          setSuccessMsg(
+            `Onboarding initiated for ${savedName} (${createdUser?.employeeCode || "New"})!`
+          );
+          setSubmittedCandidateResult({
+            onboardingId,
+            fullName: savedName || "Candidate",
+            employeeCode: createdUser?.employeeCode || "",
+            email: createdUser?.email || formData.email || "",
+          });
+        }
+      } else {
+        clearOnboardingSessionStorage();
+        setAttemptedSections({});
+        setSuccessMsg(
+          `Onboarding initiated for ${savedName} (${createdUser?.employeeCode || "New"})!`
+        );
+        setSubmittedCandidateResult({
+          onboardingId: null,
+          fullName: savedName || "Candidate",
+          employeeCode: createdUser?.employeeCode || "",
+          email: createdUser?.email || formData.email || "",
+        });
       }
     } catch (err) {
       setErrorMsg(err.message || "Failed to onboard employee");
@@ -4597,11 +5089,95 @@ function HrOnboarding() {
   };
 
   // ── Submit Account Provisioning ──
+  const handleGenerateProvisionPassword = () => {
+    const password = generateTemporaryPassword();
+    setProvisionForm((prev) => ({ ...prev, password, showPass: true }));
+  };
+
+  const handleCopyProvisionPassword = async () => {
+    const password = String(provisionForm.password || "");
+    if (!password) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(password);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = password;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (!copied) throw new Error("Copy command failed");
+      }
+      toast.success("Password copied", "Temporary password copied to clipboard.");
+    } catch {
+      toast.error("Copy failed", "Unable to copy the password. Please copy it manually.");
+    }
+  };
+
+  const getProvisionEligibility = (target) => {
+    if (!target) {
+      return { allowed: false, onboardingId: null, reason: "Complete and activate onboarding first." };
+    }
+    const targetEmpId = String(target._id || target.id || "");
+    const matchedOnboarding =
+      (selectedOnboarding &&
+      (String(selectedOnboarding?.employeeId?._id || selectedOnboarding?.employeeId || "") === targetEmpId ||
+        String(selectedOnboarding?._id || "") === targetEmpId)
+        ? selectedOnboarding
+        : null) ||
+      onboardings.find((o) => {
+        const empId = String(o.employeeId?._id || o.employeeId || o.employee || o.userId || "");
+        return empId === targetEmpId || String(o._id || "") === targetEmpId;
+      }) ||
+      null;
+
+    const onboardingStatus = String(
+      matchedOnboarding?.status || target.onboardingStatus || ""
+    ).toUpperCase();
+    const lifecycleStatus = String(
+      target.lifecycleStatus || matchedOnboarding?.employeeId?.lifecycleStatus || targetEmp?.lifecycleStatus || ""
+    ).toUpperCase();
+    const onboardingCompleted = matchedOnboarding
+      ? onboardingStatus === "COMPLETED"
+      : onboardingStatus
+        ? onboardingStatus === "COMPLETED"
+        : true;
+    const empActive = lifecycleStatus === "ACTIVE";
+
+    if (!onboardingCompleted || !empActive) {
+      return {
+        allowed: false,
+        onboardingId: matchedOnboarding?._id || null,
+        reason: "Complete and activate onboarding first.",
+      };
+    }
+
+    return {
+      allowed: true,
+      onboardingId: matchedOnboarding?._id || null,
+      reason: "",
+    };
+  };
+
+  const provisionEligibility = getProvisionEligibility(provisionTarget);
+
   const handleProvisionSubmit = async (e) => {
     e.preventDefault();
+    setProvisionModalError("");
     if (!provisionTarget || !provisionForm.roleId) return;
-    if (typeof provisionForm.password !== "string" || provisionForm.password.trim().length < 6) {
-      setErrorMsg("Enter a password of at least 6 characters before provisioning login access.");
+    if (!provisionEligibility.allowed) {
+      setProvisionModalError(provisionEligibility.reason);
+      return;
+    }
+    if (!isValidPassword(provisionForm.password)) {
+      const msg =
+        "Enter a password of at least 8 characters with at least one letter and one number before provisioning login access.";
+      setProvisionModalError(msg);
+      setErrorMsg(msg);
       return;
     }
 
@@ -4610,68 +5186,8 @@ function HrOnboarding() {
     try {
       const targetEmpId = provisionTarget._id || provisionTarget.id;
 
-      // Find matching onboarding record if available
-      let onboardingId =
-        selectedOnboarding?._id &&
-          ((selectedOnboarding?.employeeId?._id || selectedOnboarding?.employeeId) === targetEmpId ||
-            selectedOnboarding?._id === targetEmpId)
-          ? selectedOnboarding._id
-          : null;
-
-      if (!onboardingId) {
-        const found = onboardings.find((o) => {
-          const empId = o.employeeId?._id || o.employeeId || o.employee || o.userId;
-          return empId === targetEmpId || o._id === targetEmpId;
-        });
-        if (found?._id) {
-          onboardingId = found._id;
-        }
-      }
-
-      // If still not found and employee lifecycle is not active, try fetching onboarding pipeline to find matching record
-      if (!onboardingId && provisionTarget.lifecycleStatus && provisionTarget.lifecycleStatus !== "ACTIVE") {
-        try {
-          const allOnboardings = await fetchOnboardings();
-          const list = toArray(allOnboardings);
-          const match = list.find((o) => {
-            const empId = o.employeeId?._id || o.employeeId || o.employee || o.userId;
-            return empId === targetEmpId || o._id === targetEmpId;
-          });
-          if (match?._id) {
-            onboardingId = match._id;
-          }
-        } catch (fetchErr) {
-          console.warn("Could not lookup onboarding record:", fetchErr);
-        }
-      }
-
-      if (onboardingId) {
-        // Auto-activate employee if not ACTIVE yet so provisioning succeeds
-        if (provisionTarget.lifecycleStatus !== "ACTIVE" || targetEmp?.lifecycleStatus !== "ACTIVE") {
-          try {
-            await activateEmployee(onboardingId);
-          } catch (actErr) {
-            if (actErr?.status === 422 || (Array.isArray(actErr?.missing) && actErr.missing.length > 0)) {
-              const missingList = Array.isArray(actErr?.missing) ? actErr.missing : [];
-              setReadinessGateMissing(missingList);
-              throw actErr;
-            }
-            console.warn("Auto-activation attempt 1:", actErr);
-            try {
-              await completeOnboarding(onboardingId);
-              await activateEmployee(onboardingId);
-            } catch (compErr) {
-              if (compErr?.status === 422 || (Array.isArray(compErr?.missing) && compErr.missing.length > 0)) {
-                const missingList = Array.isArray(compErr?.missing) ? compErr.missing : [];
-                setReadinessGateMissing(missingList);
-                throw compErr;
-              }
-              console.warn("Auto-completion prior to activation:", compErr);
-            }
-          }
-        }
-
-        await provisionOnboardingAccount(onboardingId, {
+      if (provisionEligibility.onboardingId) {
+        await provisionOnboardingAccount(provisionEligibility.onboardingId, {
           roleId: provisionForm.roleId,
           password: provisionForm.password,
           isActive: provisionForm.isActive,
@@ -4695,13 +5211,15 @@ function HrOnboarding() {
       const missingForGate = Array.isArray(err?.missing) ? err.missing : [];
       if (missingForGate.length > 0) {
         setReadinessGateMissing(missingForGate);
-        setErrorMsg(
-          `Complete / Activate was blocked. Missing: ${missingForGate
-            .map((item) => item.label || item.message || item)
-            .join(", ")}. Open Company & Role to fix these.`
-        );
+        const msg = `Complete / Activate was blocked. Missing: ${missingForGate
+          .map((item) => item.label || item.message || item)
+          .join(", ")}. Open Company & Role to fix these.`;
+        setProvisionModalError(msg);
+        setErrorMsg(msg);
       } else {
-        setErrorMsg(err.message || "Failed to provision login account");
+        const msg = err.message || "Failed to provision login account";
+        setProvisionModalError(msg);
+        setErrorMsg(msg);
       }
     } finally {
       setProvisionLoading(false);
@@ -4712,6 +5230,15 @@ function HrOnboarding() {
   const handleManageSubmit = async (e) => {
     e.preventDefault();
     if (!manageTarget) return;
+
+    const nextResetPassword =
+      typeof manageForm.newPassword === "string" ? manageForm.newPassword.trim() : "";
+    if (nextResetPassword && !isValidPassword(nextResetPassword)) {
+      setErrorMsg(
+        "Reset password must be at least 8 characters and include at least one letter and one number."
+      );
+      return;
+    }
 
     setProvisionLoading(true);
     setErrorMsg("");
@@ -4777,18 +5304,24 @@ function HrOnboarding() {
     compensation: Boolean(
       formData.compensationType === "UNPAID" ||
       formData.isUnpaid ||
+      formData.compensation?.compensationType === "UNPAID" ||
+      formData.compensation?.isUnpaid ||
       formData.compensation?.annualCtc ||
       formData.compensation?.stipendAmount ||
       formData.compensation?.contractRate ||
       formData.compensationAmount
     ),
     documents: Boolean(
+      formData.piiMasked ||
       formData.panNo?.trim() ||
       formData.aadhaarNo?.trim() ||
       formData.accountNo?.trim() ||
       formData.ifsc?.trim() ||
+      formData.bankName?.trim() ||
       formData.passportNo?.trim() ||
-      formData.uanNo?.trim()
+      formData.uanNo?.trim() ||
+      formData.pfNo?.trim() ||
+      formData.esiNo?.trim()
     ),
   };
 
@@ -4802,8 +5335,40 @@ function HrOnboarding() {
     education: validateSection("education").isValid,
     experience: (isFresher || hasFilledExperience || !isSectionMandatory("experience")) && validateSection("experience").isValid,
   };
-  sectionStatus.review = Object.values(sectionStatus).every(Boolean);
-  hasSectionDataMap.review = sectionStatus.review;
+
+  const nonReviewSectionIds = ["personal", "address", "family", "education", "experience", "professional", "compensation", "documents"];
+  const isWizardSectionRequired = (tabId) =>
+    tabId === "personal" || tabId === "professional" || tabId === "review" || isSectionMandatory(tabId);
+  const doneSectionsMap = {};
+  nonReviewSectionIds.forEach((id) => {
+    doneSectionsMap[id] = Boolean(hasSectionDataMap[id] && sectionStatus[id]);
+  });
+  doneSectionsMap.review = nonReviewSectionIds.every((id) =>
+    isWizardSectionRequired(id) ? doneSectionsMap[id] : sectionStatus[id]
+  );
+  sectionStatus.review = doneSectionsMap.review;
+  hasSectionDataMap.review = doneSectionsMap.review;
+
+  const hasUnsavedOnboardingChanges = () => {
+    if (viewTab !== "onboard") return false;
+    if (hasBinaryFileAttached(formData)) return true;
+    const currentSnapshot = buildOnboardingDirtySnapshot(formData);
+    if (editingOnboardingId) {
+      if (!initialEditSnapshotRef.current) return false;
+      return currentSnapshot !== initialEditSnapshotRef.current;
+    }
+    const hasSensitiveEntries = Boolean(
+      formData.aadhaarNo?.trim() ||
+      formData.panNo?.trim() ||
+      formData.passportNo?.trim() ||
+      formData.accountNo?.trim() ||
+      formData.uanNo?.trim() ||
+      formData.pfNo?.trim() ||
+      formData.esiNo?.trim()
+    );
+    if (hasSensitiveEntries) return true;
+    return currentSnapshot !== buildOnboardingDirtySnapshot(INITIAL_ONBOARDING_FORM_DATA);
+  };
 
   const handleBackFromOnboarding = () => {
     const fromWorkspace = searchParams.get("from") === "workspace";
@@ -4822,15 +5387,19 @@ function HrOnboarding() {
         }
       })();
 
+    setShowDiscardConfirmModal(false);
+    setSubmittedCandidateResult(null);
+    setAttemptedSections({});
     setEditingOnboardingId(null);
     setEditingCandidateUser(null);
     setInitialCandidateIdentity({ email: "", mobileNo: "" });
-    try {
-      sessionStorage.removeItem("hrms_onboarding_editingId");
-      sessionStorage.removeItem("hrms_onboarding_formData");
-      sessionStorage.removeItem("hrms_onboarding_activeFormTab");
-      sessionStorage.removeItem("hrms_onboarding_initialIdentity");
-    } catch (e) { }
+    initialEditSnapshotRef.current = "";
+    originalManagerIdRef.current = "";
+    setManagerTouched(false);
+    setFormData(INITIAL_ONBOARDING_FORM_DATA);
+    setFormErrors({});
+    setActiveFormTab("personal");
+    clearOnboardingSessionStorage();
 
     setViewTab("pipeline");
     if (fromWorkspace && targetOid) {
@@ -4842,16 +5411,25 @@ function HrOnboarding() {
     }
   };
 
+  const handleRequestCancelOnboarding = () => {
+    if (hasUnsavedOnboardingChanges()) {
+      setShowDiscardConfirmModal(true);
+      return;
+    }
+    handleBackFromOnboarding();
+  };
+
   const handleInitiateNewOnboarding = () => {
     loadOrgPolicy({ silent: true }).catch(() => null);
+    setSubmittedCandidateResult(null);
+    setAttemptedSections({});
     setEditingOnboardingId(null);
     setEditingCandidateUser(null);
     setInitialCandidateIdentity({ email: "", mobileNo: "" });
-    try {
-      sessionStorage.removeItem("hrms_onboarding_editingId");
-      sessionStorage.removeItem("hrms_onboarding_formData");
-      sessionStorage.removeItem("hrms_onboarding_initialIdentity");
-    } catch (e) { }
+    initialEditSnapshotRef.current = "";
+    originalManagerIdRef.current = "";
+    setManagerTouched(false);
+    clearOnboardingSessionStorage();
     setFormData({
       firstName: "",
       middleName: "",
@@ -5125,79 +5703,94 @@ function HrOnboarding() {
     return seen.size;
   })();
 
-  const totalSections = Object.keys(sectionStatus).length;
-  const completedSections = Object.values(sectionStatus).filter(Boolean).length;
-  const formProgress = Math.round((completedSections / totalSections) * 100);
-
   const formTabs = [
-    { id: "personal", label: "Personal Information", shortLabel: "Personal", icon: <FaUser /> },
-    { id: "address", label: "Residential Address", shortLabel: "Address", icon: <FaHome /> },
-    { id: "family", label: "Family & Emergency", shortLabel: "Family", icon: <FaUsers /> },
-    { id: "education", label: "Education History", shortLabel: "Education", icon: <FaGraduationCap /> },
-    { id: "experience", label: "Work Experience", shortLabel: "Experience", icon: <FaBriefcase /> },
-    { id: "professional", label: "Company & Role", shortLabel: "Company", icon: <FaBuilding /> },
-    { id: "compensation", label: "Salary Structure", shortLabel: "Salary", icon: <FaMoneyBillWave /> },
-    { id: "documents", label: "Bank & Statutory", shortLabel: "Bank", icon: <FaUniversity /> },
-    { id: "review", label: "Review & Initialize", shortLabel: "Review", icon: <FaClipboardCheck /> },
+    { id: "personal", label: "Personal Information", sidebarLabel: "Personal", shortLabel: "Personal", icon: <FaUser /> },
+    { id: "professional", label: "Company & Role", sidebarLabel: "Company & Role", shortLabel: "Company & Role", icon: <FaBuilding /> },
+    { id: "compensation", label: "Salary Structure", sidebarLabel: "Salary", shortLabel: "Salary", icon: <FaMoneyBillWave /> },
+    { id: "documents", label: "Bank & Statutory", sidebarLabel: "Bank & Statutory", shortLabel: "Bank & Statutory", icon: <FaUniversity /> },
+    { id: "address", label: "Residential Address", sidebarLabel: "Address", shortLabel: "Address", icon: <FaHome /> },
+    { id: "family", label: "Family & Emergency", sidebarLabel: "Family & Emergency", shortLabel: "Family & Emergency", icon: <FaUsers /> },
+    { id: "education", label: "Education History", sidebarLabel: "Education", shortLabel: "Education", icon: <FaGraduationCap /> },
+    { id: "experience", label: "Work Experience", sidebarLabel: "Experience", shortLabel: "Experience", icon: <FaBriefcase /> },
+    { id: "review", label: "Review & Initialize", sidebarLabel: "Review", shortLabel: "Review", icon: <FaClipboardCheck /> },
   ];
 
-  // Pipeline Metric Stats
-  const totalPipelineCount = onboardings.length;
-  const completedCount = onboardings.filter((o) => ["COMPLETED", "ACTIVE"].includes(String(o?.status || "").toUpperCase())).length;
-  const readyCount = onboardings.filter((o) => String(o?.status || "").toUpperCase() === "READY_FOR_COMPLETION").length;
-  const validationPassedCount = onboardings.filter(
-    (o) =>
-      Boolean(o?.validationPassed) ||
-      ["READY_FOR_COMPLETION", "COMPLETED", "ACTIVE"].includes(String(o?.status || "").toUpperCase())
-  ).length;
-  const inProgressCount = onboardings.filter((o) => {
-    const st = String(o?.status || "").toUpperCase();
-    return (
-      ["ONBOARDING", "IN_PROGRESS", "PENDING", "PENDING_VALIDATION", "VALIDATION_FAILED"].includes(st) ||
-      (o?.completionPct !== undefined && o.completionPct < 100 && !["COMPLETED", "ACTIVE", "READY_FOR_COMPLETION", "REJECTED", "CANCELLED"].includes(st))
-    );
-  }).length;
-  const notStartedCount = onboardings.filter((o) => !o?.status || ["DRAFT", "NOT_STARTED"].includes(String(o?.status || "").toUpperCase())).length;
+  const getTabIndexById = (tabId) => {
+    const idx = formTabs.findIndex((t) => t.id === tabId);
+    return idx >= 0 ? idx : 0;
+  };
+  const getStepNumberById = (tabId) => getTabIndexById(tabId) + 1;
+  const getNextTabById = (tabId) => {
+    const idx = formTabs.findIndex((t) => t.id === tabId);
+    return idx >= 0 && idx < formTabs.length - 1 ? formTabs[idx + 1] : null;
+  };
+  const getPrevTabById = (tabId) => {
+    const idx = formTabs.findIndex((t) => t.id === tabId);
+    return idx > 0 ? formTabs[idx - 1] : null;
+  };
 
-  const completedPct = totalPipelineCount > 0 ? Math.round((completedCount / totalPipelineCount) * 100) : 0;
-  const inProgressPct = totalPipelineCount > 0 ? Math.round((inProgressCount / totalPipelineCount) * 100) : 0;
-  const readyPct = totalPipelineCount > 0 ? Math.round((readyCount / totalPipelineCount) * 100) : 0;
-  const notStartedPct = totalPipelineCount > 0 ? Math.max(0, 100 - completedPct - inProgressPct - readyPct) : 0;
+  const totalSections = formTabs.length;
+  const completedSections = formTabs.filter((tab) => Boolean(doneSectionsMap[tab.id])).length;
+  const requiredSidebarSteps = formTabs
+    .map((sec, idx) => ({ sec, stepNum: idx + 1 }))
+    .filter(({ sec }) => isWizardSectionRequired(sec.id));
+  const optionalSidebarSteps = formTabs
+    .map((sec, idx) => ({ sec, stepNum: idx + 1 }))
+    .filter(({ sec }) => !isWizardSectionRequired(sec.id));
+  const requiredTotalSections = requiredSidebarSteps.length;
+  const requiredCompletedSections = requiredSidebarSteps.filter(({ sec }) => Boolean(doneSectionsMap[sec.id])).length;
+  const formProgress = Math.round((completedSections / totalSections) * 100);
 
-  // Department-wise Onboarding Distribution (Real Data)
-  const departmentBreakdown = useMemo(() => {
-    if (!onboardings || onboardings.length === 0) {
-      return [];
-    }
-    const counts = {};
+  // Monthly summary stats for header
+  const monthlyPipelineStats = useMemo(() => {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    let started = 0;
+    let completed = 0;
     onboardings.forEach((item) => {
-      const emp = item?.employeeId || {};
-      const dept = (emp.department || item?.department || item?.dept || "General").trim();
-      const finalDept = dept || "General";
-      counts[finalDept] = (counts[finalDept] || 0) + 1;
+      const startDt = item?.createdAt || item?.joiningDate || item?.targetJoiningDate;
+      if (startDt) {
+        const d = new Date(startDt);
+        if (!Number.isNaN(d.getTime()) && d.getFullYear() === curYear && d.getMonth() === curMonth) {
+          started += 1;
+        }
+      }
+      const upperStatus = String(item?.status || "").toUpperCase();
+      if (["COMPLETED", "ACTIVE"].includes(upperStatus)) {
+        const doneDt = item?.completedDate || item?.updatedAt;
+        if (doneDt) {
+          const d = new Date(doneDt);
+          if (!Number.isNaN(d.getTime()) && d.getFullYear() === curYear && d.getMonth() === curMonth) {
+            completed += 1;
+          }
+        }
+      }
     });
-
-    const colorClasses = [
-      "dept-bar-blue",
-      "dept-bar-purple",
-      "dept-bar-pink",
-      "dept-bar-teal",
-      "dept-bar-slate",
-    ];
-
-    const entries = Object.entries(counts).map(([name, count], index) => ({
-      name,
-      count,
-      colorClass: colorClasses[index % colorClasses.length],
-    }));
-
-    entries.sort((a, b) => b.count - a.count);
-    return entries;
+    return { started, completed };
   }, [onboardings]);
+
+  const formatJoiningDateMeta = (val) => {
+    if (!val) return { dateText: "—", relativeText: "" };
+    const d = new Date(val);
+    if (Number.isNaN(d.getTime())) return { dateText: "—", relativeText: "" };
+    const dateText = d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const target = new Date(d);
+    target.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    let relativeText = "today";
+    if (diffDays === 1) relativeText = "tomorrow";
+    else if (diffDays > 1) relativeText = `in ${diffDays} days`;
+    else if (diffDays === -1) relativeText = "joined yesterday";
+    else if (diffDays < -1) relativeText = `joined ${Math.abs(diffDays)} days ago`;
+    return { dateText, relativeText };
+  };
 
   return (
     <ReadOnlyButtonContext.Provider value={isReadOnlyViewer}>
-    <PageShell className="onboarding-page-shell">
+    <PageShell className="onboarding-page-shell onb-v2">
       <Container fluid className="onboarding-container p-0">
       {/* ── 1. TOP PAGE HEADER ── */}
       {viewTab === "onboard" ? (
@@ -5206,7 +5799,7 @@ function HrOnboarding() {
             <button
               type="button"
               className="onboarding-back-btn"
-              onClick={handleBackFromOnboarding}
+              onClick={handleRequestCancelOnboarding}
               title={editingOnboardingId ? "Back to Candidate Workspace" : "Back to Pipeline"}
             >
               <FaChevronLeft size={13} />
@@ -5233,467 +5826,618 @@ function HrOnboarding() {
               variant="outline-secondary"
               size="sm"
               className="rounded-pill px-3 extra-small fw-semibold"
-              onClick={handleBackFromOnboarding}
+              onClick={handleRequestCancelOnboarding}
             >
               Back to Workspace
             </Button>
           )}
         </div>
       ) : (
-        <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-3">
-          <div className="d-flex align-items-center gap-3">
-            <div className="onboarding-header-icon">
-              <FaUserPlus />
+        <PageHeader
+          title="Onboarding"
+          subtitle="Track new joiners from offer to first login"
+          icon={<LuUserPlus size={20} />}
+          className="onb-page-header"
+          meta={
+            <div className="onb-header-metrics">
+              <span className="onb-header-metric-pill">
+                <span className="onb-metric-dot is-slate" aria-hidden="true" />
+                <span>
+                  <strong>{monthlyPipelineStats.started}</strong> started this month
+                </span>
+              </span>
+              <span className="onb-header-metric-pill is-success">
+                <span className="onb-metric-dot is-green" aria-hidden="true" />
+                <span>
+                  <strong>{monthlyPipelineStats.completed}</strong> completed
+                </span>
+              </span>
             </div>
-            <div>
-              <h4 className="mb-0 fw-bold onboarding-header-title">
-                HR Onboarding &amp; Lifecycle Management
-              </h4>
-            </div>
-          </div>
-
-          {/* Top Header Primary Action */}
-          {!coreSetupBlocked && coreSetupState.loaded && (
-            <div className="d-flex align-items-center gap-2 flex-wrap">
+          }
+          actions={
+            <div className="d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
               <Button
                 allowReadOnly
                 variant="outline"
                 size="sm"
-                icon={FaShieldAlt}
-                className="rounded-pill px-3 fw-semibold text-nowrap"
+                className="onb-btn-outline"
                 onClick={handleOpenPolicyModal}
-                title={canEditPolicy ? "Customize mandatory vs optional onboarding rules for your company" : "View active company onboarding validation rules"}
               >
-                {canEditPolicy ? "Validation Rules" : "View Rules"}
+                <LuSlidersHorizontal size={14} aria-hidden="true" />
+                <span>{canEditPolicy ? "Validation rules" : "View rules"}</span>
               </Button>
-              <Button
-                allowReadOnly
-                variant="outline"
-                size="sm"
-                className="rounded-pill px-3 fw-semibold text-nowrap"
-                onClick={() => navigate("/people")}
-                title="Open Members & Staff Directory"
-              >
-                View Staff Directory &rarr;
-              </Button>
+              {isOwnerUser && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="onb-btn-outline"
+                  onClick={() => setShowFastTrackModal(true)}
+                >
+                  <LuUserCheck size={14} aria-hidden="true" />
+                  <span>Add Admin / HR</span>
+                </Button>
+              )}
               <Button
                 variant="primary"
-                icon={FaPlus}
-                className="onboarding-start-btn"
+                className="onb-btn-primary"
                 onClick={handleInitiateNewOnboarding}
-                title="Start onboarding for a new employee/candidate"
+                title="Start onboarding for a new employee or candidate"
               >
-                Start Onboarding
+                <LuPlus size={15} aria-hidden="true" />
+                <span>Start onboarding</span>
               </Button>
             </div>
-          )}
-        </div>
+          }
+        />
       )}
 
-      {/* ── CORE SETUP GATE: WAIT UNTIL 5-ITEM CHECKLIST RESOLVES ── */}
-      {!coreSetupState.loaded && (
-        <Card className="border-0 shadow-sm p-5 text-center my-4">
-          <LoadingSpinner size="sm" color="success" />
-          <div className="small text-muted mt-2">Checking core organization policies...</div>
-        </Card>
+      {/* ── NON-BLOCKING CORE SETUP BANNER (Allows drafts/browse; Complete & Activate checks coreReady) ── */}
+      {coreSetupBlocked && (
+        <Alert variant="warning" className="mb-3 py-2.5 px-3">
+          <div className="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-2">
+            <div>
+              <div className="fw-bold small text-dark">
+                Finish core setup to complete onboarding: {coreSetupState.completedCount} of {coreSetupState.totalCount} done
+              </div>
+              <div className="extra-small text-muted">
+                You can browse and start onboarding drafts now. Complete &amp; Activate requires all {coreSetupState.totalCount} required settings.
+              </div>
+            </div>
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              {(coreSetupState.modules || [])
+                .filter((m) => m?.required !== false && !m?.done)
+                .map((m) => (
+                  <Button
+                    key={m.key}
+                    allowReadOnly
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (m.key === "attendancePolicy") {
+                        setShowAttendanceSetupModal(true);
+                        return;
+                      }
+                      navigate(m.href);
+                    }}
+                  >
+                    Set up {m.label} &rarr;
+                  </Button>
+                ))}
+            </div>
+          </div>
+        </Alert>
       )}
 
       {/* ========================================================
           VIEW 1: ACTIVE ONBOARDING PIPELINE & CANDIDATE TABLE (DASHBOARD)
           ======================================================== */}
-      {isCoreSetupReady && viewTab === "pipeline" && (
+      {viewTab === "pipeline" && (
         <>
           {/* ── FIRST-TIME POLICY SETUP CALLOUT BANNER ── */}
           {policyLoaded && !orgPolicy.isConfigured && (
-            <div className={`onboarding-policy-callout mb-3 ${canEditPolicy ? "" : "is-info"}`}>
-              <div className="d-flex align-items-start gap-3 min-w-0 flex-grow-1">
-                <div className="onboarding-policy-callout-icon">
-                  <FaShieldAlt size={17} />
+            coreSetupBlocked ? (
+              <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 rounded-3 border bg-light">
+                <div className="d-flex align-items-center gap-2 extra-small text-muted">
+                  <FaShieldAlt className="text-warning flex-shrink-0" />
+                  <span>
+                    <strong className="text-dark">Optional now:</strong> set validation &amp; proof rules
+                  </span>
                 </div>
-                <div className="min-w-0">
+                <div className="d-flex align-items-center gap-2 flex-wrap">
                   {canEditPolicy ? (
                     <>
-                      <div className="fw-bold small text-dark">
-                        Step 1: Set Up Your Company&apos;s Onboarding Validation &amp; Proof Rules
-                      </div>
-                      <div className="extra-small text-muted">
-                        Before onboarding new staff, define which profile sections and proof documents are Mandatory vs. Optional for your organization.
-                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="rounded-pill px-2.5 py-0 extra-small text-nowrap"
+                        onClick={handleOpenPolicyModal}
+                        disabled={savingPolicy}
+                      >
+                        Configure Validation Rules
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="rounded-pill px-2.5 py-0 extra-small text-nowrap"
+                        onClick={handleUseDefaultPolicy}
+                        disabled={savingPolicy}
+                      >
+                        {savingPolicy ? "Saving..." : "Use Default Rules"}
+                      </Button>
                     </>
                   ) : (
-                    <>
-                      <div className="fw-bold small text-dark">
-                        Default Company Onboarding Validation Rules Active
-                      </div>
-                      <div className="extra-small text-muted">
-                        Company onboarding validation rules are using default settings. Ask your Organization Owner to customize mandatory proofs if needed.
-                      </div>
-                    </>
+                    <Button
+                      allowReadOnly
+                      variant="outline"
+                      size="sm"
+                      className="rounded-pill px-2.5 py-0 extra-small text-nowrap"
+                      onClick={handleOpenPolicyModal}
+                    >
+                      View Active Rules
+                    </Button>
                   )}
                 </div>
               </div>
-              <div className="d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
-                {canEditPolicy ? (
-                  <>
+            ) : (
+              <div className={`onboarding-policy-callout mb-3 ${canEditPolicy ? "" : "is-info"}`}>
+                <div className="d-flex align-items-start gap-3 min-w-0 flex-grow-1">
+                  <div className="onboarding-policy-callout-icon">
+                    <FaShieldAlt size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    {canEditPolicy ? (
+                      <>
+                        <div className="fw-bold small text-dark">
+                          Step 1: Set Up Your Company&apos;s Onboarding Validation &amp; Proof Rules
+                        </div>
+                        <div className="extra-small text-muted">
+                          Before onboarding new staff, define which profile sections and proof documents are Mandatory vs. Optional for your organization.
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="fw-bold small text-dark">
+                          Default Company Onboarding Validation Rules Active
+                        </div>
+                        <div className="extra-small text-muted">
+                          Company onboarding validation rules are using default settings. Ask your Organization Owner to customize mandatory proofs if needed.
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
+                  {canEditPolicy ? (
+                    <>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        className="rounded-pill px-3 fw-semibold text-nowrap"
+                        onClick={handleOpenPolicyModal}
+                        disabled={savingPolicy}
+                      >
+                        Configure Validation Rules &rarr;
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="rounded-pill px-3 fw-semibold text-nowrap"
+                        onClick={handleUseDefaultPolicy}
+                        disabled={savingPolicy}
+                      >
+                        {savingPolicy ? "Saving..." : "Use Default Rules"}
+                      </Button>
+                    </>
+                  ) : (
                     <Button
-                      variant="primary"
-                      size="sm"
-                      className="rounded-pill px-3 fw-semibold text-nowrap"
-                      onClick={handleOpenPolicyModal}
-                      disabled={savingPolicy}
-                    >
-                      Configure Validation Rules &rarr;
-                    </Button>
-                    <Button
+                      allowReadOnly
                       variant="outline"
                       size="sm"
                       className="rounded-pill px-3 fw-semibold text-nowrap"
-                      onClick={handleUseDefaultPolicy}
-                      disabled={savingPolicy}
+                      onClick={handleOpenPolicyModal}
                     >
-                      {savingPolicy ? "Saving..." : "Use Default Rules"}
+                      View Active Rules
                     </Button>
-                  </>
-                ) : (
-                  <Button
-                    allowReadOnly
-                    variant="outline"
-                    size="sm"
-                    className="rounded-pill px-3 fw-semibold text-nowrap"
-                    onClick={handleOpenPolicyModal}
-                  >
-                    View Active Rules
-                  </Button>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
+            )
           )}
 
-          {/* ── COMPACT 2-STEP FLOW INDICATOR STRIP ── */}
-          <div className="onboarding-flow-strip mb-3">
-            <div className="d-flex align-items-center flex-wrap gap-2">
-              <button
-                type="button"
-                className="onboarding-flow-step-btn"
-                onClick={handleOpenPolicyModal}
-                title={canEditPolicy ? "Open Company Validation & Proof Rules" : "View Company Policy"}
-              >
-                <FaShieldAlt size={12} className={orgPolicy.isConfigured ? "text-success" : "text-warning"} />
-                <span>1. Validation &amp; Proof Rules</span>
-                {orgPolicy.isConfigured ? (
-                  <span className="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle" style={{ fontSize: "10px" }}>
-                    Configured
+          {/* ── 4 CLICKABLE STAT TILES ── */}
+          <div className="onb-stat-tiles" role="tablist" aria-label="Onboarding stage filters">
+            {[
+              {
+                key: "ALL",
+                label: "All in pipeline",
+                count: pipelineTabCounts.ALL,
+                helper: "Total in pipeline",
+                Icon: LuUsers,
+                iconBg: "#F1F5F9",
+                iconColor: "#475569",
+                valueColor: "#0F172A",
+              },
+              {
+                key: "DETAILS_PENDING",
+                label: "Details pending",
+                count: pipelineTabCounts.DETAILS_PENDING,
+                helper: "Profile or HR checks left",
+                Icon: LuClock,
+                iconBg: "rgba(217, 169, 40, 0.14)",
+                iconColor: "#B45309",
+                valueColor: "#B45309",
+              },
+              {
+                key: "READY_FOR_ACTIVATE",
+                label: "Ready to activate",
+                count: pipelineTabCounts.READY_FOR_ACTIVATE,
+                helper: "Ready for sign-off",
+                Icon: LuCircleCheck,
+                iconBg: "rgba(139, 92, 246, 0.12)",
+                iconColor: "#6D28D9",
+                valueColor: "#0F172A",
+              },
+              {
+                key: "WAITING_FOR_LOGIN",
+                label: "Waiting for login",
+                count: pipelineTabCounts.WAITING_FOR_LOGIN,
+                helper: "Active without portal login",
+                Icon: LuKeyRound,
+                iconBg: "rgba(114, 168, 59, 0.14)",
+                iconColor: "#059669",
+                valueColor: "#059669",
+              },
+            ].map((tile) => {
+              const isActive = pipelineStatusFilter === tile.key;
+              const TileIcon = tile.Icon;
+              return (
+                <button
+                  key={tile.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  title={tile.helper}
+                  className={`onb-stat-tile ${isActive ? "is-active" : ""}`}
+                  onClick={() => handlePipelineStatusFilterChange(tile.key)}
+                >
+                  <span
+                    className="onb-stat-icon-badge"
+                    style={{ backgroundColor: tile.iconBg, color: tile.iconColor }}
+                    aria-hidden="true"
+                  >
+                    <TileIcon size={17} />
                   </span>
-                ) : (
-                  <span className="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: "10px" }}>
-                    Setup Recommended
-                  </span>
-                )}
-              </button>
-              <span className="text-muted fw-bold small">&rarr;</span>
-              <div className="onboarding-flow-chain">
-                <span className="fw-bold text-dark">2. Onboard &amp; Verify Staff:</span>
-                <span className="onboarding-flow-chip">+ Start Onboarding</span>
-                <span className="text-muted">&rarr;</span>
-                <span className="onboarding-flow-chip">HR Verification</span>
-                <span className="text-muted">&rarr;</span>
-                <span className="onboarding-flow-chip">Complete &amp; Activate</span>
-                <span className="text-muted">&rarr;</span>
-                <span className="onboarding-flow-chip">Provision Login</span>
-              </div>
-            </div>
+                  <div className="onb-stat-body">
+                    <div className="onb-stat-value" style={{ color: tile.valueColor }}>
+                      {tile.count}
+                    </div>
+                    <div className="onb-stat-label">{tile.label}</div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
-          {/* ── 4 METRIC KPI CARDS ── */}
-          <Row className="g-3 mb-3">
-            {/* Card 1: Total Pipeline */}
-            <Col xs={12} sm={6} lg={3}>
-              <div className="onboarding-metric-card metric-purple">
-                <div className="d-flex align-items-center gap-2.5 mb-2">
-                  <div className="metric-icon-wrap icon-purple">
-                    <FaUsers />
-                  </div>
-                  <div className="metric-label mb-0 mt-0">Total Pipeline</div>
-                </div>
-                <div className="d-flex align-items-baseline justify-content-between mt-1">
-                  <h2 className="metric-val">{totalPipelineCount}</h2>
-                  <span className="metric-subtext">All records</span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 2: In Progress */}
-            <Col xs={12} sm={6} lg={3}>
-              <div className="onboarding-metric-card metric-amber">
-                <div className="d-flex align-items-center gap-2.5 mb-2">
-                  <div className="metric-icon-wrap icon-amber">
-                    <FaClock />
-                  </div>
-                  <div className="metric-label mb-0 mt-0">In Progress</div>
-                </div>
-                <div className="d-flex align-items-baseline justify-content-between mt-1">
-                  <h2 className="metric-val">{inProgressCount}</h2>
-                  <span className="metric-subtext">Needs completion</span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 3: Validation Passed */}
-            <Col xs={12} sm={6} lg={3}>
-              <div className="onboarding-metric-card metric-blue">
-                <div className="d-flex align-items-center gap-2.5 mb-2">
-                  <div className="metric-icon-wrap icon-blue">
-                    <FaShieldAlt />
-                  </div>
-                  <div className="metric-label mb-0 mt-0">Validation Passed</div>
-                </div>
-                <div className="d-flex align-items-baseline justify-content-between mt-1">
-                  <h2 className="metric-val">{validationPassedCount}</h2>
-                  <span className="metric-subtext">Verified profiles</span>
-                </div>
-              </div>
-            </Col>
-
-            {/* Card 4: Completed & Active */}
-            <Col xs={12} sm={6} lg={3}>
-              <div className="onboarding-metric-card metric-emerald">
-                <div className="d-flex align-items-center gap-2.5 mb-2">
-                  <div className="metric-icon-wrap icon-emerald">
-                    <FaCheckCircle />
-                  </div>
-                  <div className="metric-label mb-0 mt-0">Completed &amp; Active</div>
-                </div>
-                <div className="d-flex align-items-baseline justify-content-between mt-1">
-                  <h2 className="metric-val">{completedCount}</h2>
-                  <span className="metric-subtext">Ready for work</span>
-                </div>
-              </div>
-            </Col>
-          </Row>
-
-          {/* ── MAIN DASHBOARD GRID ── */}
+          {/* ── FULL-WIDTH CANDIDATE PIPELINE TABLE ── */}
           <div className="onboarding-dashboard-grid">
-            {/* ── LEFT / CENTER COLUMN: Recent Candidates ── */}
             <div className="onboarding-dashboard-main">
-              <Card className="onboarding-dash-card recent-candidates-card overflow-hidden mb-0">
-                {/* Header Toolbar */}
-                <div className="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2 bg-white">
-                  <div className="d-flex align-items-center" style={{ gap: "12px" }}>
-                    <div className="onboarding-section-icon-badge">
-                      <FaUserPlus />
-                    </div>
-                    <div>
-                      <h6 className="fw-bold text-dark mb-0">Recent Candidates</h6>
-                      <span className="extra-small text-muted">Latest onboarding records</span>
-                    </div>
-                  </div>
-
-                  {/* Filters & Search Controls */}
-                  <div className="onboarding-table-toolbar d-flex align-items-center gap-2">
-                    <SearchInput
-                      size="sm"
-                      iconSize={11}
-                      inputGroupClassName="onboarding-search-control"
-                      inputGroupStyle={{ minWidth: "170px", width: "175px" }}
-                      inputGroupTextClassName="bg-light border-0 text-muted ps-3"
-                      inputClassName="border-0 bg-light shadow-none extra-small"
-                      placeholder="Search candidate..."
+              <div className="onb-table-card">
+                {/* Toolbar Row */}
+                <div className="onb-toolbar-row">
+                  <div className="onb-search-wrap">
+                    <LuSearch size={15} className="onb-search-icon" aria-hidden="true" />
+                    <input
+                      type="search"
+                      className="onb-search-input"
+                      placeholder="Search by name, email or code..."
                       value={pipelineSearch}
                       onChange={(e) => handlePipelineSearchChange(e.target.value)}
+                      aria-label="Search candidates"
                     />
+                  </div>
 
-                    <Form.Select
-                      size="sm"
-                      value={pipelineStatusFilter}
-                      onChange={(e) => handlePipelineStatusFilterChange(e.target.value)}
-                      className="onboarding-dash-select shadow-none extra-small rounded-pill"
-                      style={{ minWidth: "110px", width: "auto" }}
+                  <div className="d-flex align-items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      className={`onb-completed-toggle ${pipelineStatusFilter === "COMPLETED_30D" ? "is-active" : ""}`}
+                      onClick={() =>
+                        handlePipelineStatusFilterChange(
+                          pipelineStatusFilter === "COMPLETED_30D" ? "ALL" : "COMPLETED_30D"
+                        )
+                      }
+                      title="Show joiners completed in the last 30 days"
                     >
-                      <option value="ALL">View All</option>
-                      <option value="ONBOARDING">Onboarding</option>
-                      <option value="IN_PROGRESS">In Progress</option>
-                      <option value="PENDING_VALIDATION">Validation</option>
-                      <option value="READY_FOR_COMPLETION">Ready</option>
-                      <option value="COMPLETED">Completed</option>
-                    </Form.Select>
+                      <LuArchive size={13} aria-hidden="true" />
+                      <span>Completed (30d)</span>
+                      <span className="onb-completed-count">{pipelineTabCounts.COMPLETED_30D}</span>
+                    </button>
 
-                    <Button
-                      variant="light"
-                      size="sm"
-                      className="onboarding-icon-btn rounded-circle extra-small fw-semibold d-flex align-items-center justify-content-center shadow-xs p-0 flex-shrink-0"
-                      style={{ width: "32px", height: "32px" }}
+                    {Array.isArray(contextBranches) && contextBranches.length > 0 && (
+                      <Form.Select
+                        size="sm"
+                        value={pipelineBranchFilter}
+                        onChange={(e) => handlePipelineBranchFilterChange(e.target.value)}
+                        className="onb-branch-select shadow-none"
+                        aria-label="Filter by branch"
+                      >
+                        <option value="ALL">All branches</option>
+                        {contextBranches.map((b) => (
+                          <option key={b._id || b.id} value={b._id || b.id}>
+                            {b.branchName || b.branchCode || "Branch"}
+                          </option>
+                        ))}
+                      </Form.Select>
+                    )}
+
+                    <button
+                      type="button"
+                      className="onb-refresh-btn"
                       onClick={() => loadPipelineData({ force: true })}
                       disabled={loadingPipeline}
                       title="Refresh candidate table"
+                      aria-label="Refresh candidate table"
                     >
-                      <FaSyncAlt className={loadingPipeline ? "fa-spin text-success" : "text-muted"} size={11} />
-                    </Button>
+                      <LuRefreshCw
+                        size={15}
+                        className={loadingPipeline ? "fa-spin" : ""}
+                        aria-hidden="true"
+                      />
+                    </button>
                   </div>
                 </div>
 
-                {/* Body Table / Empty State Container */}
+                {/* Body Table / Error State / Empty State */}
                 <div className="onboarding-table-container">
                   {loadingPipeline ? (
-                    <div className="text-center py-5 my-auto">
-                      <LoadingSpinner color="success" size="sm" />
-                      <div className="extra-small text-muted mt-2">Loading candidates...</div>
+                    <div aria-busy="true" aria-label="Loading onboarding pipeline">
+                      {[1, 2, 3, 4, 5].map((rowIdx) => (
+                        <div key={rowIdx} className="onb-shimmer-row">
+                          <div className="onb-shimmer rounded-circle" style={{ width: "36px", height: "36px", flexShrink: 0 }} />
+                          <div className="onb-shimmer" style={{ width: "30%", height: "14px" }} />
+                          <div className="onb-shimmer" style={{ width: "22%", height: "14px" }} />
+                          <div className="onb-shimmer ms-auto" style={{ width: "90px", height: "28px" }} />
+                        </div>
+                      ))}
+                    </div>
+                  ) : pipelineError && onboardings.length === 0 ? (
+                    <div className="p-4 text-center">
+                      <Alert variant="danger" className="d-inline-block text-start mb-3" style={{ maxWidth: "460px" }}>
+                        <div className="fw-semibold small mb-1">Could not load onboarding pipeline</div>
+                        <div className="extra-small">{pipelineError}</div>
+                      </Alert>
+                      <div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => loadPipelineData({ force: true })}
+                        >
+                          <LuRefreshCw size={13} aria-hidden="true" /> Retry
+                        </Button>
+                      </div>
                     </div>
                   ) : onboardings.length === 0 ? (
-                    <div className="text-center py-5 px-3 my-auto d-flex flex-column align-items-center justify-content-center">
+                    <div className="text-center py-5 px-3 d-flex flex-column align-items-center justify-content-center">
                       <div className="onboarding-empty-state-icon mb-3">
-                        <FaTasks size={24} />
+                        <LuUsers size={22} aria-hidden="true" />
                       </div>
-                      <h6 className="fw-bold text-dark mb-1">No candidates in pipeline</h6>
-                      <p className="extra-small text-muted mb-3" style={{ maxWidth: "290px" }}>
-                        There are currently no candidates undergoing onboarding. Click below to initiate a new candidate setup.
+                      <h6 className="fw-semibold text-dark mb-1">No joiners in onboarding yet</h6>
+                      <p className="extra-small text-muted mb-4" style={{ maxWidth: "420px" }}>
+                        Start onboarding for your first new joiner. Here is how onboarding moves from offer to first login:
                       </p>
+                      <div className="onboarding-how-grid mb-4">
+                        {[
+                          { num: 1, title: "Details & documents", desc: "Enter personal, role, salary and bank records." },
+                          { num: 2, title: "HR verification", desc: "Verify submitted proofs and checklist items." },
+                          { num: 3, title: "Activate", desc: "Complete onboarding and activate employee status." },
+                          { num: 4, title: "Login access", desc: "Assign role and issue first-login credentials." },
+                        ].map((step) => (
+                          <div key={step.num} className="onboarding-how-step">
+                            <div className="onboarding-how-num">{step.num}</div>
+                            <div className="small fw-semibold text-dark">{step.title}</div>
+                            <div className="extra-small text-muted">{step.desc}</div>
+                          </div>
+                        ))}
+                      </div>
                       <Button
+                        variant="primary"
                         size="sm"
-                        className="rounded-pill px-3.5 py-1.5 extra-small fw-bold shadow-xs onboarding-btn-mint d-inline-flex align-items-center gap-1.5"
+                        className="onb-btn-primary"
                         onClick={handleInitiateNewOnboarding}
                       >
-                        <FaUserPlus size={12} /> Add Candidate
+                        <LuPlus size={14} aria-hidden="true" />
+                        <span>Start onboarding</span>
+                      </Button>
+                    </div>
+                  ) : filteredPipeline.length === 0 ? (
+                    <div className="text-center py-5 px-3 d-flex flex-column align-items-center justify-content-center">
+                      <div className="onboarding-empty-state-icon mb-2">
+                        <LuSearch size={18} aria-hidden="true" />
+                      </div>
+                      <h6 className="fw-semibold text-dark mb-1">No candidates match this filter</h6>
+                      <p className="extra-small text-muted mb-3">
+                        Try clearing your search or switching stage filters.
+                      </p>
+                      <Button variant="outline" size="sm" onClick={handleResetPipelineFilters}>
+                        Reset filters
                       </Button>
                     </div>
                   ) : (
                     <Table hover align="middle" className="mb-0 modern-onboarding-table">
                       <thead>
                         <tr>
-                          <th>CANDIDATE</th>
-                          <th>BRANCH &amp; DEPT</th>
-                          <th>PROGRESS</th>
-                          <th>JOINING DATE</th>
-                          <th className="text-end">ACTION</th>
+                          <th>Candidate</th>
+                          <th>Role &amp; branch</th>
+                          <th>Joining date</th>
+                          <th>Progress</th>
+                          <th>Stage</th>
+                          <th className="text-end">Next action</th>
                         </tr>
                       </thead>
                       <tbody>
                         {paginatedPipeline.map((item, idx) => {
                           const emp = item?.employeeId && typeof item.employeeId === "object" ? item.employeeId : {};
-                          const totalSteps = item?.totalSteps || 9;
-                          const upperStatus = String(item?.status || "ONBOARDING").toUpperCase();
-                          const isCompletedStatus = upperStatus === "COMPLETED" || upperStatus === "ACTIVE";
-                          const completedSteps = item?.stepsCompleted !== undefined
-                            ? item.stepsCompleted
-                            : (isCompletedStatus ? totalSteps : upperStatus === "READY_FOR_COMPLETION" ? 8 : 3);
-                          const stepPct = item?.completionPct !== undefined
-                            ? item.completionPct
-                            : Math.round((completedSteps / totalSteps) * 100);
-                          const fullName = emp.firstName ? `${emp.firstName} ${emp.lastName || ""}`.trim() : item?.name || "Candidate";
-                          const initial = emp.firstName ? emp.firstName[0].toUpperCase() : "C";
-                          const avatarColors = ["#10B981", "#EC4899", "#3B82F6", "#8B5CF6", "#F59E0B"];
-                          const avatarBg = avatarColors[idx % avatarColors.length];
-                          const branchObj = (item?.branchId && typeof item.branchId === "object" ? item.branchId : null)
-                            || (emp?.branchId && typeof emp.branchId === "object" ? emp.branchId : null);
+                          const rawName = emp.firstName
+                            ? `${emp.firstName} ${emp.lastName || ""}`.trim()
+                            : item?.name || "Candidate";
+                          const fullName = toTitleCase(rawName);
+                          const nameParts = fullName.split(" ").filter(Boolean);
+                          const initial =
+                            nameParts.length > 1
+                              ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`.toUpperCase()
+                              : (nameParts[0]?.[0] || "C").toUpperCase();
+                          const avatarTint = getAvatarTint(fullName);
+                          const branchObj =
+                            (item?.branchId && typeof item.branchId === "object" ? item.branchId : null) ||
+                            (emp?.branchId && typeof emp.branchId === "object" ? emp.branchId : null);
                           const branchLabel = branchObj
-                            ? `${branchObj.branchName || "Branch"}${branchObj.branchCode ? ` · ${branchObj.branchCode}` : ""}`
+                            ? branchObj.branchName || branchObj.branchCode || "Head Office"
                             : "Head Office";
-                          const deptDesig = [emp.department || item.department || "General", emp.designation || item.designation].filter(Boolean).join(" · ");
+                          const roleLabel =
+                            emp.designation ||
+                            item.designation ||
+                            emp.department ||
+                            item.department ||
+                            "Employee";
+                          const empCode = emp.employeeCode || item.candidateCode || `EMP${String(idx + 1).padStart(4, "0")}`;
                           const joinDateVal = item.joiningDate || item.targetJoiningDate || emp.joiningDate || item.createdAt;
+                          const { dateText, relativeText } = formatJoiningDateMeta(joinDateVal);
+
+                          const reqTotal = item?.mandatoryTotalCount ?? 0;
+                          const reqValid = item?.mandatoryValidCount ?? 0;
+                          const totalSteps = item?.totalSteps || 9;
+                          const optTotal = Math.max(0, totalSteps - reqTotal);
+                          const optValid = Math.max(0, (item?.stepsCompleted ?? reqValid) - reqValid);
+                          const docsUploaded = item?.docsUploadedCount ?? 0;
+                          const docsRequired = item?.docsRequiredCount ?? 0;
+                          const progressPct =
+                            reqTotal > 0
+                              ? Math.min(100, Math.round((reqValid / reqTotal) * 100))
+                              : item?.completionPct ?? 0;
+
+                          const stageInfo = getPipelineStageInfo(item);
+                          const empProfileId = emp._id || item.userId || item._id;
+
+                          const handleRowNextAction = () => {
+                            if (stageInfo.actionType === "continue_details") {
+                              handleStartEditOnboarding(item);
+                            } else if (stageInfo.actionType === "verify") {
+                              navigate(`/hr-onboarding/candidate/${encodeURIComponent(item._id)}?tab=checklist`);
+                            } else if (stageInfo.actionType === "view_profile") {
+                              navigate(`/people/${encodeURIComponent(empProfileId)}`);
+                            } else {
+                              handleOpenCandidateWorkspace(item._id);
+                            }
+                          };
 
                           return (
                             <tr
                               key={item._id}
                               className="cursor-pointer onboarding-candidate-row"
                               onClick={() => handleOpenCandidateWorkspace(item._id)}
-                              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleOpenCandidateWorkspace(item._id); } }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  handleOpenCandidateWorkspace(item._id);
+                                }
+                              }}
                               tabIndex={0}
-                              title={`Click to inspect ${fullName}`}
+                              title={`Open workspace for ${fullName}`}
                               style={{ cursor: "pointer" }}
                             >
                               <td>
-                                <div className="d-flex align-items-center" style={{ gap: "10px", minWidth: 0 }}>
+                                <div className="d-flex align-items-center" style={{ gap: "12px", minWidth: 0 }}>
                                   {emp.avatar ? (
-                                    <Image src={emp.avatar} roundedCircle width={34} height={34} className="flex-shrink-0 object-fit-cover" alt={fullName} />
+                                    <Image
+                                      src={emp.avatar}
+                                      roundedCircle
+                                      width={36}
+                                      height={36}
+                                      className="flex-shrink-0 object-fit-cover"
+                                      alt={fullName}
+                                    />
                                   ) : (
-                                    <div className="candidate-avatar-circle" style={{ backgroundColor: avatarBg }}>
+                                    <div
+                                      className="candidate-avatar-circle"
+                                      style={{
+                                        backgroundColor: avatarTint.bg,
+                                        color: avatarTint.text,
+                                        border: `1px solid ${avatarTint.border}`,
+                                        fontWeight: 600,
+                                        fontSize: "13px",
+                                      }}
+                                    >
                                       {initial}
                                     </div>
                                   )}
                                   <div className="min-w-0">
-                                    <div className="candidate-name text-truncate" title={fullName}>
+                                    <div
+                                      className="text-truncate"
+                                      style={{ fontSize: "14px", fontWeight: 600, color: "#0F172A", lineHeight: 1.3 }}
+                                      title={fullName}
+                                    >
                                       {fullName}
                                     </div>
-                                    <div className="candidate-sub">
-                                      <span className="flex-shrink-0">{emp.employeeCode || item.candidateCode || `EMP${String(idx + 1).padStart(4, "0")}`}</span>
-                                      <span className="mx-1 flex-shrink-0">•</span>
-                                      <span className="text-truncate" title={emp.email || item.email || ""}>
-                                        {emp.email || item.email || "—"}
-                                      </span>
+                                    <div
+                                      className="text-truncate"
+                                      style={{ fontSize: "12.5px", color: "#64748B" }}
+                                      title={`${emp.email || item.email || ""} · ${empCode}`}
+                                    >
+                                      {emp.email || item.email || "No email"} · {empCode}
                                     </div>
                                   </div>
                                 </div>
                               </td>
 
                               <td>
-                                <div className="role-title text-truncate" title={branchLabel}>
-                                  {branchLabel}
+                                <div className="role-title text-truncate" style={{ fontSize: "13.5px", color: "#0F172A" }} title={roleLabel}>
+                                  {roleLabel}
                                 </div>
-                                <div className="dept-sub text-truncate" title={deptDesig}>
-                                  {deptDesig || "—"}
+                                <div className="dept-sub text-truncate" style={{ fontSize: "12.5px", color: "#64748B" }} title={branchLabel}>
+                                  {branchLabel}
                                 </div>
                               </td>
 
                               <td>
-                                <div className="candidate-progress-box mb-1">
-                                  <div className="progress candidate-progress-bar">
-                                    <div
-                                      className={`progress-bar ${stepPct === 100 ? "bg-success" : stepPct > 40 ? "bg-primary" : "bg-warning"}`}
-                                      style={{ width: `${stepPct}%` }}
-                                    ></div>
-                                  </div>
-                                  <span className="candidate-progress-lbl">
-                                    {completedSteps}/{totalSteps} Steps
-                                  </span>
+                                <div className="joining-date-lbl" style={{ fontSize: "13px", color: "#0F172A", fontWeight: 500 }}>
+                                  {dateText}
                                 </div>
-                                {isCompletedStatus ? (
-                                  <span className="status-pill status-pill-completed">
-                                    <span className="status-dot"></span> Completed
-                                  </span>
-                                ) : upperStatus === "READY_FOR_COMPLETION" ? (
-                                  <span className="status-pill status-pill-ready">
-                                    <span className="status-dot"></span> Ready
-                                  </span>
-                                ) : upperStatus === "PENDING_VALIDATION" ? (
-                                  <span className="status-pill status-pill-validation">
-                                    <span className="status-dot"></span> Validation
-                                  </span>
-                                ) : (
-                                  <span className="status-pill status-pill-inprogress">
-                                    <span className="status-dot"></span> In Progress
-                                  </span>
+                                {relativeText && (
+                                  <div style={{ fontSize: "12.5px", color: "#94A3B8" }}>{relativeText}</div>
                                 )}
                               </td>
 
                               <td>
-                                <span className="joining-date-lbl">
-                                  {joinDateVal
-                                    ? new Date(joinDateVal).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
-                                    : "—"}
+                                <div className="onb-progress-track">
+                                  <div
+                                    className={`onb-progress-fill ${progressPct === 100 ? "is-complete" : ""}`}
+                                    style={{ width: `${progressPct}%` }}
+                                  />
+                                </div>
+                                <div style={{ fontSize: "12.5px", color: "#64748B" }}>
+                                  Required {reqValid}/{reqTotal}
+                                  {docsRequired > 0
+                                    ? ` · Docs ${docsUploaded}/${docsRequired}`
+                                    : ` · Optional ${optValid}/${optTotal}`}
+                                </div>
+                              </td>
+
+                              <td>
+                                <span className={`onb-stage-chip is-${stageInfo.tone}`}>
+                                  <span className="onb-stage-dot" aria-hidden="true" />
+                                  <span>{stageInfo.stageLabel}</span>
                                 </span>
                               </td>
 
                               <td className="text-end" onClick={(e) => e.stopPropagation()}>
-                                <div className="onboarding-table-actions-wrap">
-                                  <Button
-                                    allowReadOnly
-                                    variant="outline"
-                                    size="sm"
-                                    className="onboarding-table-action-btn"
-                                    onClick={() => handleOpenCandidateWorkspace(item._id)}
-                                  >
-                                    Review
-                                  </Button>
-                                  <Button
-                                    allowReadOnly={false}
-                                    variant="light"
-                                    size="sm"
-                                    className="onboarding-table-action-btn"
-                                    onClick={() => handleStartEditOnboarding(item)}
-                                  >
-                                    <FaEdit size={11} />
-                                    {isCompletedStatus ? "Edit" : "Continue"}
-                                  </Button>
-                                </div>
+                                <Button
+                                  allowReadOnly={stageInfo.actionType === "view_profile"}
+                                  variant={stageInfo.needsHrAction ? "primary" : "outline"}
+                                  size="sm"
+                                  className={`onb-row-action-btn ${stageInfo.needsHrAction ? "is-primary" : "is-outline"}`}
+                                  onClick={handleRowNextAction}
+                                >
+                                  {stageInfo.actionLabel}
+                                </Button>
                               </td>
                             </tr>
                           );
@@ -5703,125 +6447,7 @@ function HrOnboarding() {
                   )}
                 </div>
                 {renderPipelinePagination()}
-              </Card>
-            </div>
-
-            {/* ── RIGHT COLUMN: Analytics & Overview (310px Desktop Rail) ── */}
-            <div className="onboarding-dashboard-aside d-flex flex-column gap-3">
-              {/* Card 1: Onboarding Overview Donut Chart */}
-              <Card className="onboarding-dash-card p-3 p-md-4 mb-0">
-                <div className="d-flex justify-content-between align-items-center mb-3">
-                  <div>
-                    <h6 className="fw-bold text-dark mb-0">Onboarding Overview</h6>
-                    <span className="extra-small text-muted">Pipeline status distribution</span>
-                  </div>
-                  <Form.Select size="sm" className="onboarding-dash-select shadow-none extra-small rounded-pill" style={{ minWidth: "136px", width: "auto" }}>
-                    <option>This Month</option>
-                    <option>This Quarter</option>
-                    <option>All Time</option>
-                  </Form.Select>
-                </div>
-
-                <div className="d-flex align-items-center justify-content-between gap-2">
-                  {/* Circular Donut Graphic */}
-                  <div className="position-relative d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: "106px", height: "106px" }}>
-                    <svg viewBox="0 0 36 36" className="donut-chart-svg" style={{ width: "100%", height: "100%", transform: "rotate(-90deg)" }}>
-                      <circle cx="18" cy="18" r="14" fill="transparent" stroke="var(--ink-border, #E2E8F0)" strokeWidth="4.5" />
-                      {totalPipelineCount > 0 && completedPct > 0 && (
-                        <circle cx="18" cy="18" r="14" fill="transparent" stroke="#10B981" strokeWidth="4.5" strokeDasharray={`${completedPct} ${100 - completedPct}`} strokeDashoffset="0" />
-                      )}
-                      {totalPipelineCount > 0 && inProgressPct > 0 && (
-                        <circle cx="18" cy="18" r="14" fill="transparent" stroke="#F59E0B" strokeWidth="4.5" strokeDasharray={`${inProgressPct} ${100 - inProgressPct}`} strokeDashoffset={`${-completedPct}`} />
-                      )}
-                      {totalPipelineCount > 0 && readyPct > 0 && (
-                        <circle cx="18" cy="18" r="14" fill="transparent" stroke="#06B6D4" strokeWidth="4.5" strokeDasharray={`${readyPct} ${100 - readyPct}`} strokeDashoffset={`${-(completedPct + inProgressPct)}`} />
-                      )}
-                      {totalPipelineCount > 0 && notStartedPct > 0 && (
-                        <circle cx="18" cy="18" r="14" fill="transparent" stroke="#94A3B8" strokeWidth="4.5" strokeDasharray={`${notStartedPct} ${100 - notStartedPct}`} strokeDashoffset={`${-(completedPct + inProgressPct + readyPct)}`} />
-                      )}
-                    </svg>
-                    <div className="position-absolute text-center">
-                      <div className="fw-bold text-dark fs-5 line-height-1">{totalPipelineCount}</div>
-                      <span className="extra-small text-muted" style={{ fontSize: "9.5px" }}>Candidates</span>
-                    </div>
-                  </div>
-
-                  {/* Legend List */}
-                  <div className="d-flex flex-column gap-2 flex-grow-1">
-                    <div className="onboarding-legend-item">
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="legend-dot bg-success"></span>
-                        <span className="extra-small text-secondary fw-semibold">Completed</span>
-                      </div>
-                      <span className="extra-small fw-bold text-dark">{completedCount} ({completedPct}%)</span>
-                    </div>
-
-                    <div className="onboarding-legend-item">
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="legend-dot bg-warning"></span>
-                        <span className="extra-small text-secondary fw-semibold">In Progress</span>
-                      </div>
-                      <span className="extra-small fw-bold text-dark">{inProgressCount} ({inProgressPct}%)</span>
-                    </div>
-
-                    <div className="onboarding-legend-item">
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="legend-dot bg-info"></span>
-                        <span className="extra-small text-secondary fw-semibold">Validation</span>
-                      </div>
-                      <span className="extra-small fw-bold text-dark">{readyCount} ({readyPct}%)</span>
-                    </div>
-
-                    <div className="onboarding-legend-item">
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="legend-dot bg-secondary"></span>
-                        <span className="extra-small text-secondary fw-semibold">Not Started</span>
-                      </div>
-                      <span className="extra-small fw-bold text-dark">{notStartedCount} ({notStartedPct}%)</span>
-                    </div>
-                  </div>
-                </div>
-              </Card>
-
-              {/* Card 2: Department-wise Onboarding Progress */}
-              <Card className="onboarding-dash-card p-3 p-md-4 mb-0">
-                <div className="d-flex justify-content-between align-items-center mb-3">
-                  <div>
-                    <h6 className="fw-bold text-dark onboarding-dept-card-title mb-0">Department-wise Onboarding</h6>
-                    <span className="extra-small text-muted onboarding-dept-card-subtitle">Distribution across teams</span>
-                  </div>
-                  <Form.Select size="sm" className="onboarding-dash-select shadow-none extra-small rounded-pill" style={{ minWidth: "136px", width: "auto" }}>
-                    <option>This Month</option>
-                    <option>This Year</option>
-                  </Form.Select>
-                </div>
-
-                <div className="d-flex flex-column gap-2">
-                  {departmentBreakdown.length === 0 ? (
-                    <div className="text-center py-4 px-2">
-                      <div className="extra-small fw-bold text-dark mb-1">0 Active Candidates</div>
-                      <span className="extra-small text-muted">
-                        No candidates currently in onboarding pipeline. Candidates added will be categorized here by department.
-                      </span>
-                    </div>
-                  ) : (
-                    departmentBreakdown.map((dept) => {
-                      const pct = totalPipelineCount > 0 ? Math.round((dept.count / totalPipelineCount) * 100) : 0;
-                      return (
-                        <div key={dept.name} className="onboarding-dept-row">
-                          <div className="d-flex justify-content-between extra-small mb-1">
-                            <span className="text-secondary fw-semibold">{dept.name}</span>
-                            <span className="fw-bold text-dark">
-                              {dept.count} {dept.count === 1 ? "Candidate" : "Candidates"} ({pct}%)
-                            </span>
-                          </div>
-                          <ProgressBar now={pct} className={`rounded-pill ${dept.colorClass}`} style={{ height: "6px" }} />
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </Card>
+              </div>
             </div>
           </div>
         </>
@@ -5830,102 +6456,185 @@ function HrOnboarding() {
       {/* ========================================================
           VIEW 2: INITIATE ONBOARDING (MULTI-STEP FORM)
           ======================================================== */}
-      {isCoreSetupReady && viewTab === "onboard" && (
-        <div className="onboarding-layout">
+      {viewTab === "onboard" && submittedCandidateResult && (
+        <div className="onboarding-wizard-surface">
+          <Card className="onboarding-wizard-card border bg-white rounded-3">
+            <Card.Body className="p-4 p-md-5 text-center mx-auto" style={{ maxWidth: "560px" }}>
+              <div
+                className="mx-auto mb-3 rounded-circle d-flex align-items-center justify-content-center"
+                style={{
+                  width: "56px",
+                  height: "56px",
+                  background: "#ECFDF5",
+                  color: "#059669",
+                  border: "1px solid #A7F3D0",
+                }}
+              >
+                <FaCheckCircle size={26} />
+              </div>
+              <h5 className="fw-semibold text-dark mb-1">
+                {submittedCandidateResult.fullName} added to onboarding
+              </h5>
+              <p className="small text-muted mb-3">
+                Candidate created{submittedCandidateResult.employeeCode ? ` (${submittedCandidateResult.employeeCode})` : ""} &middot; Next: verify documents / provision login.
+              </p>
+              <div className="d-flex flex-wrap justify-content-center gap-2 mt-3">
+                {submittedCandidateResult.onboardingId && (
+                  <button
+                    type="button"
+                    className="onboarding-nav-btn onboarding-next-btn"
+                    onClick={() => {
+                      const targetId = submittedCandidateResult.onboardingId;
+                      setSubmittedCandidateResult(null);
+                      setViewTab("pipeline");
+                      handleOpenCandidateWorkspace(targetId);
+                    }}
+                  >
+                    Verify documents &amp; provision login
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="onboarding-nav-btn onboarding-prev-btn"
+                  onClick={() => {
+                    setSubmittedCandidateResult(null);
+                    setViewTab("pipeline");
+                  }}
+                >
+                  Back to onboarding list
+                </button>
+              </div>
+            </Card.Body>
+          </Card>
+        </div>
+      )}
+
+      {viewTab === "onboard" && !submittedCandidateResult && (
+        <div className="onboarding-layout onboarding-wizard-surface">
           {/* Left Sticky Guided Stepper Rail (Desktop lg+) */}
           <aside className="onboarding-sidebar d-none d-lg-block" aria-label="Onboarding Stepper">
             <div className="completion-card">
               <Card className="p-3 bg-white onboarding-sticky-progress-card onboarding-stepper-card">
-                <div className="mb-3 pb-3 border-bottom">
+                <div className="mb-2 pb-2 border-bottom">
                   <div className="d-flex justify-content-between align-items-baseline mb-1">
-                    <h6 className="fw-bold text-dark small mb-0">Onboarding Progress</h6>
+                    <span className="fw-semibold text-dark small">Progress</span>
                     <span className="onboarding-progress-percent">{formProgress}%</span>
                   </div>
-                  <div className="d-flex justify-content-between align-items-center extra-small text-muted mb-2">
-                    <span>{completedSections} of {totalSections} sections ready</span>
-                    <span>Step {Math.max(1, formTabs.findIndex((t) => t.id === activeFormTab) + 1)}/{formTabs.length}</span>
+                  <div className="extra-small text-muted mb-1">
+                    Required {requiredCompletedSections} of {requiredTotalSections} &middot; {formProgress}% complete
                   </div>
                   <ProgressBar now={formProgress} className="rounded-pill onboarding-progress-bar-6" />
                 </div>
 
                 {/* Guided Interactive 9-Step Checklist */}
-                <div className="mb-3">
-                  <span className="extra-small text-uppercase fw-bold text-muted d-block mb-2 ps-1" style={{ letterSpacing: "0.05em" }}>
-                    Sections Checklist
-                  </span>
+                <div className="mb-2">
                   <div className="onboarding-stepper-list">
-                    {formTabs.map((sec, idx) => {
+                    <div className="onboarding-stepper-group-label">Required</div>
+                    {requiredSidebarSteps.map(({ sec, stepNum }) => {
                       const isActive = activeFormTab === sec.id;
-                      const isComplete = Boolean(sectionStatus[sec.id]);
-                      const isMandatorySec = isSectionMandatory(sec.id);
-                      const isFilledSec = Boolean(hasSectionDataMap[sec.id]);
-                      const showDoneCheck = isComplete && !isActive && (isMandatorySec || isFilledSec);
+                      const isDone = Boolean(doneSectionsMap[sec.id]);
+                      const showDoneCheck = isDone && !isActive;
                       return (
                         <button
                           key={sec.id}
                           type="button"
+                          title={sec.label}
                           onClick={() => handleTabClick(sec.id)}
                           aria-current={isActive ? "step" : undefined}
                           className={`onboarding-stepper-item ${isActive ? "active" : ""} ${showDoneCheck ? "completed" : ""}`}
                         >
                           <span className={`onboarding-stepper-num ${showDoneCheck ? "completed" : ""}`}>
-                            {showDoneCheck ? <FaCheck size={10} /> : idx + 1}
+                            {showDoneCheck ? <FaCheck size={9} /> : stepNum}
                           </span>
-                          <span className="onboarding-stepper-label">{sec.label}</span>
-                          {isActive ? (
-                            <span className="onboarding-stepper-status">Active</span>
-                          ) : sec.id === "review" && isComplete ? (
-                            <span className="onboarding-stepper-status filled">Ready</span>
-                          ) : !isMandatorySec && !isFilledSec && isComplete ? (
-                            <span className="onboarding-stepper-status skipped">Optional</span>
-                          ) : isComplete ? (
-                            <span className="onboarding-stepper-status filled">Done</span>
+                          <span className="onboarding-stepper-label">{sec.sidebarLabel}</span>
+                          {isDone ? (
+                            <span className="onboarding-stepper-status-text done">Done</span>
                           ) : (
-                            <span className="onboarding-stepper-status">Pending</span>
+                            <span className="onboarding-stepper-status-text required">Required</span>
                           )}
                         </button>
                       );
                     })}
+
+                    {optionalSidebarSteps.length > 0 && (
+                      <>
+                        <div className="onboarding-stepper-group-label">Optional (can be added later)</div>
+                        {optionalSidebarSteps.map(({ sec, stepNum }) => {
+                          const isActive = activeFormTab === sec.id;
+                          const isDone = Boolean(doneSectionsMap[sec.id]);
+                          const showDoneCheck = isDone && !isActive;
+                          return (
+                            <button
+                              key={sec.id}
+                              type="button"
+                              title={sec.label}
+                              onClick={() => handleTabClick(sec.id)}
+                              aria-current={isActive ? "step" : undefined}
+                              className={`onboarding-stepper-item ${isActive ? "active" : ""} ${showDoneCheck ? "completed" : ""}`}
+                            >
+                              <span className={`onboarding-stepper-num ${showDoneCheck ? "completed" : ""}`}>
+                                {showDoneCheck ? <FaCheck size={9} /> : stepNum}
+                              </span>
+                              <span className="onboarding-stepper-label">{sec.sidebarLabel}</span>
+                              {isDone && (
+                                <span className="onboarding-stepper-status-text done">Done</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </>
+                    )}
                   </div>
                 </div>
 
                 {/* Document Attachments Summary */}
-                <div className="p-2.5 border rounded-3 bg-light mb-2.5 d-flex justify-content-between align-items-center">
-                  <span className="extra-small text-muted fw-semibold d-flex align-items-center gap-1.5">
-                    <FaFileUpload className="text-secondary" /> Attached Files:
-                  </span>
-                  <span className="onboarding-attached-badge">
-                    {attachedDocsCount} File{attachedDocsCount !== 1 ? "s" : ""}
-                  </span>
-                </div>
+                {attachedDocsCount > 0 && (
+                  <div className="px-2 py-1.5 border rounded-2 bg-light mb-2 d-flex justify-content-between align-items-center">
+                    <span className="extra-small text-muted fw-medium">
+                      {"\uD83D\uDCCE"} {attachedDocsCount} file{attachedDocsCount !== 1 ? "s" : ""} attached
+                    </span>
+                  </div>
+                )}
 
-                <p className="extra-small text-muted mb-0 text-center" style={{ lineHeight: 1.4 }}>
-                  Initiating onboarding sets status to <strong>ONBOARDING</strong> and prepares candidate records.
+                <p className="extra-small text-muted mb-0" style={{ lineHeight: 1.35 }}>
+                  You can save now and add optional details later.
                 </p>
               </Card>
             </div>
           </aside>
 
           <main className="onboarding-form">
-            <Card className="onboarding-wizard-card border shadow-sm rounded-4 bg-white" style={{ overflow: "visible", borderColor: "var(--ink-border, #E2E8F0)" }}>
+            <Card className="onboarding-wizard-card border rounded-3 bg-white" style={{ overflow: "visible", borderColor: "var(--ink-border, #E2E8F0)" }}>
               <Card.Body className="onboarding-wizard-card-body">
+                {loadingEditForm ? (
+                  <div className="py-2" aria-busy="true" aria-label="Loading candidate details">
+                    {[1, 2, 3, 4, 5, 6].map((idx) => (
+                      <div key={idx} className="onboarding-skeleton-row">
+                        <div className="onboarding-skeleton-line w-35" />
+                        <div className="onboarding-skeleton-line w-50" />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <>
                 {/* Mobile / Tablet Wrapped Stepper (< 992px only — zero horizontal clipping) */}
                 <div className="onboarding-mobile-stepper d-lg-none">
                   <div className="d-flex justify-content-between align-items-center mb-2">
-                    <span className="extra-small fw-bold text-dark">
-                      Step {Math.max(1, formTabs.findIndex((tab) => tab.id === activeFormTab) + 1)} of {formTabs.length}: {formTabs.find((tab) => tab.id === activeFormTab)?.label}
+                    <span className="extra-small fw-semibold text-dark">
+                      Step {getStepNumberById(activeFormTab)} of {formTabs.length}: {formTabs.find((tab) => tab.id === activeFormTab)?.sidebarLabel}
                     </span>
-                    <span className="extra-small fw-semibold text-muted">{formProgress}% complete</span>
+                    <span className="extra-small text-muted">{formProgress}% complete</span>
                   </div>
                   <ProgressBar now={formProgress} className="rounded-pill mb-2.5 onboarding-progress-bar-6" />
                   <div className="onboarding-mobile-stepper-grid">
                     {formTabs.map((tab, idx) => {
                       const isActive = activeFormTab === tab.id;
-                      const isComplete = Boolean(sectionStatus[tab.id]);
+                      const isComplete = Boolean(doneSectionsMap[tab.id]);
                       return (
                         <button
                           key={tab.id}
                           type="button"
+                          title={tab.label}
                           onClick={() => handleTabClick(tab.id)}
                           aria-current={isActive ? "step" : undefined}
                           className={`onboarding-mobile-step-chip ${isActive ? "active" : ""} ${isComplete ? "completed" : ""}`}
@@ -5940,29 +6649,21 @@ function HrOnboarding() {
 
                 {/* Tab 1: Personal Information & Profile Photo */}
                 {activeFormTab === "personal" && (
-                  <Form className="mb-2">
-                    {/* ── Step Header & Profile Photo Upload ── */}
-                    <div
-                      className="onboarding-unified-step-header mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 rounded-3"
-                      style={{
-                        background: "var(--color-surface, #FFFFFF)",
-                        border: "1px solid var(--ink-border, #E2E8F0)",
-                      }}
-                    >
-                      <div className="d-flex align-items-center gap-3 flex-wrap">
-                        {/* Profile Photo Avatar / Upload Trigger */}
-                        <div className="position-relative">
+                  <Form className="mb-1">
+                    {/* ── Compact Single-Line Step Header & Profile Photo ── */}
+                    <div className="onboarding-compact-step-header">
+                      <div className="d-flex align-items-center gap-3 min-w-0 flex-wrap">
+                        <div className="position-relative flex-shrink-0">
                           <label
                             htmlFor="candidate-profile-pic-input"
-                            className="onboarding-profile-pic-ring position-relative d-block rounded-circle cursor-pointer mb-0 shadow-xs"
+                            className="onboarding-profile-pic-ring position-relative d-block rounded-circle cursor-pointer mb-0"
                             style={{
-                              width: "64px",
-                              height: "64px",
+                              width: "44px",
+                              height: "44px",
                               padding: "2px",
                               background: "#F8FAFC",
-                              transition: "all 0.2s ease",
                             }}
-                            title="Click to upload candidate profile photo"
+                            title="Upload candidate photo"
                           >
                             {formData.profilePicPreview || formData.avatar ? (
                               <Image
@@ -5992,38 +6693,23 @@ function HrOnboarding() {
                                         }
                                       }
                                     } catch {
-                                      // fall through to placeholder reset
+                                      // fall through
                                     }
                                   }
                                   imgEl.onerror = null;
-                                  setFormData((prev) => ({
-                                    ...prev,
-                                    profilePicPreview: "",
-                                  }));
+                                  setFormData((prev) => ({ ...prev, profilePicPreview: "" }));
                                 }}
                               />
                             ) : (
-                              <div
-                                className="w-100 h-100 rounded-circle d-flex align-items-center justify-content-center"
-                                style={{
-                                  background: "#F1F5F9",
-                                }}
-                              >
-                                <FaUser size={24} style={{ color: "#64748B" }} />
+                              <div className="w-100 h-100 rounded-circle d-flex align-items-center justify-content-center" style={{ background: "#F1F5F9" }}>
+                                <FaUser size={16} style={{ color: "#64748B" }} />
                               </div>
                             )}
-
-                            {/* Camera upload badge */}
                             <span
-                              className="onboarding-camera-badge position-absolute bottom-0 end-0 rounded-circle d-flex align-items-center justify-content-center shadow-sm"
-                              style={{
-                                width: "22px",
-                                height: "22px",
-                                border: "2px solid #FFFFFF",
-                                transform: "translate(2px, 2px)",
-                              }}
+                              className="onboarding-camera-badge position-absolute bottom-0 end-0 rounded-circle d-flex align-items-center justify-content-center"
+                              style={{ width: "18px", height: "18px", border: "1.5px solid #FFFFFF" }}
                             >
-                              <FaCamera size={10} />
+                              <FaCamera size={8} />
                             </span>
                           </label>
                           <input
@@ -6035,479 +6721,407 @@ function HrOnboarding() {
                           />
                         </div>
 
-                        {/* Title & Explicit Upload / Remove Actions */}
-                        <div>
-                          <h5 className="fw-bold mb-1 text-dark" style={{ fontSize: "16px" }}>
-                            Personal & Basic Details
-                          </h5>
-                          <div className="d-flex flex-wrap align-items-center gap-2">
-                            <label
-                              htmlFor="candidate-profile-pic-input"
-                              className="onboarding-upload-photo-btn mb-0"
-                            >
-                              <FaCamera size={11} />
-                              <span>{formData.profilePicPreview || formData.avatar ? "Change Photo" : "Upload Photo"}</span>
+                        <div className="min-w-0">
+                          <div className="d-flex align-items-center gap-2 flex-wrap">
+                            <h5 className="onboarding-step-title mb-0">Personal &amp; Basic Details</h5>
+                            <label htmlFor="candidate-profile-pic-input" className="btn btn-outline-secondary btn-sm py-0 px-2 extra-small mb-0">
+                              {formData.profilePicPreview || formData.avatar ? "Change photo" : "Upload photo"}
                             </label>
                             {(formData.profilePicPreview || formData.profilePicFile) && (
-                              <button
-                                type="button"
-                                className="onboarding-remove-photo-btn"
-                                onClick={handleRemoveProfilePhoto}
-                              >
-                                <FaTrash size={10} /> Remove
+                              <button type="button" className="btn btn-link btn-sm text-danger p-0 extra-small text-decoration-none" onClick={handleRemoveProfilePhoto}>
+                                Remove
                               </button>
                             )}
-                            <span className="extra-small text-muted">PNG, JPG or WebP up to 5MB</span>
+                          </div>
+                          <div className="extra-small text-muted">
+                            Candidate name, contact email, mobile and basic profile details
                           </div>
                         </div>
                       </div>
-
-                      {/* Right: Clean Neutral Step Indicator */}
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="onboarding-step-badge">
-                          Step 1 of {formTabs.length}
-                        </span>
-                      </div>
+                      <span className="onboarding-step-plain-indicator">
+                        Step {getStepNumberById("personal")} of {formTabs.length}
+                      </span>
                     </div>
 
-                    {/* Row 1: First Name, Middle Name, Last Name */}
-                    <Row className="g-3 mb-3">
-                      <Col md={4}>
-                        <Form.Group>
-                          <Form.Label className="small fw-bold">
-                            First Name <span className="text-danger">*</span>
-                          </Form.Label>
-                          <Form.Control
-                            type="text"
-                            placeholder="Enter first name"
-                            value={formData.firstName}
-                            isInvalid={!!formErrors.firstName}
-                            onChange={(e) => {
-                              setFormData({ ...formData, firstName: capitalizeWords(e.target.value) });
-                              if (formErrors.firstName) setFormErrors((p) => ({ ...p, firstName: "" }));
-                            }}
-                          />
-                          {formErrors.firstName && (
-                            <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                              {formErrors.firstName}
-                            </Form.Control.Feedback>
-                          )}
-                        </Form.Group>
-                      </Col>
-                      <Col md={4}>
-                        <Form.Group>
-                          <Form.Label className="small fw-bold">
-                            Middle Name <span className="text-muted extra-small fw-normal">(Optional)</span>
-                          </Form.Label>
-                          <Form.Control
-                            type="text"
-                            placeholder="Enter middle name (optional)"
-                            value={formData.middleName}
-                            onChange={(e) => setFormData({ ...formData, middleName: capitalizeWords(e.target.value) })}
-                          />
-                        </Form.Group>
-                      </Col>
-                      <Col md={4}>
-                        <Form.Group>
-                          <Form.Label className="small fw-bold">
-                            Last Name <span className="text-danger">*</span>
-                          </Form.Label>
-                          <Form.Control
-                            type="text"
-                            placeholder="Enter last name"
-                            value={formData.lastName}
-                            isInvalid={!!formErrors.lastName}
-                            onChange={(e) => {
-                              setFormData({ ...formData, lastName: capitalizeWords(e.target.value) });
-                              if (formErrors.lastName) setFormErrors((p) => ({ ...p, lastName: "" }));
-                            }}
-                          />
-                          {formErrors.lastName && (
-                            <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                              {formErrors.lastName}
-                            </Form.Control.Feedback>
-                          )}
-                        </Form.Group>
-                      </Col>
-                    </Row>
+                    {/* Responsive 3-column grid: all 9 Personal fields cleanly fit on 1366x768 */}
+                    <div className="onboarding-grid-3 mb-2">
+                      <Form.Group controlId="onb-firstName">
+                        <Form.Label>
+                          First name <span className="text-danger">*</span>
+                        </Form.Label>
+                        <Form.Control
+                          type="text"
+                          placeholder="Enter first name"
+                          value={formData.firstName}
+                          isInvalid={Boolean(formErrors.firstName)}
+                          onChange={(e) => {
+                            setFormData({ ...formData, firstName: capitalizeWords(e.target.value) });
+                            if (formErrors.firstName) setFormErrors((p) => ({ ...p, firstName: "" }));
+                          }}
+                        />
+                        {formErrors.firstName && (
+                          <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                            {formErrors.firstName}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
 
-                    {/* Row 2: Personal Email & Mobile Number (Spacious 2-Column Layout) */}
-                    <Row className="g-3 mb-3">
-                      <Col md={6}>
-                        <Form.Group>
-                          <Form.Label className="small fw-bold">
-                            Personal Email Address <span className="text-danger">*</span>
-                          </Form.Label>
-                          <InputGroup hasValidation>
-                            <InputGroup.Text className="bg-light text-muted">
-                              <FaEnvelope size={13} />
-                            </InputGroup.Text>
-                            <Form.Control
-                              type="email"
-                              placeholder="Enter personal email address"
-                              value={formData.email}
-                              isInvalid={!!formErrors.email}
-                              onChange={(e) => {
-                                setFormData({ ...formData, email: e.target.value });
-                                if (formErrors.email) setFormErrors((prev) => ({ ...prev, email: "" }));
-                              }}
-                              onBlur={handleEmailBlur}
-                            />
-                            {formErrors.email && (
-                              <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                                {formErrors.email}
-                              </Form.Control.Feedback>
-                            )}
-                          </InputGroup>
-                        </Form.Group>
-                      </Col>
-                      <Col md={6}>
-                        <Form.Group>
-                          <div className="d-flex justify-content-between align-items-center mb-1">
-                            <Form.Label className="small fw-bold mb-0">
-                              Mobile Number <span className="text-danger">*</span>
-                            </Form.Label>
-                            <span className={`extra-small font-monospace ${(formData.mobileNo || "").length >= (formData.countryIso2 === "IN" || !formData.countryIso2 ? 10 : 6) ? "text-success fw-bold" : "text-muted"}`}>
-                              {(formData.mobileNo || "").length}/{formData.countryIso2 === "IN" || !formData.countryIso2 ? "10" : "15"} digits
-                            </span>
-                          </div>
-                          <InputGroup hasValidation>
-                            <CountryCodeDropdown
-                              value={formData.countryCode || "+91"}
-                              iso2={formData.countryIso2 || "IN"}
-                              onChange={(c) => {
-                                setFormData({
-                                  ...formData,
-                                  countryCode: c.dialCode,
-                                  countryIso2: c.iso2,
-                                });
-                                if (formErrors.mobileNo) setFormErrors((prev) => ({ ...prev, mobileNo: "" }));
-                              }}
-                              id="onboardingCountryCodeDropdown"
-                            />
-                            <Form.Control
-                              type="tel"
-                              placeholder={formData.countryIso2 === "IN" || !formData.countryIso2 ? "10-digit mobile number" : "Mobile number"}
-                              value={formData.mobileNo || ""}
-                              maxLength={formData.countryIso2 === "IN" || !formData.countryIso2 ? 10 : 15}
-                              isInvalid={!!formErrors.mobileNo}
-                              onChange={handleMobileChange}
-                              onBlur={handleMobileBlur}
-                            />
-                            {formErrors.mobileNo && (
-                              <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                                {formErrors.mobileNo}
-                              </Form.Control.Feedback>
-                            )}
-                          </InputGroup>
-                        </Form.Group>
-                      </Col>
-                    </Row>
+                      <Form.Group controlId="onb-middleName">
+                        <Form.Label>Middle name</Form.Label>
+                        <Form.Control
+                          type="text"
+                          placeholder="Enter middle name"
+                          value={formData.middleName}
+                          onChange={(e) => setFormData({ ...formData, middleName: capitalizeWords(e.target.value) })}
+                        />
+                      </Form.Group>
 
-                    {/* Row 3: Date of Birth, Gender, Marital Status, Blood Group (Clean 2x2 grid for roomy select dropdowns) */}
-                    <div className="onboarding-personal-meta-grid mb-2">
-                      <div>
-                        <Form.Group>
-                          <Form.Label className="small fw-bold">
-                            Date of Birth <span className="text-danger">*</span>
-                          </Form.Label>
+                      <Form.Group controlId="onb-lastName">
+                        <Form.Label>
+                          Last name <span className="text-danger">*</span>
+                        </Form.Label>
+                        <Form.Control
+                          type="text"
+                          placeholder="Enter last name"
+                          value={formData.lastName}
+                          isInvalid={Boolean(formErrors.lastName)}
+                          onChange={(e) => {
+                            setFormData({ ...formData, lastName: capitalizeWords(e.target.value) });
+                            if (formErrors.lastName) setFormErrors((p) => ({ ...p, lastName: "" }));
+                          }}
+                        />
+                        {formErrors.lastName && (
+                          <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                            {formErrors.lastName}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
+
+                      <Form.Group controlId="onb-email">
+                        <Form.Label>
+                          Personal email <span className="text-danger">*</span>
+                        </Form.Label>
+                        <InputGroup hasValidation>
+                          <InputGroup.Text className="bg-light text-muted">
+                            <FaEnvelope size={13} />
+                          </InputGroup.Text>
                           <Form.Control
-                            type="date"
-                            value={formData.dob}
-                            max={getMaximumAdultDob()}
-                            isInvalid={!!formErrors.dob}
+                            type="email"
+                            placeholder="name@gmail.com"
+                            value={formData.email}
+                            isInvalid={Boolean(formErrors.email)}
                             onChange={(e) => {
-                              setFormData({ ...formData, dob: e.target.value });
-                              if (formErrors.dob) setFormErrors((prev) => ({ ...prev, dob: "" }));
+                              setFormData({ ...formData, email: e.target.value });
+                              if (formErrors.email) setFormErrors((prev) => ({ ...prev, email: "" }));
                             }}
+                            onBlur={handleEmailBlur}
                           />
-                          {formErrors.dob && (
-                            <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                              {formErrors.dob}
-                            </Form.Control.Feedback>
-                          )}
-                        </Form.Group>
-                      </div>
-                      <div>
-                        <Form.Group>
-                          <Form.Label className="small fw-bold">
-                            Gender <span className="text-danger">*</span>
+                        </InputGroup>
+                        {formErrors.email && (
+                          <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                            {formErrors.email}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
+
+                      <Form.Group controlId="onb-mobileNo">
+                        <div className="d-flex justify-content-between align-items-center">
+                          <Form.Label>
+                            Mobile number <span className="text-danger">*</span>
                           </Form.Label>
-                          <Form.Select
-                            value={formData.gender || ""}
-                            isInvalid={!!formErrors.gender}
-                            onChange={(e) => {
-                              setFormData({ ...formData, gender: e.target.value });
-                              if (formErrors.gender) setFormErrors((prev) => ({ ...prev, gender: "" }));
+                          <span className="extra-small text-muted mb-1">
+                            {(formData.mobileNo || "").length}/{formData.countryIso2 === "IN" || !formData.countryIso2 ? "10" : "15"}
+                          </span>
+                        </div>
+                        <InputGroup hasValidation>
+                          <CountryCodeDropdown
+                            value={formData.countryCode || "+91"}
+                            iso2={formData.countryIso2 || "IN"}
+                            onChange={(c) => {
+                              setFormData({
+                                ...formData,
+                                countryCode: c.dialCode,
+                                countryIso2: c.iso2,
+                              });
+                              if (formErrors.mobileNo) setFormErrors((prev) => ({ ...prev, mobileNo: "" }));
                             }}
-                          >
-                            <option value="">Select Gender</option>
-                            <option value="Male">Male</option>
-                            <option value="Female">Female</option>
-                            <option value="Others">Others</option>
-                          </Form.Select>
-                          {formErrors.gender && (
-                            <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                              {formErrors.gender}
-                            </Form.Control.Feedback>
-                          )}
-                        </Form.Group>
-                      </div>
-                      <div>
-                        <Form.Group>
-                          <Form.Label className="small fw-bold">
-                            Marital Status <span className="text-danger">*</span>
-                          </Form.Label>
-                          <Form.Select
-                            value={formData.marriageStatus || ""}
-                            isInvalid={!!formErrors.marriageStatus}
-                            onChange={(e) => {
-                              setFormData({ ...formData, marriageStatus: e.target.value });
-                              if (formErrors.marriageStatus) setFormErrors((prev) => ({ ...prev, marriageStatus: "" }));
-                            }}
-                          >
-                            <option value="">Select Marital Status</option>
-                            <option value="Married">Married</option>
-                            <option value="Unmarried">Unmarried</option>
-                          </Form.Select>
-                          {formErrors.marriageStatus && (
-                            <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                              {formErrors.marriageStatus}
-                            </Form.Control.Feedback>
-                          )}
-                        </Form.Group>
-                      </div>
-                      <div>
-                        <Form.Group>
-                          <Form.Label className="small fw-bold">
-                            Blood Group <span className="text-danger">*</span>
-                          </Form.Label>
-                          <Form.Select
-                            value={formData.bloodGroup || ""}
-                            isInvalid={!!formErrors.bloodGroup}
-                            onChange={(e) => {
-                              setFormData({ ...formData, bloodGroup: e.target.value });
-                              if (formErrors.bloodGroup) setFormErrors((prev) => ({ ...prev, bloodGroup: "" }));
-                            }}
-                          >
-                            <option value="">Select Blood Group</option>
-                            <option value="A+">A+</option>
-                            <option value="A-">A-</option>
-                            <option value="B+">B+</option>
-                            <option value="B-">B-</option>
-                            <option value="AB+">AB+</option>
-                            <option value="AB-">AB-</option>
-                            <option value="O+">O+</option>
-                            <option value="O-">O-</option>
-                          </Form.Select>
-                          {formErrors.bloodGroup && (
-                            <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                              {formErrors.bloodGroup}
-                            </Form.Control.Feedback>
-                          )}
-                        </Form.Group>
-                      </div>
+                            id="onboardingCountryCodeDropdown"
+                          />
+                          <Form.Control
+                            type="tel"
+                            placeholder={formData.countryIso2 === "IN" || !formData.countryIso2 ? "10-digit mobile number" : "Mobile number"}
+                            value={formData.mobileNo || ""}
+                            maxLength={formData.countryIso2 === "IN" || !formData.countryIso2 ? 10 : 15}
+                            isInvalid={Boolean(formErrors.mobileNo)}
+                            onChange={handleMobileChange}
+                            onBlur={handleMobileBlur}
+                          />
+                        </InputGroup>
+                        {formErrors.mobileNo && (
+                          <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                            {formErrors.mobileNo}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
+
+                      <Form.Group controlId="onb-dob">
+                        <Form.Label>
+                          Date of birth <span className="text-danger">*</span>
+                        </Form.Label>
+                        <Form.Control
+                          type="date"
+                          value={formData.dob}
+                          max={getMaximumAdultDob()}
+                          isInvalid={Boolean(formErrors.dob)}
+                          onChange={(e) => {
+                            setFormData({ ...formData, dob: e.target.value });
+                            if (formErrors.dob) setFormErrors((prev) => ({ ...prev, dob: "" }));
+                          }}
+                        />
+                        {formErrors.dob && (
+                          <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                            {formErrors.dob}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
+
+                      <Form.Group controlId="onb-gender">
+                        <Form.Label>
+                          Gender <span className="text-danger">*</span>
+                        </Form.Label>
+                        <Form.Select
+                          value={formData.gender || ""}
+                          isInvalid={Boolean(formErrors.gender)}
+                          onChange={(e) => {
+                            setFormData({ ...formData, gender: e.target.value });
+                            if (formErrors.gender) setFormErrors((prev) => ({ ...prev, gender: "" }));
+                          }}
+                        >
+                          <option value="">Select gender</option>
+                          <option value="Male">Male</option>
+                          <option value="Female">Female</option>
+                          <option value="Others">Others</option>
+                        </Form.Select>
+                        {formErrors.gender && (
+                          <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                            {formErrors.gender}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
+
+                      <Form.Group controlId="onb-marriageStatus">
+                        <Form.Label>
+                          Marital status <span className="text-danger">*</span>
+                        </Form.Label>
+                        <Form.Select
+                          value={formData.marriageStatus || ""}
+                          isInvalid={Boolean(formErrors.marriageStatus)}
+                          onChange={(e) => {
+                            setFormData({ ...formData, marriageStatus: e.target.value });
+                            if (formErrors.marriageStatus) setFormErrors((prev) => ({ ...prev, marriageStatus: "" }));
+                          }}
+                        >
+                          <option value="">Select marital status</option>
+                          <option value="Married">Married</option>
+                          <option value="Unmarried">Unmarried</option>
+                        </Form.Select>
+                        {formErrors.marriageStatus && (
+                          <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                            {formErrors.marriageStatus}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
+
+                      <Form.Group controlId="onb-bloodGroup">
+                        <Form.Label>
+                          Blood group <span className="text-danger">*</span>
+                        </Form.Label>
+                        <Form.Select
+                          value={formData.bloodGroup || ""}
+                          isInvalid={Boolean(formErrors.bloodGroup)}
+                          onChange={(e) => {
+                            setFormData({ ...formData, bloodGroup: e.target.value });
+                            if (formErrors.bloodGroup) setFormErrors((prev) => ({ ...prev, bloodGroup: "" }));
+                          }}
+                        >
+                          <option value="">Select blood group</option>
+                          <option value="A+">A+</option>
+                          <option value="A-">A-</option>
+                          <option value="B+">B+</option>
+                          <option value="B-">B-</option>
+                          <option value="AB+">AB+</option>
+                          <option value="AB-">AB-</option>
+                          <option value="O+">O+</option>
+                          <option value="O-">O-</option>
+                        </Form.Select>
+                        {formErrors.bloodGroup && (
+                          <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                            {formErrors.bloodGroup}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
                     </div>
-
                   </Form>
                 )}
 
                 {/* Tab 2: Company & Role */}
                 {activeFormTab === "professional" && (
                   <div>
-                    {/* ── Step 2 Header ── */}
-                    <div
-                      className="onboarding-unified-step-header mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 rounded-3"
-                      style={{
-                        background: "var(--color-surface, #FFFFFF)",
-                        border: "1px solid var(--ink-border, #E2E8F0)",
-                      }}
-                    >
-                      <div className="d-flex align-items-center gap-3">
-                        <div
-                          className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
-                          style={{
-                            width: "42px",
-                            height: "42px",
-                            background: "#F1F5F9",
-                            color: "#475569",
-                            border: "1px solid var(--ink-border, #E2E8F0)",
-                          }}
-                        >
-                          <FaBriefcase size={18} />
-                        </div>
-                        <div>
-                          <h5 className="fw-bold mb-0 text-dark" style={{ fontSize: "16px" }}>
-                            Company &amp; Role
-                          </h5>
-                          <span className="extra-small text-muted">
-                            Assign branch, role and engagement terms — department and designation follow company policy
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="d-flex align-items-center gap-3 flex-wrap">
-                        <span className="onboarding-step-badge">
-                          Step {Math.max(1, formTabs.findIndex((t) => t.id === "professional") + 1)} of {formTabs.length}
+                    {/* ── Compact Step Header ── */}
+                    <div className="onboarding-compact-step-header">
+                      <div className="d-flex align-items-center gap-2.5 min-w-0">
+                        <span className="onboarding-step-icon-dot">
+                          <FaBriefcase size={15} />
                         </span>
+                        <div className="min-w-0">
+                          <h5 className="onboarding-step-title mb-0">Company &amp; Role</h5>
+                          <div className="extra-small text-muted">
+                            Assign branch, role, schedule defaults and employment terms
+                          </div>
+                        </div>
                       </div>
+                      <span className="onboarding-step-plain-indicator">
+                        Step {getStepNumberById("professional")} of {formTabs.length}
+                      </span>
                     </div>
 
-                    {/* ── Branch Onboarding Readiness ── */}
+                    {/* ── Branch Onboarding Readiness (Single-line when ready / Missing-only rows) ── */}
                     {activeOnboardingBranchId && (
-                      <Card
-                        className="p-3 mb-3 rounded-3 bg-white"
-                        style={{ border: "1px solid var(--ink-border, #E2E8F0)" }}
-                      >
-                        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                          <div className="d-flex align-items-center gap-2 flex-wrap">
-                            <FaClipboardCheck className="text-success" />
-                            <span className="fw-bold small">Onboarding Readiness</span>
-                            {readinessState === "ready" && branchReadiness && (
-                              <span
-                                className={`badge border ${
-                                  branchReadiness.schedulingReady
-                                    ? "bg-success-subtle text-success"
-                                    : "bg-danger-subtle text-danger"
-                                }`}
-                              >
-                                {branchReadiness.schedulingReady
-                                  ? "Scheduling defaults ready"
-                                  : "Scheduling defaults missing"}
-                              </span>
-                            )}
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="outline-secondary"
-                            onClick={() => loadBranchReadiness(activeOnboardingBranchId)}
-                            disabled={readinessState === "loading"}
-                          >
-                            <FaSyncAlt className="me-1" />
-                            {readinessState === "loading" ? "Checking..." : "Refresh Readiness"}
-                          </Button>
-                        </div>
-
+                      <div className="onboarding-readiness-bar mb-3">
                         {readinessState === "loading" && !branchReadiness ? (
-                          <div className="small text-muted d-flex align-items-center gap-2">
-                            <LoadingSpinner size="sm" color="success" />
-                            Checking branch defaults...
-                          </div>
+                          <div className="onboarding-skeleton-line w-50 my-1" />
                         ) : readinessState === "error" ? (
-                          <div className="alert alert-danger py-2 px-3 mb-0 small">
-                            {readinessError || "Could not load branch readiness."}
+                          <div className="d-flex align-items-center justify-content-between gap-2 text-danger extra-small">
+                            <span>{readinessError || "Could not load branch readiness."}</span>
+                            <button
+                              type="button"
+                              className="btn btn-link btn-sm p-0 extra-small"
+                              onClick={() => loadBranchReadiness(activeOnboardingBranchId)}
+                            >
+                              Retry
+                            </button>
                           </div>
-                        ) : readinessState === "ready" && branchReadiness ? (
-                          <>
-                            {readinessGateMissing.length > 0 && (
-                              <div className="alert alert-danger py-2 px-3 mb-2">
-                                <div className="fw-semibold small mb-1">
-                                  Complete / Activate was blocked. Set these up first:
+                        ) : readinessState === "ready" && branchReadiness ? (() => {
+                          const readinessItems = [
+                            {
+                              key: "shift",
+                              ...branchReadiness.checks.shift,
+                              detail: branchReadiness.checks.shift.value || "No work shift configured",
+                              blocking: true,
+                            },
+                            {
+                              key: "workCalendar",
+                              ...branchReadiness.checks.workCalendar,
+                              detail: branchReadiness.checks.workCalendar.value || "No work calendar configured",
+                              blocking: true,
+                            },
+                            {
+                              key: "holidayCalendar",
+                              ...branchReadiness.checks.holidayCalendar,
+                              detail: branchReadiness.checks.holidayCalendar.value || "No holiday calendar configured",
+                              blocking: true,
+                            },
+                            {
+                              key: "leave",
+                              ...branchReadiness.checks.leave,
+                              detail: branchReadiness.checks.leave.message,
+                              blocking: false,
+                            },
+                            {
+                              key: "attendance",
+                              ...branchReadiness.checks.attendance,
+                              detail: branchReadiness.checks.attendance.message,
+                              blocking: false,
+                            },
+                          ];
+                          const missingItems = readinessItems.filter((item) => !item.ok);
+
+                          return (
+                            <>
+                              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <div className="d-flex align-items-center gap-2 extra-small min-w-0">
+                                  {branchReadiness.schedulingReady ? (
+                                    <>
+                                      <FaCheckCircle className="text-success flex-shrink-0" size={13} />
+                                      <span className="text-dark fw-medium text-truncate">
+                                        Scheduling ready: {branchReadiness.checks.shift.value || "Default"} &middot;{" "}
+                                        {branchReadiness.checks.workCalendar.value || "Default"} &middot;{" "}
+                                        {branchReadiness.checks.holidayCalendar.value || "Default"}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <FaExclamationTriangle className="text-warning flex-shrink-0" size={13} />
+                                      <span className="text-dark fw-medium">
+                                        Branch setup needed before Complete &amp; Activate
+                                      </span>
+                                    </>
+                                  )}
                                 </div>
-                                <ul className="mb-0 ps-3 small">
-                                  {readinessGateMissing.map((item, itemIdx) => (
-                                    <li key={item.key || itemIdx} className="mb-1">
-                                      <span className="fw-semibold">{item.label}:</span>{" "}
-                                      {item.message || item}{" "}
+                                <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                                  <button
+                                    type="button"
+                                    className="btn btn-link btn-sm p-0 extra-small text-muted text-decoration-none"
+                                    onClick={() => loadBranchReadiness(activeOnboardingBranchId)}
+                                    disabled={readinessState === "loading"}
+                                    title="Refresh Readiness"
+                                  >
+                                    <FaSyncAlt size={10} className="me-1" /> Refresh
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline-secondary btn-sm py-0 px-2 extra-small"
+                                    onClick={() => setShowReadinessDetails((prev) => !prev)}
+                                  >
+                                    {showReadinessDetails ? "Hide details" : "Details"}
+                                  </button>
+                                </div>
+                              </div>
+
+                              {(!branchReadiness.schedulingReady || showReadinessDetails) && (
+                                <div className="mt-2 pt-2 border-top d-flex flex-column gap-1.5">
+                                  {readinessGateMissing.length > 0 && (
+                                    <div className="extra-small text-danger mb-1">
+                                      Complete / Activate is blocked until required setup items are added.
+                                    </div>
+                                  )}
+                                  {(showReadinessDetails ? readinessItems : missingItems).map((item) => (
+                                    <div
+                                      key={item.key}
+                                      className="d-flex align-items-center justify-content-between gap-2 px-2.5 py-1.5 rounded-2 border bg-white"
+                                    >
+                                      <div className="d-flex align-items-center gap-2 extra-small min-w-0">
+                                        {item.ok ? (
+                                          <FaCheckCircle className="text-success flex-shrink-0" size={12} />
+                                        ) : (
+                                          <FaExclamationTriangle className={item.blocking ? "text-danger flex-shrink-0" : "text-warning flex-shrink-0"} size={12} />
+                                        )}
+                                        <span className="fw-medium text-dark text-nowrap">{item.label}:</span>
+                                        <span className="text-muted text-truncate">{item.detail}</span>
+                                      </div>
                                       {item.href && (
                                         <button
                                           type="button"
-                                          className="btn btn-link btn-sm p-0 align-baseline"
+                                          className="btn btn-link btn-sm p-0 extra-small text-decoration-none flex-shrink-0"
                                           onClick={() => navigate(item.href)}
                                         >
-                                          Open page
+                                          {item.ok ? "View" : "Fix"}
                                         </button>
                                       )}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-
-                            <Row className="g-2">
-                              {[
-                                {
-                                  key: "shift",
-                                  ...branchReadiness.checks.shift,
-                                  detail:
-                                    branchReadiness.checks.shift.value || "No work shift resolves for this branch.",
-                                  blocking: true,
-                                },
-                                {
-                                  key: "workCalendar",
-                                  ...branchReadiness.checks.workCalendar,
-                                  detail:
-                                    branchReadiness.checks.workCalendar.value ||
-                                    "No work calendar resolves for this branch.",
-                                  blocking: true,
-                                },
-                                {
-                                  key: "holidayCalendar",
-                                  ...branchReadiness.checks.holidayCalendar,
-                                  detail:
-                                    branchReadiness.checks.holidayCalendar.value ||
-                                    "No holiday calendar resolves for this branch.",
-                                  blocking: true,
-                                },
-                                {
-                                  key: "leave",
-                                  ...branchReadiness.checks.leave,
-                                  detail: branchReadiness.checks.leave.message,
-                                  blocking: false,
-                                },
-                                {
-                                  key: "attendance",
-                                  ...branchReadiness.checks.attendance,
-                                  detail: branchReadiness.checks.attendance.message,
-                                  blocking: false,
-                                },
-                              ].map((item) => (
-                                <Col md={6} xs={12} key={item.key}>
-                                  <div
-                                    className="d-flex align-items-start justify-content-between gap-2 p-2 rounded-2 border h-100"
-                                    style={{ background: item.ok ? "#F0FDF4" : "#FEF2F2" }}
-                                  >
-                                    <div className="d-flex align-items-start gap-2">
-                                      {item.ok ? (
-                                        <FaCheckCircle className="text-success mt-1 flex-shrink-0" />
-                                      ) : (
-                                        <FaExclamationTriangle className="text-danger mt-1 flex-shrink-0" />
-                                      )}
-                                      <div>
-                                        <div className="small fw-semibold">
-                                          {item.label}
-                                          <span className="text-muted fw-normal">
-                                            {" "}· {item.blocking ? "required" : "recommended"}
-                                          </span>
-                                        </div>
-                                        <div className="extra-small text-muted">{item.detail}</div>
-                                      </div>
                                     </div>
-                                    {item.href && (
-                                      <Button
-                                        size="sm"
-                                        variant={item.ok ? "outline-secondary" : "outline-danger"}
-                                        className="text-nowrap"
-                                        onClick={() => navigate(item.href)}
-                                      >
-                                        {item.ok ? "View" : "Fix"}
-                                      </Button>
-                                    )}
-                                  </div>
-                                </Col>
-                              ))}
-                            </Row>
-
-                            <div className="extra-small text-muted mt-2">
-                              Complete / Activate requires the three scheduling defaults (shift, work calendar,
-                              holiday calendar). Leave and attendance are recommended checks.
-                              {branchReadiness.recommendation?.message
-                                ? ` ${branchReadiness.recommendation.message}`
-                                : ""}
-                            </div>
-                          </>
-                        ) : null}
-                      </Card>
+                                  ))}
+                                  {showReadinessDetails && (
+                                    <div className="extra-small text-muted mt-1">
+                                      Complete / Activate requires shift, work calendar, and holiday calendar defaults. Leave and attendance are recommended checks.
+                                      {branchReadiness.recommendation?.message ? ` ${branchReadiness.recommendation.message}` : ""}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })() : null}
+                      </div>
                     )}
 
                     {formData.professional.slice(0, 1).map((prof, idx) => {
@@ -6538,156 +7152,38 @@ function HrOnboarding() {
                       });
 
                       return (
-                        <Card
-                          key={idx}
-                          className="p-3 p-md-4 bg-white rounded-3 mb-3 shadow-xs onboarding-company-card"
-                          style={{
-                            border: "1px solid var(--ink-border, #E2E8F0)",
-                            boxShadow: "var(--shadow-sm)",
-                          }}
-                        >
-                          <div className="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom flex-wrap gap-2">
-                            <span className="fw-bold small" style={{ color: "var(--ink-primary, #0F172A)" }}>
-                              Current Employment Assignment
-                            </span>
-                            {activeOnboardingBranchId && (
-                              <span className="extra-small text-muted fw-medium">
-                                {(() => {
-                                  const activeB = (contextBranches || []).find(
-                                    (b) => String(b._id || b.id) === String(activeOnboardingBranchId)
-                                  ) || creatorBranch;
-                                  return activeB ? `${activeB.branchName}${activeB.branchCode ? ` (${activeB.branchCode})` : ""}` : "";
-                                })()}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Row 1 (3 equal cols): Assign Branch, Department, Designation */}
-                          <Row className="g-3 mb-3">
-                            <Col md={4} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  {isOwnerUser ? "Assign Branch" : "Assigned Branch"} <span className="text-danger">*</span>
-                                </Form.Label>
-                                {isOwnerUser ? (
-                                  <Form.Select
-                                    size="sm"
-                                    value={formData.primaryBranchId || creatorBranchId || ""}
-                                    onChange={(e) => {
-                                      const nextBranchId = e.target.value;
-                                      setBranchDeptMismatchWarning("");
-                                      setFormData((prev) => {
-                                        const arr = [...(prev.professional || [])];
-                                        if (arr[idx]) {
-                                          arr[idx] = {
-                                            ...arr[idx],
-                                            department: "",
-                                            departmentId: "",
-                                            designation: "",
-                                            designationId: "",
-                                          };
-                                        }
-                                        return {
-                                          ...prev,
-                                          branchId: nextBranchId,
-                                          primaryBranchId: nextBranchId,
-                                          branchIds: nextBranchId ? [nextBranchId] : [],
-                                          department: "",
-                                          departmentId: "",
-                                          designation: "",
-                                          designationId: "",
-                                          professional: arr,
-                                        };
-                                      });
-                                      setFormErrors((prev) => ({
-                                        ...prev,
-                                        department: "",
-                                        designation: "",
-                                        [`prof_department_${idx}`]: "",
-                                        [`prof_designation_${idx}`]: "",
-                                      }));
-                                    }}
-                                  >
-                                    {(contextBranches || []).length === 0 ? (
-                                      <option value="">No branches available</option>
-                                    ) : (
-                                      (contextBranches || []).map((b) => {
-                                        const bId = b._id || b.id;
-                                        const isHQ = b.branchType === "HEAD_OFFICE" || b.branchCode === "HQ" || b.isHeadOffice;
-                                        return (
-                                          <option key={bId} value={bId}>
-                                            {isHQ
-                                              ? `${b.branchName || "Head Office"} (${b.branchCode || "HQ"} — Org Level)`
-                                              : `${b.branchName}${b.branchCode ? ` (${b.branchCode})` : ""}`}
-                                          </option>
-                                        );
-                                      })
-                                    )}
-                                  </Form.Select>
-                                ) : (
-                                  <>
-                                    <Form.Control
-                                      size="sm"
-                                      type="text"
-                                      readOnly
-                                      disabled
-                                      value={`${creatorBranch?.branchName || "Assigned Branch"}${creatorBranch?.branchCode ? ` · ${creatorBranch.branchCode}` : ""}`}
-                                    />
-                                    <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
-                                      Members onboarded by a Branch Admin are automatically assigned to your branch.
-                                    </Form.Text>
-                                  </>
-                                )}
-                              </Form.Group>
-                            </Col>
-
-                            <Col md={4} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Department{" "}
-                                  {orgPolicy.requireDepartmentOnOnboarding ? (
-                                    <span className="text-danger">*</span>
-                                  ) : (
-                                    <span className="text-muted fw-normal text-lowercase">(optional)</span>
-                                  )}
-                                </Form.Label>
+                        <div key={idx} className="onboarding-section-block">
+                          <div className="onboarding-grid-3 mb-3">
+                            <Form.Group controlId="onb-branch">
+                              <Form.Label>
+                                {isOwnerUser ? "Branch" : "Assigned branch"} <span className="text-danger">*</span>
+                              </Form.Label>
+                              {isOwnerUser ? (
                                 <Form.Select
-                                  size="sm"
-                                  value={matchedDeptOption?._id || ""}
-                                  disabled={loadingBranchMasters || stepDepartments.length === 0}
-                                  isInvalid={Boolean(formErrors.department || formErrors[`prof_department_${idx}`])}
+                                  value={formData.primaryBranchId || creatorBranchId || ""}
                                   onChange={(e) => {
-                                    const selectedId = e.target.value;
+                                    const nextBranchId = e.target.value;
                                     setBranchDeptMismatchWarning("");
-                                    const selectedDept = stepDepartments.find((d) => String(d._id) === String(selectedId));
-                                    const deptName = selectedDept ? (selectedDept.departmentName || selectedDept.name || "") : "";
-                                    const deptId = selectedDept?._id || "";
                                     setFormData((prev) => {
-                                      const eligibleDesigs = (selectedId ? getFilteredBranchDesignations(selectedId) : branchDesignations)
-                                        .filter((des) => matchesTargetBranch(des, effectiveBranchId));
-                                      const keepDesig = eligibleDesigs.some(
-                                        (des) =>
-                                          (prev.designationId && String(des._id) === String(prev.designationId)) ||
-                                          (!prev.designationId && prev.designation && (des.designationName || des.name) === prev.designation)
-                                      );
-                                      const nextDesigId = keepDesig ? prev.designationId : "";
-                                      const nextDesigName = keepDesig ? prev.designation : "";
                                       const arr = [...(prev.professional || [])];
                                       if (arr[idx]) {
                                         arr[idx] = {
                                           ...arr[idx],
-                                          department: deptName,
-                                          departmentId: deptId,
-                                          designation: nextDesigName,
-                                          designationId: nextDesigId,
+                                          department: "",
+                                          departmentId: "",
+                                          designation: "",
+                                          designationId: "",
                                         };
                                       }
                                       return {
                                         ...prev,
-                                        department: deptName,
-                                        departmentId: deptId,
-                                        designation: nextDesigName,
-                                        designationId: nextDesigId,
+                                        branchId: nextBranchId,
+                                        primaryBranchId: nextBranchId,
+                                        branchIds: nextBranchId ? [nextBranchId] : [],
+                                        department: "",
+                                        departmentId: "",
+                                        designation: "",
+                                        designationId: "",
                                         professional: arr,
                                       };
                                     });
@@ -6700,389 +7196,396 @@ function HrOnboarding() {
                                     }));
                                   }}
                                 >
-                                  <option value="">
-                                    {loadingBranchMasters
-                                      ? "Loading departments..."
-                                      : stepDepartments.length === 0
-                                      ? "No departments configured"
-                                      : "Select Department"}
-                                  </option>
-                                  {stepDepartments.map((dept) => {
-                                    const deptName = dept.departmentName || dept.name;
-                                    return (
-                                      <option key={dept._id} value={dept._id}>
-                                        {deptName}
-                                        {dept.departmentCode ? ` (${dept.departmentCode})` : ""}
-                                      </option>
-                                    );
-                                  })}
-                                </Form.Select>
-                                {!loadingBranchMasters && activeOnboardingBranchId && stepDepartments.length === 0 && (
-                                  <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
-                                    No departments configured for this branch yet — add them under Organization -&gt; Departments
-                                  </Form.Text>
-                                )}
-                                {branchDeptMismatchWarning && !formErrors.department && !formErrors[`prof_department_${idx}`] && (
-                                  <Form.Text className="text-warning d-block mt-1 fw-medium" style={{ fontSize: "11px" }}>
-                                    {branchDeptMismatchWarning}
-                                  </Form.Text>
-                                )}
-                                {(formErrors.department || formErrors[`prof_department_${idx}`]) && (
-                                  <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                                    {formErrors.department || formErrors[`prof_department_${idx}`]}
-                                  </Form.Control.Feedback>
-                                )}
-                              </Form.Group>
-                            </Col>
-
-                            <Col md={4} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Designation{" "}
-                                  {orgPolicy.requireDesignationOnOnboarding ? (
-                                    <span className="text-danger">*</span>
+                                  {(contextBranches || []).length === 0 ? (
+                                    <option value="">No branches available</option>
                                   ) : (
-                                    <span className="text-muted fw-normal text-lowercase">(optional)</span>
+                                    (contextBranches || []).map((b) => {
+                                      const bId = b._id || b.id;
+                                      const isHQ = b.branchType === "HEAD_OFFICE" || b.branchCode === "HQ" || b.isHeadOffice;
+                                      return (
+                                        <option key={bId} value={bId}>
+                                          {isHQ
+                                            ? `${b.branchName || "Head Office"} (${b.branchCode || "HQ"})`
+                                            : `${b.branchName}${b.branchCode ? ` (${b.branchCode})` : ""}`}
+                                        </option>
+                                      );
+                                    })
                                   )}
-                                </Form.Label>
-                                <Form.Select
-                                  size="sm"
-                                  value={matchedDesigOption?._id || ""}
-                                  disabled={loadingBranchMasters || branchFilteredDesignations.length === 0}
-                                  isInvalid={Boolean(formErrors.designation || formErrors[`prof_designation_${idx}`])}
-                                  onChange={(e) => {
-                                    const selectedId = e.target.value;
-                                    const selectedDesig = branchFilteredDesignations.find((d) => String(d._id) === String(selectedId));
-                                    const desigName = selectedDesig ? (selectedDesig.designationName || selectedDesig.name || "") : "";
-                                    const desigId = selectedDesig?._id || "";
-                                    setFormData((prev) => {
-                                      const arr = [...(prev.professional || [])];
-                                      if (arr[idx]) {
-                                        arr[idx] = {
-                                          ...arr[idx],
-                                          designation: desigName,
-                                          designationId: desigId,
-                                        };
-                                      }
-                                      return {
-                                        ...prev,
+                                </Form.Select>
+                              ) : (
+                                <Form.Control
+                                  type="text"
+                                  readOnly
+                                  disabled
+                                  value={`${creatorBranch?.branchName || "Assigned Branch"}${creatorBranch?.branchCode ? ` · ${creatorBranch.branchCode}` : ""}`}
+                                />
+                              )}
+                            </Form.Group>
+
+                            <Form.Group controlId="onb-department">
+                              <Form.Label>
+                                Department {orgPolicy.requireDepartmentOnOnboarding && <span className="text-danger">*</span>}
+                              </Form.Label>
+                              <Form.Select
+                                value={matchedDeptOption?._id || ""}
+                                disabled={loadingBranchMasters || stepDepartments.length === 0}
+                                isInvalid={Boolean(formErrors.department || formErrors[`prof_department_${idx}`])}
+                                onChange={(e) => {
+                                  const selectedId = e.target.value;
+                                  setBranchDeptMismatchWarning("");
+                                  const selectedDept = stepDepartments.find((d) => String(d._id) === String(selectedId));
+                                  const deptName = selectedDept ? (selectedDept.departmentName || selectedDept.name || "") : "";
+                                  const deptId = selectedDept?._id || "";
+                                  setFormData((prev) => {
+                                    const eligibleDesigs = (selectedId ? getFilteredBranchDesignations(selectedId) : branchDesignations)
+                                      .filter((des) => matchesTargetBranch(des, effectiveBranchId));
+                                    const keepDesig = eligibleDesigs.some(
+                                      (des) =>
+                                        (prev.designationId && String(des._id) === String(prev.designationId)) ||
+                                        (!prev.designationId && prev.designation && (des.designationName || des.name) === prev.designation)
+                                    );
+                                    const nextDesigId = keepDesig ? prev.designationId : "";
+                                    const nextDesigName = keepDesig ? prev.designation : "";
+                                    const arr = [...(prev.professional || [])];
+                                    if (arr[idx]) {
+                                      arr[idx] = {
+                                        ...arr[idx],
+                                        department: deptName,
+                                        departmentId: deptId,
+                                        designation: nextDesigName,
+                                        designationId: nextDesigId,
+                                      };
+                                    }
+                                    return {
+                                      ...prev,
+                                      department: deptName,
+                                      departmentId: deptId,
+                                      designation: nextDesigName,
+                                      designationId: nextDesigId,
+                                      professional: arr,
+                                    };
+                                  });
+                                  setFormErrors((prev) => ({
+                                    ...prev,
+                                    department: "",
+                                    designation: "",
+                                    [`prof_department_${idx}`]: "",
+                                    [`prof_designation_${idx}`]: "",
+                                  }));
+                                }}
+                              >
+                                <option value="">
+                                  {loadingBranchMasters
+                                    ? "Loading departments..."
+                                    : stepDepartments.length === 0
+                                    ? "No departments"
+                                    : "Select department"}
+                                </option>
+                                {stepDepartments.map((dept) => {
+                                  const deptName = dept.departmentName || dept.name;
+                                  return (
+                                    <option key={dept._id} value={dept._id}>
+                                      {deptName}
+                                      {dept.departmentCode ? ` (${dept.departmentCode})` : ""}
+                                    </option>
+                                  );
+                                })}
+                              </Form.Select>
+                              {!loadingBranchMasters && activeOnboardingBranchId && stepDepartments.length === 0 && (
+                                <Form.Text className="text-muted d-block mt-1 extra-small">
+                                  None yet &middot;{" "}
+                                  <button type="button" className="btn btn-link btn-sm p-0 align-baseline extra-small" onClick={() => navigate("/organisation")}>
+                                    Add in Organization
+                                  </button>
+                                </Form.Text>
+                              )}
+                              {branchDeptMismatchWarning && !formErrors.department && !formErrors[`prof_department_${idx}`] && (
+                                <Form.Text className="text-warning d-block mt-1 fw-medium extra-small">
+                                  {branchDeptMismatchWarning}
+                                </Form.Text>
+                              )}
+                              {(formErrors.department || formErrors[`prof_department_${idx}`]) && (
+                                <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                                  {formErrors.department || formErrors[`prof_department_${idx}`]}
+                                </Form.Control.Feedback>
+                              )}
+                            </Form.Group>
+
+                            <Form.Group controlId="onb-designation">
+                              <Form.Label>
+                                Designation {orgPolicy.requireDesignationOnOnboarding && <span className="text-danger">*</span>}
+                              </Form.Label>
+                              <Form.Select
+                                value={matchedDesigOption?._id || ""}
+                                disabled={loadingBranchMasters || branchFilteredDesignations.length === 0}
+                                isInvalid={Boolean(formErrors.designation || formErrors[`prof_designation_${idx}`])}
+                                onChange={(e) => {
+                                  const selectedId = e.target.value;
+                                  const selectedDesig = branchFilteredDesignations.find((d) => String(d._id) === String(selectedId));
+                                  const desigName = selectedDesig ? (selectedDesig.designationName || selectedDesig.name || "") : "";
+                                  const desigId = selectedDesig?._id || "";
+                                  setFormData((prev) => {
+                                    const arr = [...(prev.professional || [])];
+                                    if (arr[idx]) {
+                                      arr[idx] = {
+                                        ...arr[idx],
                                         designation: desigName,
                                         designationId: desigId,
-                                        professional: arr,
                                       };
-                                    });
-                                    setFormErrors((prev) => ({
+                                    }
+                                    return {
                                       ...prev,
-                                      designation: "",
-                                      [`prof_designation_${idx}`]: "",
-                                    }));
-                                  }}
-                                >
-                                  <option value="">
-                                    {loadingBranchMasters
-                                      ? "Loading designations..."
-                                      : branchFilteredDesignations.length === 0
-                                      ? "No designations configured"
-                                      : "Select Designation"}
+                                      designation: desigName,
+                                      designationId: desigId,
+                                      professional: arr,
+                                    };
+                                  });
+                                  setFormErrors((prev) => ({
+                                    ...prev,
+                                    designation: "",
+                                    [`prof_designation_${idx}`]: "",
+                                  }));
+                                }}
+                              >
+                                <option value="">
+                                  {loadingBranchMasters
+                                    ? "Loading designations..."
+                                    : branchFilteredDesignations.length === 0
+                                    ? "No designations"
+                                    : "Select designation"}
+                                </option>
+                                {branchFilteredDesignations.map((desig) => {
+                                  const desigName = desig.designationName || desig.name;
+                                  return (
+                                    <option key={desig._id} value={desig._id}>
+                                      {desigName}
+                                      {desig.designationCode ? ` (${desig.designationCode})` : ""}
+                                    </option>
+                                  );
+                                })}
+                              </Form.Select>
+                              {!loadingBranchMasters && activeOnboardingBranchId && branchFilteredDesignations.length === 0 && (
+                                <Form.Text className="text-muted d-block mt-1 extra-small">
+                                  None yet &middot;{" "}
+                                  <button type="button" className="btn btn-link btn-sm p-0 align-baseline extra-small" onClick={() => navigate("/organisation")}>
+                                    Add in Organization
+                                  </button>
+                                </Form.Text>
+                              )}
+                              {(formErrors.designation || formErrors[`prof_designation_${idx}`]) && (
+                                <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                                  {formErrors.designation || formErrors[`prof_designation_${idx}`]}
+                                </Form.Control.Feedback>
+                              )}
+                            </Form.Group>
+
+                            <Form.Group controlId="onb-roleId">
+                              <Form.Label>
+                                Role <span className="text-danger">*</span>
+                              </Form.Label>
+                              <Form.Select
+                                value={formData.roleId || ""}
+                                isInvalid={Boolean(formErrors.roleId || formErrors[`prof_role_${idx}`])}
+                                onChange={(e) => {
+                                  setFormData({ ...formData, roleId: e.target.value });
+                                  if (formErrors.roleId || formErrors[`prof_role_${idx}`]) {
+                                    setFormErrors((p) => ({ ...p, roleId: "", [`prof_role_${idx}`]: "" }));
+                                  }
+                                }}
+                              >
+                                <option value="">Select role</option>
+                                {assignableRoles.map((role) => (
+                                  <option key={role._id} value={role._id}>{role.roleName}</option>
+                                ))}
+                              </Form.Select>
+                              {(formErrors.roleId || formErrors[`prof_role_${idx}`]) && (
+                                <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                                  {formErrors.roleId || formErrors[`prof_role_${idx}`]}
+                                </Form.Control.Feedback>
+                              )}
+                            </Form.Group>
+
+                            <Form.Group controlId="onb-employmentType">
+                              <Form.Label>
+                                Employment type <span className="text-danger">*</span>
+                              </Form.Label>
+                              <Form.Select
+                                value={prof.employmentType || formData.employmentType || ""}
+                                isInvalid={Boolean(formErrors.employmentType)}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  const arr = [...formData.professional];
+                                  arr[idx].employmentType = val;
+                                  setFormData({ ...formData, employmentType: val, professional: arr });
+                                  if (formErrors.employmentType) {
+                                    setFormErrors((p) => ({ ...p, employmentType: "" }));
+                                  }
+                                }}
+                              >
+                                <option value="">Select employment type</option>
+                                {employmentTypes.map((t) => (
+                                  <option key={t.value} value={t.value}>
+                                    {t.label}
                                   </option>
-                                  {branchFilteredDesignations.map((desig) => {
-                                    const desigName = desig.designationName || desig.name;
-                                    return (
-                                      <option key={desig._id} value={desig._id}>
-                                        {desigName}
-                                        {desig.designationCode ? ` (${desig.designationCode})` : ""}
-                                      </option>
-                                    );
-                                  })}
-                                </Form.Select>
-                                {!loadingBranchMasters && activeOnboardingBranchId && branchDesignations.length === 0 && (
-                                  <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
-                                    No designations configured for this branch yet — add them under Organization -&gt; Designations
-                                  </Form.Text>
-                                )}
-                                {!loadingBranchMasters && activeOnboardingBranchId && branchDesignations.length > 0 && branchFilteredDesignations.length === 0 && (
-                                  <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
-                                    No designations configured for this department yet — add them under Organization -&gt; Designations
-                                  </Form.Text>
-                                )}
-                                {(formErrors.designation || formErrors[`prof_designation_${idx}`]) && (
-                                  <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                                    {formErrors.designation || formErrors[`prof_designation_${idx}`]}
-                                  </Form.Control.Feedback>
-                                )}
-                              </Form.Group>
-                            </Col>
-                          </Row>
+                                ))}
+                              </Form.Select>
+                              {formErrors.employmentType && (
+                                <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                                  {formErrors.employmentType}
+                                </Form.Control.Feedback>
+                              )}
+                            </Form.Group>
 
-                          {/* Row 2 (3 equal cols): Role / Position, Employment Type, Joining Date */}
-                          <Row className="g-3 mb-3">
-                            <Col md={4} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Role / Position <span className="text-danger">*</span>
-                                </Form.Label>
-                                <Form.Select
-                                  size="sm"
-                                  value={formData.roleId || ""}
-                                  isInvalid={Boolean(formErrors.roleId || formErrors[`prof_role_${idx}`])}
-                                  onChange={(e) => {
-                                    setFormData({ ...formData, roleId: e.target.value });
-                                    if (formErrors.roleId || formErrors[`prof_role_${idx}`]) {
-                                      setFormErrors((p) => ({ ...p, roleId: "", [`prof_role_${idx}`]: "" }));
-                                    }
-                                  }}
-                                >
-                                  <option value="">Select Role</option>
-                                  {assignableRoles.map((role) => (
-                                    <option key={role._id} value={role._id}>{role.roleName}</option>
-                                  ))}
-                                </Form.Select>
-                                {(formErrors.roleId || formErrors[`prof_role_${idx}`]) && (
-                                  <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                                    {formErrors.roleId || formErrors[`prof_role_${idx}`]}
-                                  </Form.Control.Feedback>
+                            <Form.Group controlId="onb-joiningDate">
+                              <Form.Label>
+                                Joining date <span className="text-danger">*</span>
+                              </Form.Label>
+                              <Form.Control
+                                type="date"
+                                value={prof.joiningDate ? new Date(prof.joiningDate).toISOString().split("T")[0] : (formData.joiningDate ? new Date(formData.joiningDate).toISOString().split("T")[0] : "")}
+                                isInvalid={Boolean(formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`])}
+                                onChange={(e) => {
+                                  const arr = [...formData.professional];
+                                  arr[idx].joiningDate = e.target.value;
+                                  setFormData({ ...formData, joiningDate: e.target.value, professional: arr });
+                                  if (formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`]) {
+                                    setFormErrors((p) => ({ ...p, joiningDate: "", [`prof_joiningDate_${idx}`]: "", [`prof_dates_${idx}`]: "" }));
+                                  }
+                                }}
+                              />
+                              {(formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`]) && (
+                                <Form.Control.Feedback type="invalid" className="d-block extra-small">
+                                  {formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`]}
+                                </Form.Control.Feedback>
+                              )}
+                            </Form.Group>
+
+                            <Form.Group controlId="onb-workType">
+                              <Form.Label>Work type</Form.Label>
+                              <Form.Select
+                                value={deriveWorkTypeFromMember(formData)}
+                                onChange={(e) => {
+                                  const nextFields = workTypeToStoredFields(e.target.value, formData);
+                                  setFormData((prev) => ({
+                                    ...prev,
+                                    ...nextFields,
+                                  }));
+                                }}
+                              >
+                                {WORK_TYPE_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                                {deriveWorkTypeFromMember(formData) === "LEGACY_GPS" && (
+                                  <option value="LEGACY_GPS">Legacy: GPS Override</option>
                                 )}
-                              </Form.Group>
-                            </Col>
-
-                            <Col md={4} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Employment Type <span className="text-danger">*</span>
-                                </Form.Label>
-                                <Form.Select
-                                  size="sm"
-                                  value={prof.employmentType || formData.employmentType || ""}
-                                  isInvalid={Boolean(formErrors.employmentType)}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    const arr = [...formData.professional];
-                                    arr[idx].employmentType = val;
-                                    setFormData({ ...formData, employmentType: val, professional: arr });
-                                    if (formErrors.employmentType) {
-                                      setFormErrors((p) => ({ ...p, employmentType: "" }));
-                                    }
-                                  }}
-                                >
-                                  <option value="">Select Employment Type</option>
-                                  {employmentTypes.map((t) => (
-                                    <option key={t.value} value={t.value}>
-                                      {t.label}
-                                    </option>
-                                  ))}
-                                </Form.Select>
-                                {formErrors.employmentType && (
-                                  <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                                    {formErrors.employmentType}
-                                  </Form.Control.Feedback>
+                                {deriveWorkTypeFromMember(formData) === "LEGACY_IP" && (
+                                  <option value="LEGACY_IP">Legacy: IP Override</option>
                                 )}
-                              </Form.Group>
-                            </Col>
+                              </Form.Select>
+                              <Form.Text className="text-muted d-block mt-1 extra-small" title={WORK_TYPE_HELP_TEXT}>
+                                {getWorkTypeDescription(deriveWorkTypeFromMember(formData))}
+                              </Form.Text>
+                            </Form.Group>
 
-                            <Col md={4} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Joining Date <span className="text-danger">*</span>
-                                </Form.Label>
-                                <Form.Control
-                                  size="sm"
-                                  type="date"
-                                  value={prof.joiningDate ? new Date(prof.joiningDate).toISOString().split("T")[0] : (formData.joiningDate ? new Date(formData.joiningDate).toISOString().split("T")[0] : "")}
-                                  isInvalid={Boolean(formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`])}
-                                  onChange={(e) => {
-                                    const arr = [...formData.professional];
-                                    arr[idx].joiningDate = e.target.value;
-                                    setFormData({ ...formData, joiningDate: e.target.value, professional: arr });
-                                    if (formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`]) {
-                                      setFormErrors((p) => ({ ...p, joiningDate: "", [`prof_joiningDate_${idx}`]: "", [`prof_dates_${idx}`]: "" }));
-                                    }
-                                  }}
-                                />
-                                {(formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`]) && (
-                                  <Form.Control.Feedback type="invalid" className="d-block extra-small">
-                                    {formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`]}
-                                  </Form.Control.Feedback>
-                                )}
-                              </Form.Group>
-                            </Col>
-                          </Row>
+                            <Form.Group controlId="onb-shiftId">
+                              <Form.Label>Shift</Form.Label>
+                              <Form.Select
+                                value={formData.shiftId || ""}
+                                onChange={(e) => setFormData({ ...formData, shiftId: e.target.value })}
+                              >
+                                <option value="">Inherit branch default</option>
+                                {branchShifts.map((s) => (
+                                  <option key={s._id} value={s._id}>
+                                    {s.shiftName}{s.startTime && s.endTime ? ` (${s.startTime}–${s.endTime})` : ""}
+                                  </option>
+                                ))}
+                              </Form.Select>
+                            </Form.Group>
 
-                          {/* Row 2b: Member-level attendance mode & schedule overrides */}
-                          <Row className="g-3 mb-3">
-                            <Col md={6} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Work Mode
-                                </Form.Label>
-                                <Form.Select
-                                  size="sm"
-                                  value={formData.workMode || "OFFICE"}
-                                  onChange={(e) => {
-                                    const nextMode = e.target.value;
-                                    setFormData((prev) => {
-                                      if (nextMode === "FIELD") {
-                                        // Legacy onboarding flows stored attendanceMode: "NONE"
-                                        // here; Work Mode is now the source of truth and FIELD
-                                        // staff attendance is marked by manager/HR.
-                                        return { ...prev, workMode: "FIELD" };
-                                      }
-                                      return { ...prev, workMode: "OFFICE" };
-                                    });
-                                  }}
-                                >
-                                  <option value="OFFICE">Office — inherit branch attendance policy</option>
-                                  <option value="FIELD">Field — no IP / geofence lock</option>
-                                </Form.Select>
-                                <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
-                                  Office staff inherit the branch IP/geofence policy. Field employees are marked by their manager/HR.
-                                </Form.Text>
-                              </Form.Group>
-                            </Col>
-                            <Col md={6} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Attendance Verification (advanced)
-                                </Form.Label>
-                                <Form.Select
-                                  size="sm"
-                                  value={formData.attendanceMode || "INHERIT"}
-                                  onChange={(e) => {
-                                    setFormData({ ...formData, attendanceMode: e.target.value });
-                                  }}
-                                >
-                                  {ATTENDANCE_MODE_OPTIONS.map((mode) => (
-                                    <option key={mode.value} value={mode.value}>
-                                      {mode.label}
-                                    </option>
-                                  ))}
-                                </Form.Select>
-                                <Form.Text className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
-                                  Leave this on “Inherit Branch Default” unless this employee needs a specific GPS/IP override.
-                                </Form.Text>
-                              </Form.Group>
-                            </Col>
-                            <Col md={6} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Shift
-                                </Form.Label>
-                                <Form.Select
-                                  size="sm"
-                                  value={formData.shiftId || ""}
-                                  onChange={(e) => {
-                                    setFormData({ ...formData, shiftId: e.target.value });
-                                  }}
-                                >
-                                  <option value="">Inherit Branch / Org Default</option>
-                                  {branchShifts.map((s) => (
-                                    <option key={s._id} value={s._id}>
-                                      {s.shiftName}{s.startTime && s.endTime ? ` (${s.startTime}–${s.endTime})` : ""}
-                                    </option>
-                                  ))}
-                                </Form.Select>
-                              </Form.Group>
-                            </Col>
-                            <Col md={6} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Work Calendar
-                                </Form.Label>
-                                <Form.Select
-                                  size="sm"
-                                  value={formData.workCalendarId || ""}
-                                  onChange={(e) => {
-                                    setFormData({ ...formData, workCalendarId: e.target.value });
-                                  }}
-                                >
-                                  <option value="">Inherit Branch / Org Default</option>
-                                  {branchWorkCalendars.map((wc) => (
-                                    <option key={wc._id} value={wc._id}>
-                                      {wc.calendarName}{wc.calendarCode ? ` (${wc.calendarCode})` : ""}
-                                    </option>
-                                  ))}
-                                </Form.Select>
-                              </Form.Group>
-                            </Col>
-                            <Col md={6} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Holiday Calendar
-                                </Form.Label>
-                                <Form.Select
-                                  size="sm"
-                                  value={formData.holidayCalendarId || ""}
-                                  onChange={(e) => {
-                                    setFormData({ ...formData, holidayCalendarId: e.target.value });
-                                  }}
-                                >
-                                  <option value="">Inherit Branch / Org Default</option>
-                                  {branchHolidayCalendars.map((hc) => (
-                                    <option key={hc._id} value={hc._id}>
-                                      {hc.calendarName}{hc.year ? ` (${hc.year})` : ""}
-                                    </option>
-                                  ))}
-                                </Form.Select>
-                              </Form.Group>
-                            </Col>
-                          </Row>
+                            <Form.Group controlId="onb-workCalendarId">
+                              <Form.Label>Work calendar</Form.Label>
+                              <Form.Select
+                                value={formData.workCalendarId || ""}
+                                onChange={(e) => setFormData({ ...formData, workCalendarId: e.target.value })}
+                              >
+                                <option value="">Inherit branch default</option>
+                                {branchWorkCalendars.map((wc) => (
+                                  <option key={wc._id} value={wc._id}>
+                                    {wc.calendarName}{wc.calendarCode ? ` (${wc.calendarCode})` : ""}
+                                  </option>
+                                ))}
+                              </Form.Select>
+                            </Form.Group>
 
-                          {/* Row 3: Reporting Manager (Optional) */}
-                          <Row className="g-3 mb-1">
-                            <Col md={6} xs={12}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-uppercase">
-                                  Reporting Manager (Optional)
-                                </Form.Label>
-                                <Form.Select
-                                  size="sm"
-                                  value={prof.reportedTo || formData.reportingManager || ""}
-                                  onChange={(e) => {
-                                    const arr = [...formData.professional];
-                                    arr[idx].reportedTo = e.target.value;
-                                    setFormData({ ...formData, reportingManager: e.target.value, professional: arr });
-                                  }}
-                                >
-                                  <option value="">Select Reporting Manager</option>
-                                  {branchReportingManagers.map((emp) => {
-                                    return (
-                                      <option key={emp._id || emp.id} value={emp._id || emp.id}>
-                                        {formatEmployeeOptionLabel(emp)}
-                                      </option>
-                                    );
-                                  })}
-                                </Form.Select>
-                              </Form.Group>
-                            </Col>
-                          </Row>
+                            <Form.Group controlId="onb-holidayCalendarId">
+                              <Form.Label>Holiday calendar</Form.Label>
+                              <Form.Select
+                                value={formData.holidayCalendarId || ""}
+                                onChange={(e) => setFormData({ ...formData, holidayCalendarId: e.target.value })}
+                              >
+                                <option value="">Inherit branch default</option>
+                                {branchHolidayCalendars.map((hc) => (
+                                  <option key={hc._id} value={hc._id}>
+                                    {hc.calendarName}{hc.year ? ` (${hc.year})` : ""}
+                                  </option>
+                                ))}
+                              </Form.Select>
+                            </Form.Group>
 
-                          {/* Document Upload Box (Matching Education / SSLC Style) */}
-                          <div className="mt-3 pt-2 border-top">
-                            <DocumentUploadBox
-                              label={`UPLOAD ${(prof.docType ? prof.docType.replace(/_/g, " ") : "DOCUMENT")} (OPTIONAL)`}
-                              docUrl={prof.docUrl || prof.documentUrl}
-                              file={prof.docFile}
-                              onFileChange={(file) => {
-                                const arr = [...formData.professional];
-                                arr[idx].docFile = file;
-                                arr[idx].docName = file.name;
-                                setFormData({ ...formData, professional: arr });
-                                if (formErrors[`currentCompanyDoc_${idx}`]) {
-                                  setFormErrors((prev) => ({ ...prev, [`currentCompanyDoc_${idx}`]: "" }));
-                                }
-                              }}
-                              onFileRemove={() => {
-                                const arr = [...formData.professional];
-                                arr[idx].docFile = null;
-                                arr[idx].docName = "";
-                                arr[idx].docUrl = "";
-                                setFormData({ ...formData, professional: arr });
-                              }}
-                              fieldName={`currentCompanyDoc_${idx}`}
-                              required={false}
-                              error={formErrors[`currentCompanyDoc_${idx}`] || formErrors[`prof_doc_${idx}`]}
-                            />
+                            <Form.Group controlId="onb-reportingManager">
+                              <Form.Label>Reporting manager</Form.Label>
+                              <Form.Select
+                                value={formData.reportingManager ?? branchHeadId ?? prof.reportedTo ?? ""}
+                                onChange={(e) => {
+                                  const arr = [...formData.professional];
+                                  arr[idx].reportedTo = e.target.value;
+                                  setManagerTouched(true);
+                                  setFormData({ ...formData, reportingManager: e.target.value, professional: arr });
+                                }}
+                              >
+                                <option value="">Select reporting manager</option>
+                                {branchReportingManagers.map((emp) => (
+                                  <option key={emp._id || emp.id} value={emp._id || emp.id}>
+                                    {formatEmployeeOptionLabel(emp)}
+                                  </option>
+                                ))}
+                              </Form.Select>
+                              <Form.Text className="text-muted">
+                                {branchHeadId
+                                  ? "Default: branch head. Change if needed."
+                                  : "No branch head set. Choose a manager or leave empty (approvals will go to HR / approvers)."}
+                              </Form.Text>
+                            </Form.Group>
                           </div>
-                        </Card>
+
+                          <DocumentUploadBox
+                            compact
+                            label="Attach document (optional)"
+                            docUrl={prof.docUrl || prof.documentUrl}
+                            file={prof.docFile}
+                            onFileChange={(file) => {
+                              const arr = [...formData.professional];
+                              arr[idx].docFile = file;
+                              arr[idx].docName = file.name;
+                              setFormData({ ...formData, professional: arr });
+                              if (formErrors[`currentCompanyDoc_${idx}`]) {
+                                setFormErrors((prev) => ({ ...prev, [`currentCompanyDoc_${idx}`]: "" }));
+                              }
+                            }}
+                            onFileRemove={() => {
+                              const arr = [...formData.professional];
+                              arr[idx].docFile = null;
+                              arr[idx].docName = "";
+                              arr[idx].docUrl = "";
+                              setFormData({ ...formData, professional: arr });
+                            }}
+                            fieldName={`currentCompanyDoc_${idx}`}
+                            required={false}
+                            error={formErrors[`currentCompanyDoc_${idx}`] || formErrors[`prof_doc_${idx}`]}
+                          />
+                        </div>
                       );
                     })}
                   </div>
@@ -7180,9 +7683,74 @@ function HrOnboarding() {
                   const isDiplomaActive = expandedEduSections.diploma || hasDiplomaEduData;
                   const isPgActive = expandedEduSections.pg || hasPgEduData;
                   const isPhdActive = expandedEduSections.phd || hasPhdEduData;
+                  const eduSectionMandatory = isSectionMandatory("education");
+                  const liveEduValidation = validateEducationForm(formData, {
+                    isMandatory: eduSectionMandatory,
+                  });
+                  const visibleLiveEduErrors = {};
+                  if (attemptedSections.education || hasSslcData) {
+                    Object.entries(liveEduValidation.fieldErrors || {}).forEach(([k, v]) => {
+                      if (k.startsWith("sslc")) visibleLiveEduErrors[k] = v;
+                    });
+                  }
+                  if (attemptedSections.education || hasHscData) {
+                    Object.entries(liveEduValidation.fieldErrors || {}).forEach(([k, v]) => {
+                      if (k.startsWith("hsc")) visibleLiveEduErrors[k] = v;
+                    });
+                  }
+                  if (attemptedSections.education || hasItiEduData) {
+                    Object.entries(liveEduValidation.fieldErrors || {}).forEach(([k, v]) => {
+                      if (k.startsWith("iti")) visibleLiveEduErrors[k] = v;
+                    });
+                  }
+                  if (attemptedSections.education || hasDiplomaEduData) {
+                    Object.entries(liveEduValidation.fieldErrors || {}).forEach(([k, v]) => {
+                      if (k.startsWith("diploma")) visibleLiveEduErrors[k] = v;
+                    });
+                  }
+                  if (attemptedSections.education || hasUgData) {
+                    Object.entries(liveEduValidation.fieldErrors || {}).forEach(([k, v]) => {
+                      if (k.startsWith("ug")) visibleLiveEduErrors[k] = v;
+                    });
+                  }
+                  if (attemptedSections.education || hasPgEduData) {
+                    Object.entries(liveEduValidation.fieldErrors || {}).forEach(([k, v]) => {
+                      if (k.startsWith("pg")) visibleLiveEduErrors[k] = v;
+                    });
+                  }
+                  if (attemptedSections.education || hasPhdEduData) {
+                    Object.entries(liveEduValidation.fieldErrors || {}).forEach(([k, v]) => {
+                      if (k.startsWith("phd")) visibleLiveEduErrors[k] = v;
+                    });
+                  }
+                  const effectiveEduErrors = { ...visibleLiveEduErrors, ...formErrors };
 
                   return (
                     <div>
+                      <div className="onboarding-compact-step-header">
+                        <div className="d-flex align-items-center gap-2.5 min-w-0">
+                          <span className="onboarding-step-icon-dot">
+                            <FaGraduationCap size={15} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="d-flex align-items-center gap-2">
+                              <h5 className="onboarding-step-title mb-0">Education History</h5>
+                              {!eduSectionMandatory && (
+                                <span className="onboarding-section-optional-tag">Optional</span>
+                              )}
+                            </div>
+                            <div className="extra-small text-muted">
+                              {eduSectionMandatory
+                                ? "Add at least one complete qualification and optional certificates"
+                                : "Add school, diploma or degree records if applicable"}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="onboarding-step-plain-indicator">
+                          Step {getStepNumberById("education")} of {formTabs.length}
+                        </span>
+                      </div>
+
                       {/* Education Summary Banner */}
                       <EducationSummary
                         highestQualification={liveHighestQualification}
@@ -7211,50 +7779,55 @@ function HrOnboarding() {
                       />
 
                       {/* Academic Qualifications Section */}
-                      <div className="mb-4">
-                          <div className="mb-3">
-                            <h6 className="fw-bold mb-0 text-dark d-flex align-items-center gap-2">
-                              <FaGraduationCap className="text-primary" /> Academic Qualifications
-                            </h6>
-                            <span className="extra-small text-muted">
-                              Core formal schooling (SSLC, HSC, UG) and technical/advanced qualifications.
-                            </span>
-                          </div>
+                      <div className="mb-3">
+                          {formErrors.education && (
+                            <Alert variant="danger" className="extra-small py-2 px-3 rounded-3 mb-3">
+                              {formErrors.education}
+                            </Alert>
+                          )}
+
+                          {liveEduValidation.warnings.length > 0 && (
+                            <Alert variant="warning" className="extra-small py-2 px-3 rounded-3 mb-3">
+                              {liveEduValidation.warnings.map((w, idx) => (
+                                <div key={idx}>{w}</div>
+                              ))}
+                            </Alert>
+                          )}
 
                           {/* 1. SSLC Section */}
                           <SSLCSection
                             data={formData}
                             onChange={handleEduFieldChange}
-                            errors={formErrors}
+                            errors={effectiveEduErrors}
                             file={formData.sslcDocumentFile}
                             docUrl={formData.sslcDocumentUrl || formData.sslcDocument}
                             onFileChange={(f) => handleEduFileChange("sslcDocument", f)}
                             onFileRemove={() => handleEduFileRemove("sslcDocument")}
-                            isMandatory={isSectionMandatory("education")}
+                            isMandatory={false}
                           />
 
                           {/* 2. HSC Section */}
                           <HSCSection
                             data={formData}
                             onChange={handleEduFieldChange}
-                            errors={formErrors}
+                            errors={effectiveEduErrors}
                             file={formData.hscDocumentFile}
                             docUrl={formData.hscDocumentUrl || formData.hscDocument}
                             onFileChange={(f) => handleEduFileChange("hscDocument", f)}
                             onFileRemove={() => handleEduFileRemove("hscDocument")}
-                            isMandatory={isSectionMandatory("education")}
+                            isMandatory={false}
                           />
 
                           {/* 3. Undergraduate (UG) Section */}
                           <UGSection
                             data={formData}
                             onChange={handleEduFieldChange}
-                            errors={formErrors}
+                            errors={effectiveEduErrors}
                             file={formData.ugDocumentFile}
                             docUrl={formData.ugDocumentUrl || formData.ugDocument}
                             onFileChange={(f) => handleEduFileChange("ugDocument", f)}
                             onFileRemove={() => handleEduFileRemove("ugDocument")}
-                            isMandatory={isSectionMandatory("education")}
+                            isMandatory={false}
                           />
 
                           {/* Additional & Higher Qualifications (Shown when added or contains data) */}
@@ -7275,7 +7848,7 @@ function HrOnboarding() {
                               <ITISection
                                 data={formData}
                                 onChange={handleEduFieldChange}
-                                errors={formErrors}
+                                errors={effectiveEduErrors}
                                 file={formData.itiDocumentFile}
                                 docUrl={formData.itiDocumentUrl || formData.itiDocument}
                                 onFileChange={(f) => handleEduFileChange("itiDocument", f)}
@@ -7293,7 +7866,7 @@ function HrOnboarding() {
                               <DiplomaSection
                                 data={formData}
                                 onChange={handleEduFieldChange}
-                                errors={formErrors}
+                                errors={effectiveEduErrors}
                                 file={formData.diplomaDocumentFile}
                                 docUrl={formData.diplomaDocumentUrl || formData.diplomaDocument}
                                 onFileChange={(f) => handleEduFileChange("diplomaDocument", f)}
@@ -7311,7 +7884,7 @@ function HrOnboarding() {
                               <PGSection
                                 data={formData}
                                 onChange={handleEduFieldChange}
-                                errors={formErrors}
+                                errors={effectiveEduErrors}
                                 file={formData.pgDocumentFile}
                                 docUrl={formData.pgDocumentUrl || formData.pgDocument}
                                 onFileChange={(f) => handleEduFileChange("pgDocument", f)}
@@ -7329,7 +7902,7 @@ function HrOnboarding() {
                               <PhDSection
                                 data={formData}
                                 onChange={handleEduFieldChange}
-                                errors={formErrors}
+                                errors={effectiveEduErrors}
                                 file={formData.phdDocumentFile}
                                 docUrl={formData.phdDocumentUrl || formData.phdDocument}
                                 onFileChange={(f) => handleEduFileChange("phdDocument", f)}
@@ -7477,44 +8050,29 @@ function HrOnboarding() {
                   );
                 })()}
 
-                {/* Tab 8: Work Experience & Document Uploads */}
+                {/* Work Experience & Document Uploads */}
                 {activeFormTab === "experience" && (
                   <div>
-                    {/* ── Step 8 Header & Fresher Toggle ── */}
-                    <div
-                      className="onboarding-unified-step-header mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 rounded-3"
-                      style={{
-                        background: "var(--color-surface, #FFFFFF)",
-                        border: "1px solid var(--ink-border, #E2E8F0)",
-                      }}
-                    >
-                      <div className="d-flex align-items-center gap-3">
-                        <div
-                          className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
-                          style={{
-                            width: "42px",
-                            height: "42px",
-                            background: "#F1F5F9",
-                            color: "#475569",
-                            border: "1px solid var(--ink-border, #E2E8F0)",
-                          }}
-                        >
-                          <FaBriefcase size={18} />
-                        </div>
-                        <div>
+                    <div className="onboarding-compact-step-header">
+                      <div className="d-flex align-items-center gap-2.5 min-w-0">
+                        <span className="onboarding-step-icon-dot">
+                          <FaBriefcase size={15} />
+                        </span>
+                        <div className="min-w-0">
                           <div className="d-flex align-items-center gap-2 flex-wrap">
-                            <h5 className="fw-bold mb-0 text-dark" style={{ fontSize: "16px" }}>
-                              Work Experience
-                            </h5>
+                            <h5 className="onboarding-step-title mb-0">Work Experience</h5>
+                            {!isWizardSectionRequired("experience") && (
+                              <span className="onboarding-section-optional-tag">Optional</span>
+                            )}
                             {isFresher && (
-                              <span className="onboarding-fresher-mode-badge">
+                              <span className="onboarding-section-optional-tag text-success border-success-subtle bg-success-subtle">
                                 Fresher
                               </span>
                             )}
                           </div>
-                          <span className="extra-small text-muted">
-                            Add prior employment history or mark as fresher if no prior experience
-                          </span>
+                          <div className="extra-small text-muted">
+                            Add prior employment history or mark as fresher
+                          </div>
                         </div>
                       </div>
 
@@ -7549,11 +8107,11 @@ function HrOnboarding() {
                             <span className="fresher-toggle-slider"></span>
                           </span>
                           <span className="fresher-toggle-label">
-                            Fresher (No Prior Experience)
+                            Fresher
                           </span>
                         </label>
-                        <span className="onboarding-step-badge">
-                          Step {Math.max(1, formTabs.findIndex((t) => t.id === "experience") + 1)} of {formTabs.length}
+                        <span className="onboarding-step-plain-indicator">
+                          Step {getStepNumberById("experience")} of {formTabs.length}
                         </span>
                       </div>
                     </div>
@@ -7848,12 +8406,11 @@ function HrOnboarding() {
                               </Col>
                             </Row>
 
-                            {/* Row 6: Optional Experience Document / Payslip / Relieving Letter Upload */}
-                            <div className="pt-2.5 border-top mt-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                              <div className="d-flex align-items-center gap-2">
-                                <span className="extra-small text-muted fw-semibold">Attached Document:</span>
+                            {/* Row 6: Compact Experience Document Upload with drag & drop */}
+                            <div className="pt-2 border-top mt-2 d-flex flex-column gap-2">
+                              <div className="d-flex align-items-center gap-2 flex-wrap">
+                                <span className="extra-small text-muted fw-medium">Document type</span>
                                 <Form.Select
-                                  size="sm"
                                   className="onboarding-col-w220-sm"
                                   value={exp.docType || "EXPERIENCE_LETTER"}
                                   onChange={(e) => {
@@ -7869,47 +8426,28 @@ function HrOnboarding() {
                                   <option value="OTHER">Other Credential</option>
                                 </Form.Select>
                               </div>
-                              <div className="d-flex align-items-center gap-2 flex-wrap">
-                                {(exp.experienceLetterUrl || exp.payslipUrl || exp.relievingLetterUrl || exp.documentUrl) && (
-                                  <a
-                                    href={exp.experienceLetterUrl || exp.payslipUrl || exp.relievingLetterUrl || exp.documentUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="btn btn-outline-primary btn-sm py-1 px-3 extra-small rounded-pill fw-semibold d-inline-flex align-items-center gap-1"
-                                  >
-                                    <FaEye size={11} /> View Current
-                                  </a>
-                                )}
-                                <label className={`onboarding-doc-upload-btn mb-0 ${exp.experienceDocName ? "uploaded" : ""}`}>
-                                  <span className="onboarding-doc-upload-icon-wrap">
-                                    {exp.experienceDocName ? <FaCheck size={10} /> : <FaFileUpload size={11} />}
-                                  </span>
-                                  <span>
-                                    {exp.experienceDocName ? (
-                                      <>
-                                        <span className="fw-bold">{exp.experienceDocName}</span>
-                                        <span className="extra-small text-muted ms-1">(Change)</span>
-                                      </>
-                                    ) : (
-                                      "Choose Document File (Optional)"
-                                    )}
-                                  </span>
-                                  <input
-                                    type="file"
-                                    accept=".pdf,.png,.jpg,.jpeg"
-                                    hidden
-                                    onChange={(e) => {
-                                      const file = e.target.files?.[0];
-                                      if (file) {
-                                        const arr = [...formData.experience];
-                                        arr[idx].experienceDocFile = file;
-                                        arr[idx].experienceDocName = file.name;
-                                        setFormData({ ...formData, experience: arr });
-                                      }
-                                    }}
-                                  />
-                                </label>
-                              </div>
+                              <DocumentUploadBox
+                                compact
+                                label="Attach document (optional)"
+                                docUrl={exp.experienceLetterUrl || exp.payslipUrl || exp.relievingLetterUrl || exp.documentUrl}
+                                file={exp.experienceDocFile}
+                                onFileChange={(file) => {
+                                  const arr = [...formData.experience];
+                                  arr[idx].experienceDocFile = file;
+                                  arr[idx].experienceDocName = file.name;
+                                  setFormData({ ...formData, experience: arr });
+                                }}
+                                onFileRemove={() => {
+                                  const arr = [...formData.experience];
+                                  arr[idx].experienceDocFile = null;
+                                  arr[idx].experienceDocName = "";
+                                  arr[idx].experienceLetterUrl = "";
+                                  arr[idx].documentUrl = "";
+                                  setFormData({ ...formData, experience: arr });
+                                }}
+                                fieldName={`experienceDoc_${idx}`}
+                                required={false}
+                              />
                             </div>
                           </Card>
                         ))}
@@ -7918,22 +8456,32 @@ function HrOnboarding() {
                   </div>
                 )}
 
-                {/* Tab 5: Address */}
+                {/* Residential Address */}
                 {activeFormTab === "address" && (
                   <div>
-                    <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                      <div className="d-flex align-items-center gap-2">
-                        <h6 className="fw-bold mb-0 text-dark">Residential & Correspondence Addresses</h6>
-                        <Badge
-                          bg={isSectionMandatory("address") ? "danger-subtle" : "secondary-subtle"}
-                          className={`${isSectionMandatory("address") ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
-                        >
-                          {isSectionMandatory("address") ? "Mandatory" : "Optional"}
-                        </Badge>
+                    <div className="onboarding-compact-step-header">
+                      <div className="d-flex align-items-center gap-2.5 min-w-0">
+                        <span className="onboarding-step-icon-dot">
+                          <FaHome size={15} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="d-flex align-items-center gap-2">
+                            <h5 className="onboarding-step-title mb-0">Residential Address</h5>
+                            {!isSectionMandatory("address") && (
+                              <span className="onboarding-section-optional-tag">Optional</span>
+                            )}
+                          </div>
+                          <div className="extra-small text-muted">Permanent and current correspondence addresses</div>
+                        </div>
                       </div>
-                      <Button variant="outline-success" size="sm" className="rounded-pill px-3 extra-small" onClick={addAddressRow}>
-                        <FaPlus className="me-1" /> Add Another Address
-                      </Button>
+                      <div className="d-flex align-items-center gap-3">
+                        <Button variant="outline-secondary" size="sm" className="extra-small py-1 px-2.5" onClick={addAddressRow}>
+                          <FaPlus size={10} className="me-1" /> Add address
+                        </Button>
+                        <span className="onboarding-step-plain-indicator">
+                          Step {getStepNumberById("address")} of {formTabs.length}
+                        </span>
+                      </div>
                     </div>
 
                     {formData.addresses.map((addr, idx) => (
@@ -8120,6 +8668,25 @@ function HrOnboarding() {
                 {/* Tab: Compensation */}
                 {activeFormTab === "compensation" && (
                   <div>
+                    <div className="onboarding-compact-step-header">
+                      <div className="d-flex align-items-center gap-2.5 min-w-0">
+                        <span className="onboarding-step-icon-dot">
+                          <FaMoneyBillWave size={15} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="d-flex align-items-center gap-2">
+                            <h5 className="onboarding-step-title mb-0">Salary Structure</h5>
+                            {!isSectionMandatory("salary") && (
+                              <span className="onboarding-section-optional-tag">Optional</span>
+                            )}
+                          </div>
+                          <div className="extra-small text-muted">Annual CTC, allowances, stipend or engagement compensation</div>
+                        </div>
+                      </div>
+                      <span className="onboarding-step-plain-indicator">
+                        Step {getStepNumberById("compensation")} of {formTabs.length}
+                      </span>
+                    </div>
                     <CompensationCard
                       data={formData}
                       errors={formErrors}
@@ -8154,16 +8721,42 @@ function HrOnboarding() {
                   </div>
                 )}
 
-                {/* Tab 6: Documents, Bank & Statutory UI */}
+                {/* Bank, Statutory & Identity */}
                 {activeFormTab === "documents" && (
                   <div>
+                    <div className="onboarding-compact-step-header">
+                      <div className="d-flex align-items-center gap-2.5 min-w-0">
+                        <span className="onboarding-step-icon-dot">
+                          <FaUniversity size={15} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="d-flex align-items-center gap-2">
+                            <h5 className="onboarding-step-title mb-0">Bank &amp; Statutory</h5>
+                            {!isSectionMandatory("bankStatutory") && (
+                              <span className="onboarding-section-optional-tag">Optional</span>
+                            )}
+                          </div>
+                          <div className="extra-small text-muted">Identity proofs, bank disbursement details, UAN and ESI</div>
+                        </div>
+                      </div>
+                      <span className="onboarding-step-plain-indicator">
+                        Step {getStepNumberById("documents")} of {formTabs.length}
+                      </span>
+                    </div>
+                    {formData.piiMasked && (
+                      <Alert variant="secondary" className="extra-small py-2 px-3 rounded-3 mb-3 d-flex align-items-center gap-2">
+                        <FaLock className="flex-shrink-0" />
+                        <span>Hidden: you don&apos;t have permission to view. Masked values are read-only and will not be modified on save.</span>
+                      </Alert>
+                    )}
                     {/* Document Overview Summary Banner */}
-                    <DocumentSummary docData={formData} />
+                    <DocumentSummary docData={formData} piiMasked={Boolean(formData.piiMasked)} />
 
                     {/* 1. Identity & Government Documents */}
                     <IdentityDetailsCard
                       data={formData}
-                      isEditMode={true}
+                      isEditMode={!formData.piiMasked}
+                      piiMasked={Boolean(formData.piiMasked)}
                       errors={formErrors}
                       isMandatory={isSectionMandatory("bankStatutory")}
                       onChange={(field, val) => setFormData((prev) => ({ ...prev, [field]: val }))}
@@ -8218,7 +8811,9 @@ function HrOnboarding() {
                     ) : (
                       <BankDetailsCard
                         data={formData}
-                        isEditMode={true}
+                        isEditMode={!formData.piiMasked}
+                        piiMasked={Boolean(formData.piiMasked)}
+                        compactUpload={true}
                         errors={formErrors}
                         isMandatory={isSectionMandatory("bankStatutory")}
                         onChange={(field, val) => setFormData((prev) => ({ ...prev, [field]: val }))}
@@ -8244,32 +8839,40 @@ function HrOnboarding() {
                     {/* 3. Statutory Compliance (EPF / ESI / UAN) */}
                     <StatutoryDetailsCard
                       data={formData}
-                      isEditMode={true}
+                      isEditMode={!formData.piiMasked}
+                      piiMasked={Boolean(formData.piiMasked)}
                       errors={formErrors}
                       onChange={(field, val) => setFormData((prev) => ({ ...prev, [field]: val }))}
                     />
                   </div>
                 )}
 
-                {/* Tab 7: Family & Emergency */}
+                {/* Family & Emergency */}
                 {activeFormTab === "family" && (
                   <div>
-                    <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                      <div>
-                        <div className="d-flex align-items-center gap-2">
-                          <h6 className="fw-bold mb-0 text-dark">Family Members & Emergency Contacts</h6>
-                          <Badge
-                            bg={isSectionMandatory("family") ? "danger-subtle" : "secondary-subtle"}
-                            className={`${isSectionMandatory("family") ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
-                          >
-                            {isSectionMandatory("family") ? "Mandatory" : "Optional"}
-                          </Badge>
+                    <div className="onboarding-compact-step-header">
+                      <div className="d-flex align-items-center gap-2.5 min-w-0">
+                        <span className="onboarding-step-icon-dot">
+                          <FaUsers size={15} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="d-flex align-items-center gap-2">
+                            <h5 className="onboarding-step-title mb-0">Family &amp; Emergency Contacts</h5>
+                            {!isSectionMandatory("family") && (
+                              <span className="onboarding-section-optional-tag">Optional</span>
+                            )}
+                          </div>
+                          <div className="extra-small text-muted">Primary emergency contact and family members</div>
                         </div>
-                        <span className="extra-small text-muted">Register primary emergency contacts and family dependants.</span>
                       </div>
-                      <Button variant="outline-success" size="sm" className="rounded-pill px-3 extra-small shadow-xs d-flex align-items-center gap-1" onClick={addFamilyContactRow}>
-                        <FaPlus /> Add Contact
-                      </Button>
+                      <div className="d-flex align-items-center gap-3">
+                        <Button variant="outline-secondary" size="sm" className="extra-small py-1 px-2.5 d-flex align-items-center gap-1" onClick={addFamilyContactRow}>
+                          <FaPlus size={10} /> Add contact
+                        </Button>
+                        <span className="onboarding-step-plain-indicator">
+                          Step {getStepNumberById("family")} of {formTabs.length}
+                        </span>
+                      </div>
                     </div>
 
                     {formData.familyContacts.map((contact, idx) => (
@@ -8395,7 +8998,7 @@ function HrOnboarding() {
                           <Row className="g-3">
                             <Col md={6} xs={12}>
                               <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-dark text-uppercase">Email Address (Optional)</Form.Label>
+                                <Form.Label>Email address</Form.Label>
                                 <Form.Control
                                   size="sm"
                                   type="email"
@@ -8411,7 +9014,7 @@ function HrOnboarding() {
                             </Col>
                             <Col md={6} xs={12}>
                               <Form.Group>
-                                <Form.Label className="extra-small fw-bold text-dark text-uppercase">Occupation (Optional)</Form.Label>
+                                <Form.Label>Occupation</Form.Label>
                                 <Form.Control
                                   size="sm"
                                   placeholder="Enter occupation / profession"
@@ -8431,1183 +9034,428 @@ function HrOnboarding() {
                   </div>
                 )}
 
-                {/* Tab 8: HR Onboarding Details Review & Initialize */}
-                {activeFormTab === "review" && (
-                  <div className="onboarding-review-container">
-                    {/* Top Review Header Banner */}
-                    <div className="onboarding-unified-step-header mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3 p-3.5 rounded-3 bg-light border">
-                      <div className="d-flex align-items-center gap-3">
-                        <div
-                          className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0 shadow-xs"
-                          style={{
-                            width: "50px",
-                            height: "50px",
-                            background: "#F1F5F9",
-                            border: "1px solid #CBD5E1",
-                            color: "#0F172A",
-                          }}
-                        >
-                          <FaClipboardCheck size={22} />
-                        </div>
-                        <div>
-                          <div className="d-flex align-items-center gap-2 flex-wrap">
-                            <h5 className="fw-bold mb-0 text-dark">
-                              {editingOnboardingId ? "HR Onboarding Summary & Update Review" : "HR Onboarding Summary & Verification Review"}
-                            </h5>
-                            <Badge bg="success-subtle" className="text-success border border-success-subtle rounded-pill extra-small px-2.5 py-1">
-                              {editingOnboardingId ? "● Ready to Save Changes" : "● Ready for Initialization"}
-                            </Badge>
-                          </div>
-                          <span className="extra-small text-muted d-block mt-0.5">
-                            {editingOnboardingId
-                              ? "Please review all updated candidate details, compensation, academic records, and emergency contacts before saving changes."
-                              : "Please verify all candidate profile information, academic records, compensation, statutory IDs, and emergency contacts before initiating candidate onboarding."}
+                {/* HR Onboarding Review */}
+                {activeFormTab === "review" && (() => {
+                  const missingReviewSteps = formTabs
+                    .filter((t) => t.id !== "review")
+                    .map((t) => {
+                      const shouldCheck = isWizardSectionRequired(t.id) || Boolean(hasSectionDataMap[t.id]);
+                      if (!shouldCheck) return null;
+                      const check = validateSection(t.id);
+                      if (check.isValid) return null;
+                      return {
+                        id: t.id,
+                        stepNum: getStepNumberById(t.id),
+                        label: t.sidebarLabel,
+                        reason: Object.values(check.errors)[0] || "Required details missing",
+                      };
+                    })
+                    .filter(Boolean);
+
+                  const resolvedBranchName =
+                    ((isOwnerUser
+                      ? contextBranches?.find((b) => String(b._id || b.id) === String(formData.primaryBranchId || creatorBranchId))?.branchName
+                      : creatorBranch?.branchName) ||
+                      creatorBranch?.branchName ||
+                      organization?.organizationName ||
+                      "—");
+
+                  const resolvedRoleName =
+                    assignableRoles.find((r) => String(r._id) === String(formData.roleId))?.roleName || "—";
+
+                  const resolvedManager = (() => {
+                    const mgrId = formData.reportingManager ?? formData.professional?.[0]?.reportedTo;
+                    if (!mgrId) return "Not assigned";
+                    const foundMgr = employees.find((e) => (e._id || e.id) === mgrId);
+                    return foundMgr ? `${foundMgr.firstName} ${foundMgr.lastName || ""}`.trim() : "Assigned";
+                  })();
+
+                  const eduCount = [
+                    formData.sslcSchoolName,
+                    formData.hscSchoolName,
+                    formData.itiinstituteName,
+                    formData.diplomainstitution,
+                    formData.ugInstituteName || formData.ugDegree,
+                    formData.pgInstituteName || formData.pgDegree,
+                    formData.phdInstituteName || formData.phdResearchArea,
+                  ].filter((v) => Boolean(v && String(v).trim())).length;
+
+                  const filledAddresses = (formData.addresses || []).filter((a) =>
+                    Boolean(a.addressLine1?.trim() || a.address1?.trim() || a.city?.trim() || a.state?.trim())
+                  );
+                  const primaryAddr = filledAddresses[0];
+
+                  const filledContacts = (formData.familyContacts || []).filter((c) =>
+                    Boolean(c.name?.trim() || c.phone?.trim())
+                  );
+                  const primaryContact = filledContacts[0];
+
+                  const filledExps = (formData.experience || []).filter((ex) =>
+                    Boolean(ex.companyName?.trim() || ex.prevCompany?.trim() || ex.designation?.trim())
+                  );
+
+                  const compObj = formData.compensation || {};
+                  const compType = compObj.compensationType || formData.compensationType || (isCandidateUnpaidForm ? "UNPAID" : "SALARY");
+
+                  const profDoc = formData.professional?.[0];
+                  const reviewCards = [
+                    {
+                      id: "personal",
+                      title: "Personal",
+                      facts: [
+                        `${formData.firstName || "—"} ${formData.lastName || ""}`.trim(),
+                        formData.email || "No email",
+                        `${formData.countryCode || "+91"} ${formData.mobileNo || "—"} · ${formData.gender || "—"}`,
+                      ],
+                    },
+                    {
+                      id: "professional",
+                      title: "Company & Role",
+                      facts: [
+                        `${resolvedBranchName} · ${resolvedRoleName}`,
+                        `${formData.department || "No dept"} · ${formData.designation || "No desig"}`,
+                        `${formData.employmentType || "—"} · Join ${formData.joiningDate ? new Date(formData.joiningDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"} · Mgr: ${resolvedManager}`,
+                      ],
+                      preview: profDoc?.docFile || profDoc?.docUrl ? { fileOrUrl: profDoc.docFile || profDoc.docUrl, label: profDoc.docName || "Document" } : null,
+                    },
+                    {
+                      id: "compensation",
+                      title: "Salary",
+                      facts: isCandidateUnpaidForm
+                        ? ["Unpaid engagement", "Payroll deductions exempted", "—"]
+                        : [
+                            `Type: ${compType}`,
+                            compType === "STIPEND"
+                              ? `Stipend: ₹ ${Number(compObj.stipendAmount || 0).toLocaleString("en-IN")}/mo`
+                              : compType === "CONTRACT_PAYMENT" || compType === "CONTRACT"
+                              ? `Rate: ₹ ${Number(compObj.contractRate || 0).toLocaleString("en-IN")}`
+                              : `Annual CTC: ₹ ${Number(compObj.annualCtc || formData.compensationAmount || 0).toLocaleString("en-IN")}`,
+                            compType === "SALARY"
+                              ? `Monthly gross: ₹ ${Number(compObj.monthlyGross || 0).toLocaleString("en-IN")}`
+                              : `Effective: ${compObj.effectiveDate || "Joining date"}`,
+                          ],
+                    },
+                    {
+                      id: "documents",
+                      title: "Bank & Statutory",
+                      facts: formData.piiMasked
+                        ? ["Hidden: you don't have permission to view", `Bank: ${formData.bankName || "—"}`, `Aadhaar/PAN masked`]
+                        : [
+                            `${formData.bankName || "Bank not added"} · A/C ${formData.accountNo || "—"}`,
+                            `IFSC: ${formData.ifsc || "—"} · PAN: ${formData.panNo || "—"}`,
+                            `Aadhaar: ${formData.aadhaarNo || "—"}${formData.uanNo ? ` · UAN: ${formData.uanNo}` : ""}`,
+                          ],
+                      preview: formData.passbookFile || formData.passbookUrl ? { fileOrUrl: formData.passbookFile || formData.passbookUrl, label: "Passbook" } : null,
+                    },
+                    {
+                      id: "address",
+                      title: "Address",
+                      facts: primaryAddr
+                        ? [
+                            primaryAddr.addressLine1 || primaryAddr.address1 || "—",
+                            `${primaryAddr.city || ""}${primaryAddr.state ? `, ${primaryAddr.state}` : ""} ${primaryAddr.pincode || ""}`.trim() || "—",
+                            `${filledAddresses.length} address${filledAddresses.length !== 1 ? "es" : ""} added`,
+                          ]
+                        : ["Not added", "No residential address entered", "Optional"],
+                    },
+                    {
+                      id: "family",
+                      title: "Family & Emergency",
+                      facts: primaryContact
+                        ? [
+                            `${primaryContact.name || "—"} (${primaryContact.relationship || "Contact"})`,
+                            primaryContact.phone || "No phone",
+                            `${filledContacts.length} contact${filledContacts.length !== 1 ? "s" : ""} registered`,
+                          ]
+                        : ["Not added", "No emergency contact entered", "Optional"],
+                    },
+                    {
+                      id: "education",
+                      title: "Education",
+                      facts: eduCount > 0
+                        ? [
+                            `${eduCount} qualification${eduCount !== 1 ? "s" : ""} entered`,
+                            formData.ugDegree ? `UG: ${formData.ugDegree}` : formData.hscSchoolName ? `HSC: ${formData.hscSchoolName}` : `SSLC: ${formData.sslcSchoolName || "—"}`,
+                            formData.ugYearOfPassing || formData.hscYearOfPassing || formData.sslcYearOfPassing || "—",
+                          ]
+                        : ["Not added", "No qualifications entered", "Optional"],
+                    },
+                    {
+                      id: "experience",
+                      title: "Experience",
+                      facts: isFresher
+                        ? ["Fresher", "No prior experience", "Optional"]
+                        : filledExps.length > 0
+                        ? [
+                            `${filledExps[0].companyName || filledExps[0].prevCompany || "Employer"}`,
+                            filledExps[0].designation || "Role not specified",
+                            `${filledExps.length} record${filledExps.length !== 1 ? "s" : ""} entered`,
+                          ]
+                        : ["Not added", "No prior experience entered", "Optional"],
+                    },
+                  ];
+
+                  const configuredReqs = (
+                    orgPolicy?.documentRequirements?.length
+                      ? orgPolicy.documentRequirements
+                      : orgDocRequirements
+                  ) || [];
+                  const existingDocs = Array.isArray(formData.existingDocuments) ? formData.existingDocuments : [];
+
+                  return (
+                    <div className="onboarding-review-container">
+                      <div className="onboarding-compact-step-header">
+                        <div className="d-flex align-items-center gap-2.5 min-w-0">
+                          <span className="onboarding-step-icon-dot">
+                            <FaClipboardCheck size={15} />
                           </span>
+                          <div className="min-w-0">
+                            <h5 className="onboarding-step-title mb-0">
+                              {editingOnboardingId ? "Review & Save Changes" : "Review & Initialize"}
+                            </h5>
+                            <div className="extra-small text-muted">
+                              Verify entered candidate details before {editingOnboardingId ? "saving changes" : "initializing onboarding"}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="onboarding-step-badge">
-                          Step {formTabs.length} of {formTabs.length}
+                        <span className="onboarding-step-plain-indicator">
+                          Step {getStepNumberById("review")} of {formTabs.length}
                         </span>
                       </div>
-                    </div>
 
-                    {/* Section 1: Candidate Personal Information */}
-                    <Card className="border shadow-xs rounded-3 mb-3.5 bg-white overflow-hidden">
-                      <Card.Header className="bg-light py-2.5 px-3 border-bottom d-flex justify-content-between align-items-center">
-                        <div className="d-flex align-items-center gap-2">
-                          <FaUser className="text-secondary" />
-                          <span className="fw-bold small text-dark">1. Personal & Basic Details</span>
-                        </div>
-                        <Button
-                          variant="outline-secondary"
-                          size="sm"
-                          className="py-0.5 px-2 extra-small rounded-pill d-flex align-items-center gap-1"
-                          onClick={() => setActiveFormTab("personal")}
-                        >
-                          <FaEdit size={11} /> Edit Section
-                        </Button>
-                      </Card.Header>
-                      <Card.Body className="p-3">
-                        <div className="d-flex flex-column flex-md-row align-items-start align-items-md-center gap-3 pb-3 border-bottom mb-3">
-                          {formData.profilePicPreview ? (
-                            <Image
-                              src={formData.profilePicPreview}
-                              roundedCircle
-                              width={58}
-                              height={58}
-                              alt="Candidate photo preview"
-                              className="object-fit-cover shadow-xs border"
-                              style={{ width: "58px", height: "58px" }}
-                            />
-                          ) : (
-                            <div
-                              className="rounded-circle d-flex align-items-center justify-content-center text-white fw-bold shadow-xs flex-shrink-0"
-                              style={{
-                                width: "58px",
-                                height: "58px",
-                                background: "var(--theme-nav-bg, #1E293B)",
-                                fontSize: "20px",
-                              }}
-                            >
-                              {(formData.firstName?.[0] || "C").toUpperCase()}
-                            </div>
-                          )}
-                          <div className="flex-grow-1">
-                            <h6 className="fw-bold text-dark mb-0.5">
-                              {formData.firstName || "—"} {formData.middleName || ""} {formData.lastName || ""}
-                            </h6>
-                            <div className="d-flex flex-wrap align-items-center gap-2 extra-small text-muted">
-                              <span className="text-dark fw-semibold">{formData.email || "No email provided"}</span>
-                              <span>•</span>
-                              <span>+91 {formData.mobileNo || "—"}</span>
-                              <span>•</span>
-                              <Badge bg="secondary-subtle" className="text-secondary border rounded-pill">
-                                {formData.gender || "Gender: —"}
-                              </Badge>
-                              <Badge bg="secondary-subtle" className="text-secondary border rounded-pill">
-                                {formData.marriageStatus || "Status: —"}
-                              </Badge>
-                            </div>
+                      {missingReviewSteps.length > 0 && (
+                        <div className="onboarding-review-missing-box mb-3" role="alert">
+                          <div className="d-flex align-items-center gap-2 fw-semibold small text-dark mb-1.5">
+                            <FaExclamationTriangle className="text-warning flex-shrink-0" size={14} />
+                            <span>Complete these required items before submitting:</span>
                           </div>
-                        </div>
-
-                        <Row className="g-2 extra-small">
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Date of Birth</span>
-                              <span className="fw-bold text-dark">
-                                {formData.dob ? new Date(formData.dob).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
-                              </span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Blood Group</span>
-                              <span className="fw-bold text-dark">{formData.bloodGroup || "—"}</span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Assigned Department</span>
-                              <span className="fw-bold text-dark">{formData.department || "—"}</span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Assigned Designation</span>
-                              <span className="fw-bold text-dark">{formData.designation || "—"}</span>
-                            </div>
-                          </Col>
-                        </Row>
-                      </Card.Body>
-                    </Card>
-
-                    {/* Section 2: Professional & Company Details */}
-                    <Card className="border shadow-xs rounded-3 mb-3.5 bg-white overflow-hidden">
-                      <Card.Header className="bg-light py-2.5 px-3 border-bottom d-flex justify-content-between align-items-center">
-                        <div className="d-flex align-items-center gap-2">
-                          <FaBuilding className="text-secondary" />
-                          <span className="fw-bold small text-dark">2. Professional & Organization Details</span>
-                        </div>
-                        <Button
-                          variant="outline-secondary"
-                          size="sm"
-                          className="py-0.5 px-2 extra-small rounded-pill d-flex align-items-center gap-1"
-                          onClick={() => setActiveFormTab("professional")}
-                        >
-                          <FaEdit size={11} /> Edit Section
-                        </Button>
-                      </Card.Header>
-                      <Card.Body className="p-3">
-                        <Row className="g-2 extra-small mb-3">
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Employment Type</span>
-                              <Badge bg="primary-subtle" className="text-primary border rounded-pill">
-                                {formData.employmentType || "FULL_TIME"}
-                              </Badge>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Date of Joining</span>
-                              <span className="fw-bold text-dark">
-                                {formData.joiningDate ? new Date(formData.joiningDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
-                              </span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Candidate Type</span>
-                              <span className={`fw-bold ${isFresher ? "text-info" : "text-primary"}`}>
-                                {isFresher ? "Fresher (No Prior Experience)" : "Experienced Professional"}
-                              </span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Reporting Manager</span>
-                              <span className="fw-bold text-dark">
-                                {(() => {
-                                  const mgrId = formData.professional?.[0]?.reportedTo;
-                                  if (!mgrId) return "Not Assigned";
-                                  const foundMgr = employees.find((e) => (e._id || e.id) === mgrId);
-                                  const mgrDesig = foundMgr && typeof foundMgr.designation === "object" && foundMgr.designation !== null
-                                    ? (foundMgr.designation.designationName || foundMgr.designation.title || foundMgr.designation.name || "Manager")
-                                    : (foundMgr?.designation || "Manager");
-                                  return foundMgr ? `${foundMgr.firstName} ${foundMgr.lastName || ""} (${mgrDesig})` : "Assigned";
-                                })()}
-                              </span>
-                            </div>
-                          </Col>
-                        </Row>
-
-                        {/* Company Records Summary */}
-                        <div className="extra-small">
-                          <span className="fw-bold text-dark d-block mb-1.5">Company & Role Records ({formData.professional?.length || 0}):</span>
-                          {formData.professional?.map((prof, idx) => (
-                            <div key={idx} className="p-2.5 rounded-2 bg-light border mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                              <div>
-                                <span className="fw-bold text-dark">{prof.companyName || "Organization"}</span>
-                                <span className="text-muted mx-1.5">•</span>
-                                <span className="text-secondary">{prof.designation || prof.role || formData.designation || "Employee"}</span>
-                                {prof.location && <span className="text-muted ms-1.5">({prof.location})</span>}
-                              </div>
-                              <div className="d-flex align-items-center gap-2">
-                                {prof.docFile || prof.docName ? (
-                                  <Button
-                                    variant="outline-primary"
-                                    size="sm"
-                                    className="py-0 px-2 extra-small rounded-pill"
-                                    onClick={() => handleOpenDocPreview(prof.docFile || prof.docUrl, prof.docName || "Offer Letter")}
-                                  >
-                                    <FaEye size={10} /> View Document
-                                  </Button>
-                                ) : (
-                                  <span className="text-muted extra-small">No document attached</span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </Card.Body>
-                    </Card>
-
-                    {/* Section 3: Educational Qualifications */}
-                    <Card className="border shadow-xs rounded-3 mb-3.5 bg-white overflow-hidden">
-                      <Card.Header className="bg-light py-2.5 px-3 border-bottom d-flex justify-content-between align-items-center">
-                        <div className="d-flex align-items-center gap-2">
-                          <FaGraduationCap className="text-secondary" />
-                          <span className="fw-bold small text-dark">3. Educational Qualifications & Certificates</span>
-                        </div>
-                        <Button
-                          variant="outline-secondary"
-                          size="sm"
-                          className="py-0.5 px-2 extra-small rounded-pill d-flex align-items-center gap-1"
-                          onClick={() => setActiveFormTab("education")}
-                        >
-                          <FaEdit size={11} /> Edit Section
-                        </Button>
-                      </Card.Header>
-                      <Card.Body className="p-3">
-                        <div className="table-responsive">
-                          <Table size="sm" bordered hover className="mb-0 extra-small align-middle">
-                            <thead className="table-light">
-                              <tr>
-                                <th>QUALIFICATION</th>
-                                <th>INSTITUTION / SCHOOL</th>
-                                <th>BOARD / STREAM</th>
-                                <th>YEAR</th>
-                                <th>SCORE</th>
-                                <th>CERTIFICATE</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {/* SSLC */}
-                              <tr>
-                                <td className="fw-bold">SSLC / 10th</td>
-                                <td>{formData.sslcSchoolName || "—"}</td>
-                                <td>{formData.sslcBoard || "State / CBSE / ICSE"}</td>
-                                <td>{formData.sslcYearOfPassing || "—"}</td>
-                                <td>{formData.sslcPercentage ? `${formData.sslcPercentage}%` : "—"}</td>
-                                <td>
-                                  {formData.sslcDocumentFile || formData.sslcDocumentUrl ? (
-                                    <Button
-                                      variant="outline-success"
-                                      size="sm"
-                                      className="py-0 px-2 extra-small rounded-pill"
-                                      onClick={() => handleOpenDocPreview(formData.sslcDocumentFile || formData.sslcDocumentUrl, "SSLC Certificate")}
-                                    >
-                                      <FaEye size={10} /> View Cert
-                                    </Button>
-                                  ) : (
-                                    <span className="text-muted">Not Attached</span>
-                                  )}
-                                </td>
-                              </tr>
-
-                              {/* HSC */}
-                              <tr>
-                                <td className="fw-bold">HSC / 12th</td>
-                                <td>{formData.hscSchoolName || "—"}</td>
-                                <td>{formData.hscBoard || "State / CBSE / ISC"}</td>
-                                <td>{formData.hscYearOfPassing || "—"}</td>
-                                <td>{formData.hscPercentage ? `${formData.hscPercentage}%` : "—"}</td>
-                                <td>
-                                  {formData.hscDocumentFile || formData.hscDocumentUrl ? (
-                                    <Button
-                                      variant="outline-success"
-                                      size="sm"
-                                      className="py-0 px-2 extra-small rounded-pill"
-                                      onClick={() => handleOpenDocPreview(formData.hscDocumentFile || formData.hscDocumentUrl, "HSC Certificate")}
-                                    >
-                                      <FaEye size={10} /> View Cert
-                                    </Button>
-                                  ) : (
-                                    <span className="text-muted">Not Attached</span>
-                                  )}
-                                </td>
-                              </tr>
-
-                              {/* ITI (if present) */}
-                              {(formData.itiinstituteName || formData.iticourse) && (
-                                <tr>
-                                  <td className="fw-bold">ITI Certificate</td>
-                                  <td>{formData.itiinstituteName || "—"}</td>
-                                  <td>{formData.iticourse || "Technical"}</td>
-                                  <td>{formData.itiyearOfPassing || "—"}</td>
-                                  <td>{formData.itipercentage ? `${formData.itipercentage}%` : "—"}</td>
-                                  <td>
-                                    {formData.itiDocumentFile || formData.itiDocumentUrl ? (
-                                      <Button
-                                        variant="outline-success"
-                                        size="sm"
-                                        className="py-0 px-2 extra-small rounded-pill"
-                                        onClick={() => handleOpenDocPreview(formData.itiDocumentFile || formData.itiDocumentUrl, "ITI Certificate")}
-                                      >
-                                        <FaEye size={10} /> View Cert
-                                      </Button>
-                                    ) : (
-                                      <span className="text-muted">Not Attached</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              )}
-
-                              {/* Diploma (if present) */}
-                              {(formData.diplomainstitution || formData.diplomacourse) && (
-                                <tr>
-                                  <td className="fw-bold">Diploma</td>
-                                  <td>{formData.diplomainstitution || "—"}</td>
-                                  <td>{formData.diplomacourse || "General"}</td>
-                                  <td>{formData.diplomayearOfPassing || "—"}</td>
-                                  <td>{formData.diplomapercentage ? `${formData.diplomapercentage}%` : "—"}</td>
-                                  <td>
-                                    {formData.diplomaDocumentFile || formData.diplomaDocumentUrl ? (
-                                      <Button
-                                        variant="outline-success"
-                                        size="sm"
-                                        className="py-0 px-2 extra-small rounded-pill"
-                                        onClick={() => handleOpenDocPreview(formData.diplomaDocumentFile || formData.diplomaDocumentUrl, "Diploma Certificate")}
-                                      >
-                                        <FaEye size={10} /> View Cert
-                                      </Button>
-                                    ) : (
-                                      <span className="text-muted">Not Attached</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              )}
-
-                              {/* UG */}
-                              <tr>
-                                <td className="fw-bold">Undergraduate (UG)</td>
-                                <td>{formData.ugInstituteName || formData.ugUniversityName || "—"}</td>
-                                <td>{formData.ugDegree || "Degree"} ({formData.ugDepartmentCourse || "General"})</td>
-                                <td>{formData.ugYearOfPassing || "—"}</td>
-                                <td>{formData.ugCgpa ? `${formData.ugCgpa} CGPA` : formData.ugPercentage ? `${formData.ugPercentage}%` : "—"}</td>
-                                <td>
-                                  {formData.ugDocumentFile || formData.ugDocumentUrl ? (
-                                    <Button
-                                      variant="outline-success"
-                                      size="sm"
-                                      className="py-0 px-2 extra-small rounded-pill"
-                                      onClick={() => handleOpenDocPreview(formData.ugDocumentFile || formData.ugDocumentUrl, "UG Certificate")}
-                                    >
-                                      <FaEye size={10} /> View Cert
-                                    </Button>
-                                  ) : (
-                                    <span className="text-muted">Not Attached</span>
-                                  )}
-                                </td>
-                              </tr>
-
-                              {/* PG (if present) */}
-                              {(formData.pgInstituteName || formData.pgDegree) && (
-                                <tr>
-                                  <td className="fw-bold">Postgraduate (PG)</td>
-                                  <td>{formData.pgInstituteName || formData.pgUniversityName || "—"}</td>
-                                  <td>{formData.pgDegree || "Master's"} ({formData.pgDepartmentCourse || "General"})</td>
-                                  <td>{formData.pgYearOfPassing || "—"}</td>
-                                  <td>{formData.pgCgpa ? `${formData.pgCgpa} CGPA` : "—"}</td>
-                                  <td>
-                                    {formData.pgDocumentFile || formData.pgDocumentUrl ? (
-                                      <Button
-                                        variant="outline-success"
-                                        size="sm"
-                                        className="py-0 px-2 extra-small rounded-pill"
-                                        onClick={() => handleOpenDocPreview(formData.pgDocumentFile || formData.pgDocumentUrl, "PG Certificate")}
-                                      >
-                                        <FaEye size={10} /> View Cert
-                                      </Button>
-                                    ) : (
-                                      <span className="text-muted">Not Attached</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              )}
-
-                              {/* PhD (if present) */}
-                              {(formData.phdInstituteName || formData.phdResearchArea) && (
-                                <tr>
-                                  <td className="fw-bold">Doctorate (PhD)</td>
-                                  <td>{formData.phdInstituteName || formData.phdUniversityName || "—"}</td>
-                                  <td>{formData.phdResearchArea || "Doctoral Research"}</td>
-                                  <td>{formData.phdYearOfPassing || "—"}</td>
-                                  <td>—</td>
-                                  <td>
-                                    {formData.phdDocumentFile || formData.phdDocumentUrl ? (
-                                      <Button
-                                        variant="outline-success"
-                                        size="sm"
-                                        className="py-0 px-2 extra-small rounded-pill"
-                                        onClick={() => handleOpenDocPreview(formData.phdDocumentFile || formData.phdDocumentUrl, "PhD Certificate")}
-                                      >
-                                        <FaEye size={10} /> View Cert
-                                      </Button>
-                                    ) : (
-                                      <span className="text-muted">Not Attached</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              )}
-                            </tbody>
-                          </Table>
-                        </div>
-                      </Card.Body>
-                    </Card>
-
-                    {/* Section 4: Past Work Experience (if experienced) */}
-                    {!isFresher && (
-                      <Card className="border shadow-xs rounded-3 mb-3.5 bg-white overflow-hidden">
-                        <Card.Header className="bg-light py-2.5 px-3 border-bottom d-flex justify-content-between align-items-center">
-                          <div className="d-flex align-items-center gap-2">
-                            <FaBriefcase className="text-secondary" />
-                            <span className="fw-bold small text-dark">4. Previous Work Experience & Tenure</span>
-                          </div>
-                          <Button
-                            variant="outline-secondary"
-                            size="sm"
-                            className="py-0.5 px-2 extra-small rounded-pill d-flex align-items-center gap-1"
-                            onClick={() => setActiveFormTab("experience")}
-                          >
-                            <FaEdit size={11} /> Edit Section
-                          </Button>
-                        </Card.Header>
-                        <Card.Body className="p-3">
-                          {formData.experience?.map((exp, idx) => (
-                            <div key={idx} className="p-2.5 rounded bg-light border mb-2 extra-small">
-                              <div className="d-flex justify-content-between align-items-center mb-1">
-                                <span className="fw-bold text-dark">
-                                  {exp.companyName || exp.prevCompany || `Employer #${idx + 1}`} {exp.designation ? `— ${exp.designation}` : ""}
+                          <div className="d-flex flex-column gap-1">
+                            {missingReviewSteps.map((item) => (
+                              <div key={item.id} className="d-flex align-items-center justify-content-between gap-2 extra-small">
+                                <span className="text-dark">
+                                  <strong>{item.stepNum}. {item.label}:</strong> {item.reason}
                                 </span>
-                                <Badge bg="secondary-subtle" className="text-secondary border rounded-pill">
-                                  {exp.experienceYears || exp.experience || "Duration: N/A"}
-                                </Badge>
-                              </div>
-                              <div className="text-muted">
-                                {exp.startDate ? `From: ${new Date(exp.startDate).toLocaleDateString("en-GB", { month: "short", year: "numeric" })}` : ""}
-                                {exp.endDate ? ` To: ${new Date(exp.endDate).toLocaleDateString("en-GB", { month: "short", year: "numeric" })}` : exp.isCurrentJob ? " To: Present" : ""}
-                                {exp.salary ? ` • CTC: ₹ ${exp.salary}` : ""}
-                              </div>
-                            </div>
-                          ))}
-                        </Card.Body>
-                      </Card>
-                    )}
-
-                    {/* Section 5: Residential Addresses */}
-                    <Card className="border shadow-xs rounded-3 mb-3.5 bg-white overflow-hidden">
-                      <Card.Header className="bg-light py-2.5 px-3 border-bottom d-flex justify-content-between align-items-center">
-                        <div className="d-flex align-items-center gap-2">
-                          <FaHome className="text-secondary" />
-                          <span className="fw-bold small text-dark">5. Residential Address Details</span>
-                        </div>
-                        <Button
-                          variant="outline-secondary"
-                          size="sm"
-                          className="py-0.5 px-2 extra-small rounded-pill d-flex align-items-center gap-1"
-                          onClick={() => setActiveFormTab("address")}
-                        >
-                          <FaEdit size={11} /> Edit Section
-                        </Button>
-                      </Card.Header>
-                      <Card.Body className="p-3">
-                        <Row className="g-2 extra-small">
-                          {formData.addresses?.map((addr, idx) => (
-                            <Col md={6} key={idx}>
-                              <div className="p-2.5 rounded bg-light border h-100">
-                                <div className="d-flex justify-content-between align-items-center mb-1">
-                                  <span className="fw-bold text-dark">{addr.addressType || "Address"}</span>
-                                  <Badge bg="light" className="text-dark border">
-                                    {addr.country || "India"}
-                                  </Badge>
-                                </div>
-                                <div className="text-secondary">
-                                  {addr.addressLine1 || addr.address1 || "—"}
-                                  {addr.addressLine2 ? `, ${addr.addressLine2}` : ""}
-                                </div>
-                                <div className="text-muted mt-1">
-                                  {addr.city ? `${addr.city}, ` : ""}{addr.state ? `${addr.state} ` : ""}
-                                  {addr.pincode ? `PIN: ${addr.pincode}` : ""}
-                                </div>
-                              </div>
-                            </Col>
-                          ))}
-                        </Row>
-                      </Card.Body>
-                    </Card>
-
-                    {/* Section 6: Organization & Creator's Branch Assignment */}
-                    <Card className="border shadow-xs rounded-3 mb-3.5 bg-white overflow-hidden">
-                      <Card.Header className="bg-light py-2.5 px-3 border-bottom d-flex justify-content-between align-items-center">
-                        <div className="d-flex align-items-center gap-2">
-                          <FaBuilding className="text-secondary" />
-                          <span className="fw-bold small text-dark">6. Organization & Branch Assignment</span>
-                        </div>
-                        <Badge bg="success-subtle" className="text-success border border-success-subtle rounded-pill extra-small px-2.5 py-1">
-                          ● {isOwnerUser ? "Assigned Branch Selected" : "Auto-Assigned to Creator's Branch"}
-                        </Badge>
-                      </Card.Header>
-                      <Card.Body className="p-3">
-                        <Row className="g-2 extra-small">
-                          <Col sm={6} md={4}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Organization</span>
-                              <span className="fw-bold text-dark">
-                                {organization?.organizationName || "Organization HQ"}
-                              </span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={4}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Assigned Branch</span>
-                              <span className="fw-bold text-success">
-                                {(isOwnerUser
-                                  ? contextBranches?.find((b) => String(b._id || b.id) === String(formData.primaryBranchId || creatorBranchId))?.branchName
-                                  : creatorBranch?.branchName) ||
-                                  creatorBranch?.branchName ||
-                                  organization?.organizationName ||
-                                  "HQ / Primary Branch"}
-                              </span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={4}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Branch Code</span>
-                              <span className="fw-bold text-dark">
-                                {(isOwnerUser
-                                  ? contextBranches?.find((b) => String(b._id || b.id) === String(formData.primaryBranchId || creatorBranchId))?.branchCode
-                                  : creatorBranch?.branchCode) ||
-                                  creatorBranch?.branchCode ||
-                                  "—"}
-                              </span>
-                            </div>
-                          </Col>
-                        </Row>
-                      </Card.Body>
-                    </Card>
-
-                    {/* Section 7: Salary & Remuneration Structure */}
-                    <Card className="border shadow-xs rounded-3 mb-3.5 bg-white overflow-hidden">
-                      <Card.Header className="bg-light py-2.5 px-3 border-bottom d-flex justify-content-between align-items-center">
-                        <div className="d-flex align-items-center gap-2">
-                          <FaMoneyBillWave className="text-secondary" />
-                          <span className="fw-bold small text-dark">7. Salary & Remuneration Structure</span>
-                        </div>
-                        <Button
-                          variant="outline-secondary"
-                          size="sm"
-                          className="py-0.5 px-2 extra-small rounded-pill d-flex align-items-center gap-1"
-                          onClick={() => setActiveFormTab("compensation")}
-                        >
-                          <FaEdit size={11} /> Edit Section
-                        </Button>
-                      </Card.Header>
-                      <Card.Body className="p-3">
-                        {isCandidateUnpaidForm ? (
-                          <div className="p-2.5 rounded bg-light border extra-small text-muted d-flex align-items-center gap-2">
-                            <FaCheckCircle className="text-success" />
-                            <span>This candidate is registered under <strong>Unpaid (Intern / Trainee) Engagement</strong>. Payroll and salary deductions are exempted.</span>
-                          </div>
-                        ) : (
-                          <Row className="g-2 extra-small">
-                            <Col sm={6} md={3}>
-                              <div className="p-2.5 rounded bg-light border">
-                                <span className="text-muted d-block mb-0.5">Annual CTC</span>
-                                <span className="fw-bold text-dark fs-6">
-                                  ₹ {Number(formData.compensation?.annualCtc || formData.compensationAmount || 0).toLocaleString("en-IN")}
-                                </span>
-                              </div>
-                            </Col>
-                            <Col sm={6} md={3}>
-                              <div className="p-2.5 rounded bg-light border">
-                                <span className="text-muted d-block mb-0.5">Monthly Gross</span>
-                                <span className="fw-bold text-primary fs-6">
-                                  ₹ {Number(formData.compensation?.monthlyGross || 0).toLocaleString("en-IN")}
-                                </span>
-                              </div>
-                            </Col>
-                            <Col sm={6} md={3}>
-                              <div className="p-2.5 rounded bg-light border">
-                                <span className="text-muted d-block mb-0.5">Basic Salary</span>
-                                <span className="fw-bold text-dark">
-                                  ₹ {Number(formData.compensation?.basicSalary || 0).toLocaleString("en-IN")}
-                                </span>
-                              </div>
-                            </Col>
-                            <Col sm={6} md={3}>
-                              <div className="p-2.5 rounded bg-light border">
-                                <span className="text-muted d-block mb-0.5">Net Take-Home Pay</span>
-                                <span className="fw-bold text-success fs-6">
-                                  ₹ {Number(formData.compensation?.netTakeHome || 0).toLocaleString("en-IN")}
-                                </span>
-                              </div>
-                            </Col>
-                          </Row>
-                        )}
-                      </Card.Body>
-                    </Card>
-
-                    {/* Section 8: Bank & Statutory Details */}
-                    <Card className="border shadow-xs rounded-3 mb-3.5 bg-white overflow-hidden">
-                      <Card.Header className="bg-light py-2.5 px-3 border-bottom d-flex justify-content-between align-items-center">
-                        <div className="d-flex align-items-center gap-2">
-                          <FaMoneyCheckAlt className="text-secondary" />
-                          <span className="fw-bold small text-dark">8. Bank & Statutory Compliance</span>
-                        </div>
-                        <Button
-                          variant="outline-secondary"
-                          size="sm"
-                          className="py-0.5 px-2 extra-small rounded-pill d-flex align-items-center gap-1"
-                          onClick={() => setActiveFormTab("documents")}
-                        >
-                          <FaEdit size={11} /> Edit Section
-                        </Button>
-                      </Card.Header>
-                      <Card.Body className="p-3">
-                        <Row className="g-2 extra-small">
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Bank Name</span>
-                              <span className="fw-bold text-dark">{formData.bankName || "—"}</span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Account Number</span>
-                              <span className="fw-bold text-dark">{formData.accountNo || "—"}</span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">IFSC Code</span>
-                              <span className="fw-bold text-dark">{formData.ifsc || "—"}</span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">PAN Card</span>
-                              <span className="fw-bold text-dark">{formData.panNo || "—"}</span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">Aadhaar Number</span>
-                              <span className="fw-bold text-dark">{formData.aadhaarNo || "—"}</span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={3}>
-                            <div className="p-2 rounded bg-light border">
-                              <span className="text-muted d-block mb-0.5">UAN / PF Number</span>
-                              <span className="fw-bold text-dark">{formData.uanNo || formData.pfNo || "—"}</span>
-                            </div>
-                          </Col>
-                          <Col sm={6} md={6}>
-                            <div className="p-2 rounded bg-light border d-flex justify-content-between align-items-center">
-                              <div>
-                                <span className="text-muted d-block mb-0.5">Bank Passbook / Cheque</span>
-                                <span className="fw-semibold text-dark">
-                                  {formData.passbookFile?.name || formData.passbookFileName || "Not Attached"}
-                                </span>
-                              </div>
-                              {(formData.passbookFile || formData.passbookUrl) && (
-                                <Button
-                                  variant="outline-primary"
-                                  size="sm"
-                                  className="py-0 px-2 extra-small rounded-pill"
-                                  onClick={() => handleOpenDocPreview(formData.passbookFile || formData.passbookUrl, "Bank Passbook")}
+                                <button
+                                  type="button"
+                                  className="btn btn-link btn-sm p-0 extra-small fw-semibold text-decoration-none text-nowrap"
+                                  onClick={() => setActiveFormTab(item.id)}
                                 >
-                                  <FaEye size={10} /> View Passbook
-                                </Button>
-                              )}
-                            </div>
-                          </Col>
-                        </Row>
-                      </Card.Body>
-                    </Card>
-
-                    {/* Section 9: Family & Emergency Contacts */}
-                    <Card className="border shadow-xs rounded-4 mb-4 bg-white overflow-hidden" style={{ borderColor: "var(--ink-border, #E2E8F0)" }}>
-                      <Card.Header className="bg-light py-2.5 px-3.5 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <div className="d-flex align-items-center gap-2">
-                          <div
-                            className="rounded-circle d-flex align-items-center justify-content-center"
-                            style={{ width: "26px", height: "26px", background: "#E2E8F0", color: "#475569" }}
-                          >
-                            <FaUsers size={12} />
+                                  Go to step &rarr;
+                                </button>
+                              </div>
+                            ))}
                           </div>
-                          <span className="fw-bold small text-dark">9. Family Members & Emergency Contacts</span>
-                          <span
-                            className="badge rounded-pill fw-semibold ms-1"
-                            style={{ background: "#F1F5F9", color: "#0F172A", border: "1px solid #CBD5E1", fontSize: "11px", padding: "3px 9px" }}
-                          >
-                            {(formData.familyContacts || []).length} {(formData.familyContacts || []).length === 1 ? "Contact Registered" : "Contacts Registered"}
-                          </span>
                         </div>
-                        <Button
-                          variant="outline-secondary"
-                          size="sm"
-                          className="py-1 px-3 extra-small rounded-pill d-flex align-items-center gap-1.5 shadow-none fw-semibold"
-                          onClick={() => setActiveFormTab("family")}
-                        >
-                          <FaEdit size={11} /> Edit Section
-                        </Button>
-                      </Card.Header>
-                      <Card.Body className="p-3.5 p-md-4">
-                        {formData.familyContacts && formData.familyContacts.length > 0 ? (
-                          (() => {
-                            const singleContact = formData.familyContacts.length === 1;
-                            return (
-                              <Row className="g-3">
-                                {formData.familyContacts.map((contact, idx) => {
-                                  const initial = (contact.name || "C").trim().charAt(0).toUpperCase();
-                                  const isPrimary = idx === 0;
-                                  return (
-                                    <Col xs={12} md={singleContact ? 12 : 6} key={idx}>
-                                      <div
-                                        className="p-3.5 p-md-4 rounded-3 border h-100 position-relative transition-all"
-                                        style={{
-                                          background: isPrimary ? "#F8FAFC" : "#FFFFFF",
-                                          borderColor: isPrimary ? "#94A3B8" : "#E2E8F0",
-                                          boxShadow: isPrimary
-                                            ? "var(--shadow-sm)"
-                                            : "0 2px 8px rgba(0, 0, 0, 0.02)",
-                                          borderRadius: "14px",
-                                        }}
+                      )}
+
+                      <Row className="g-3 mb-3">
+                        {reviewCards.map((card) => {
+                          const stepNum = getStepNumberById(card.id);
+                          const isDone = Boolean(doneSectionsMap[card.id]);
+                          const isReq = isWizardSectionRequired(card.id);
+                          return (
+                            <Col md={6} xs={12} key={card.id}>
+                              <div className="onboarding-review-summary-card h-100">
+                                <div className="d-flex justify-content-between align-items-center gap-2 pb-2 mb-2 border-bottom">
+                                  <div className="d-flex align-items-center gap-2 min-w-0">
+                                    <span className="fw-semibold small text-dark text-truncate">
+                                      {stepNum}. {card.title}
+                                    </span>
+                                    {isDone ? (
+                                      <span className="onboarding-review-status done">Done</span>
+                                    ) : isReq ? (
+                                      <span className="onboarding-review-status required">Required</span>
+                                    ) : (
+                                      <span className="onboarding-review-status optional">Optional</span>
+                                    )}
+                                  </div>
+                                  <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                                    {card.preview && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-link btn-sm p-0 extra-small text-decoration-none"
+                                        onClick={() => handleOpenDocPreview(card.preview.fileOrUrl, card.preview.label)}
                                       >
-                                        {isPrimary && (
-                                          <div
-                                            style={{
-                                              position: "absolute",
-                                              top: 0,
-                                              left: "18px",
-                                              right: "18px",
-                                              height: "3px",
-                                              background: "var(--theme-nav-bg, #1E293B)",
-                                              borderRadius: "3px 3px 0 0",
-                                            }}
-                                          />
-                                        )}
-
-                                        {/* Header Row: Avatar, Name, Relationship, and Emergency Badge */}
-                                        <div
-                                          className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3 pb-3 border-bottom"
-                                          style={{ borderColor: "#E2E8F0" }}
-                                        >
-                                          <div className="d-flex align-items-center min-w-0" style={{ gap: "16px" }}>
-                                            <div
-                                              className="rounded-circle d-flex align-items-center justify-content-center fw-bold flex-shrink-0 me-3"
-                                              style={{
-                                                width: "48px",
-                                                height: "48px",
-                                                minWidth: "48px",
-                                                marginRight: "14px",
-                                                background: isPrimary
-                                                  ? "var(--theme-nav-bg, #1E293B)"
-                                                  : "#E2E8F0",
-                                                color: isPrimary ? "#FFFFFF" : "#334155",
-                                                fontSize: "18px",
-                                                boxShadow: isPrimary
-                                                  ? "var(--shadow-sm)"
-                                                  : "0 1px 4px rgba(0, 0, 0, 0.06)",
-                                                border: "2px solid #FFFFFF",
-                                              }}
-                                            >
-                                              {initial}
-                                            </div>
-                                            <div className="min-w-0">
-                                              <div className="d-flex align-items-center gap-2 flex-wrap">
-                                                <span
-                                                  className="fw-bold text-dark text-truncate"
-                                                  style={{ fontSize: "15px", letterSpacing: "-0.01em" }}
-                                                >
-                                                  {contact.name || `Contact #${idx + 1}`}
-                                                </span>
-                                                <span
-                                                  className="badge rounded-pill fw-semibold"
-                                                  style={{
-                                                    background: "#F1F5F9",
-                                                    color: "#334155",
-                                                    border: "1px solid #CBD5E1",
-                                                    fontSize: "11px",
-                                                    padding: "3px 10px",
-                                                  }}
-                                                >
-                                                  {contact.relationship || "Family Member"}
-                                                </span>
-                                              </div>
-                                              <div className="extra-small text-muted mt-0.5">
-                                                {isPrimary ? "Designated Primary Emergency Contact" : "Secondary Contact Person"}
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          <div>
-                                            {isPrimary ? (
-                                              <span
-                                                className="badge rounded-pill d-inline-flex align-items-center gap-1.5 fw-bold"
-                                                style={{
-                                                  background: "#ECFDF5",
-                                                  color: "#047857",
-                                                  border: "1px solid #A7F3D0",
-                                                  fontSize: "11px",
-                                                  padding: "5px 12px",
-                                                  letterSpacing: "0.3px",
-                                                }}
-                                              >
-                                                <FaShieldAlt size={11} color="#059669" /> PRIMARY EMERGENCY
-                                              </span>
-                                            ) : (
-                                              <span
-                                                className="badge rounded-pill fw-semibold text-secondary"
-                                                style={{
-                                                  background: "#F1F5F9",
-                                                  border: "1px solid #E2E8F0",
-                                                  fontSize: "11px",
-                                                  padding: "5px 11px",
-                                                }}
-                                              >
-                                                SECONDARY CONTACT
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-
-                                        {/* Contact Details Information Grid */}
-                                        <Row className="g-3">
-                                          {/* Phone Number */}
-                                          <Col xs={12} sm={singleContact ? 4 : 12}>
-                                            <div
-                                              className="p-3 rounded-3 d-flex align-items-center h-100"
-                                              style={{
-                                                gap: "16px",
-                                                background: "#FFFFFF",
-                                                border: "1px solid var(--ink-border, #E2E8F0)",
-                                                boxShadow: "0 1px 4px rgba(0, 0, 0, 0.02)",
-                                              }}
-                                            >
-                                              <div
-                                                className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0 me-3"
-                                                style={{
-                                                  width: "42px",
-                                                  height: "42px",
-                                                  minWidth: "42px",
-                                                  marginRight: "16px",
-                                                  background: "#ECFDF5",
-                                                  color: "#059669",
-                                                  border: "1px solid #A7F3D0",
-                                                }}
-                                              >
-                                                <FaPhoneAlt size={14} />
-                                              </div>
-                                              <div className="min-w-0 flex-grow-1">
-                                                <div
-                                                  className="text-uppercase fw-bold text-muted mb-1"
-                                                  style={{ fontSize: "10px", letterSpacing: "0.5px" }}
-                                                >
-                                                  Phone Number
-                                                </div>
-                                                <div className="fw-bold text-dark font-monospace" style={{ fontSize: "13.5px" }}>
-                                                  {contact.phone
-                                                    ? (contact.phone.startsWith("+") ? contact.phone : `+91 ${contact.phone}`)
-                                                    : "—"}
-                                                </div>
-                                              </div>
-                                            </div>
-                                          </Col>
-
-                                          {/* Email Address */}
-                                          <Col xs={12} sm={singleContact ? 4 : 12}>
-                                            <div
-                                              className="p-3 rounded-3 d-flex align-items-center h-100"
-                                              style={{
-                                                gap: "16px",
-                                                background: "#FFFFFF",
-                                                border: "1px solid rgba(37, 99, 235, 0.18)",
-                                                boxShadow: "0 1px 4px rgba(0, 0, 0, 0.02)",
-                                              }}
-                                            >
-                                              <div
-                                                className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0 me-3"
-                                                style={{
-                                                  width: "42px",
-                                                  height: "42px",
-                                                  minWidth: "42px",
-                                                  marginRight: "16px",
-                                                  background: "rgba(37, 99, 235, 0.1)",
-                                                  color: "#2563EB",
-                                                  border: "1px solid rgba(37, 99, 235, 0.28)",
-                                                }}
-                                              >
-                                                <FaEnvelope size={14} />
-                                              </div>
-                                              <div className="min-w-0 flex-grow-1">
-                                                <div
-                                                  className="text-uppercase fw-bold text-muted mb-1"
-                                                  style={{ fontSize: "10px", letterSpacing: "0.5px" }}
-                                                >
-                                                  Email Address
-                                                </div>
-                                                <div
-                                                  className="fw-bold text-dark text-truncate"
-                                                  style={{ fontSize: "13px" }}
-                                                  title={contact.email || "Not Provided"}
-                                                >
-                                                  {contact.email || "Not Provided"}
-                                                </div>
-                                              </div>
-                                            </div>
-                                          </Col>
-
-                                          {/* Occupation */}
-                                          <Col xs={12} sm={singleContact ? 4 : 12}>
-                                            <div
-                                              className="p-3 rounded-3 d-flex align-items-center h-100"
-                                              style={{
-                                                gap: "16px",
-                                                background: "#FFFFFF",
-                                                border: "1px solid rgba(139, 92, 246, 0.18)",
-                                                boxShadow: "0 1px 4px rgba(0, 0, 0, 0.02)",
-                                              }}
-                                            >
-                                              <div
-                                                className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0 me-3"
-                                                style={{
-                                                  width: "42px",
-                                                  height: "42px",
-                                                  minWidth: "42px",
-                                                  marginRight: "16px",
-                                                  background: "rgba(139, 92, 246, 0.1)",
-                                                  color: "#7C3AED",
-                                                  border: "1px solid rgba(139, 92, 246, 0.28)",
-                                                }}
-                                              >
-                                                <FaBriefcase size={14} />
-                                              </div>
-                                              <div className="min-w-0 flex-grow-1">
-                                                <div
-                                                  className="text-uppercase fw-bold text-muted mb-1"
-                                                  style={{ fontSize: "10px", letterSpacing: "0.5px" }}
-                                                >
-                                                  Occupation
-                                                </div>
-                                                <div className="fw-semibold text-dark text-truncate" style={{ fontSize: "13px" }}>
-                                                  {contact.occupation || "Not Specified"}
-                                                </div>
-                                              </div>
-                                            </div>
-                                          </Col>
-                                        </Row>
-                                      </div>
-                                    </Col>
-                                  );
-                                })}
-                              </Row>
-                            );
-                          })()
-                        ) : (
-                          <div className="text-center py-4 text-muted extra-small">
-                            <FaUsers size={24} className="mb-2 opacity-50" />
-                            <div>No family members or emergency contacts recorded.</div>
-                            <Button
-                              variant="outline-primary"
-                              size="sm"
-                              className="mt-2 py-0.5 px-3 extra-small rounded-pill"
-                              onClick={() => setActiveFormTab("family")}
-                            >
-                              <FaPlus size={10} className="me-1" /> Add Family Contact
-                            </Button>
-                          </div>
-                        )}
-                      </Card.Body>
-                    </Card>
-
-                    {/* Section 10: Company Required & Optional Proofs */}
-                    {(() => {
-                      const configuredReqs = (
-                        orgPolicy?.documentRequirements?.length
-                          ? orgPolicy.documentRequirements
-                          : orgDocRequirements
-                      ) || [];
-                      const existingDocs = Array.isArray(formData.existingDocuments)
-                        ? formData.existingDocuments
-                        : [];
-
-                      return (
-                        <Card className="border shadow-xs rounded-4 mb-4 bg-white overflow-hidden" style={{ borderColor: "var(--ink-border, #E2E8F0)" }}>
-                          <Card.Header className="bg-light py-2.5 px-3.5 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-                            <div className="d-flex align-items-center gap-2">
-                              <FaFileAlt className="text-secondary" />
-                              <span className="fw-bold small text-dark">Company Required &amp; Optional Proofs</span>
-                              <Badge bg="light" text="dark" className="border rounded-pill extra-small">
-                                {configuredReqs.length} Configured Rule{configuredReqs.length !== 1 ? "s" : ""}
-                              </Badge>
-                            </div>
-                            <span className="extra-small text-muted">
-                              Upload custom proof documents required by company onboarding policy
-                            </span>
-                          </Card.Header>
-                          <Card.Body className="p-3">
-                            {configuredReqs.length === 0 ? (
-                              <div className="text-center py-3 bg-light rounded-3 border extra-small text-muted">
-                                No custom proof rules configured under Company Onboarding Validation &amp; Proof Rules.
-                              </div>
-                            ) : (
-                              <div className="d-flex flex-column gap-2.5">
-                                {configuredReqs.map((reqDoc) => {
-                                  const docKey = String(reqDoc.documentType || "").toUpperCase().trim();
-                                  const pendingFile = formData.customProofFiles?.[docKey] || null;
-                                  const existingMatch = existingDocs.find((d) => {
-                                    const dType = String(d?.documentType || "").toUpperCase().trim();
-                                    return dType === docKey || dType.includes(docKey) || docKey.includes(dType);
-                                  });
-                                  const statusBadge = pendingFile
-                                    ? { label: `Selected: ${pendingFile.name}`, bg: "info-subtle", cls: "text-info border-info-subtle" }
-                                    : existingMatch
-                                      ? existingMatch.verificationStatus === "VERIFIED"
-                                        ? { label: "Verified", bg: "success-subtle", cls: "text-success border-success-subtle" }
-                                        : existingMatch.verificationStatus === "REJECTED"
-                                          ? { label: "Rejected", bg: "danger-subtle", cls: "text-danger border-danger-subtle" }
-                                          : { label: "Uploaded (Pending Verification)", bg: "warning-subtle", cls: "text-warning-emphasis border-warning-subtle" }
-                                      : { label: "Not Uploaded", bg: "secondary-subtle", cls: "text-secondary border-secondary-subtle" };
-
-                                  return (
-                                    <div
-                                      key={reqDoc._id || docKey}
-                                      className="p-2.5 rounded-3 border bg-light d-flex flex-wrap align-items-center justify-content-between gap-2"
+                                        View
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="btn btn-link btn-sm p-0 extra-small fw-semibold text-decoration-none"
+                                      onClick={() => setActiveFormTab(card.id)}
                                     >
-                                      <div className="min-w-0">
-                                        <div className="d-flex align-items-center gap-2 flex-wrap">
-                                          <span className="fw-bold small text-dark">{reqDoc.title || docKey}</span>
-                                          <Badge
-                                            bg={reqDoc.isRequired ? "danger-subtle" : "secondary-subtle"}
-                                            className={`${reqDoc.isRequired ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
-                                          >
-                                            {reqDoc.isRequired ? "Mandatory" : "Optional"}
-                                          </Badge>
-                                          <Badge bg={statusBadge.bg} className={`${statusBadge.cls} border extra-small rounded-pill`}>
-                                            {statusBadge.label}
-                                          </Badge>
-                                        </div>
-                                        {existingMatch && !pendingFile && (
-                                          <div className="extra-small text-muted mt-0.5 text-truncate">
-                                            Existing file: {existingMatch.originalFileName || existingMatch.fileName || docKey}
-                                          </div>
-                                        )}
-                                      </div>
-
-                                      <div className="d-flex align-items-center gap-2 flex-wrap">
-                                        {(pendingFile || existingMatch?.fileUrl) && (
-                                          <Button
-                                            variant="outline-secondary"
-                                            size="sm"
-                                            className="py-1 px-2.5 extra-small rounded-pill"
-                                            onClick={() =>
-                                              handleOpenDocPreview(
-                                                pendingFile || existingMatch.fileUrl,
-                                                reqDoc.title || docKey
-                                              )
-                                            }
-                                          >
-                                            <FaEye size={10} className="me-1" /> Preview
-                                          </Button>
-                                        )}
-                                        <label
-                                          htmlFor={`custom-proof-upload-${docKey}`}
-                                          className="btn btn-sm btn-outline-primary rounded-pill extra-small px-3 py-1 mb-0 cursor-pointer"
-                                        >
-                                          <FaFileUpload size={10} className="me-1" />
-                                          {pendingFile || existingMatch ? "Replace File" : "Upload File"}
-                                        </label>
-                                        <input
-                                          id={`custom-proof-upload-${docKey}`}
-                                          type="file"
-                                          accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
-                                          style={{ display: "none" }}
-                                          onChange={(e) => {
-                                            const picked = e.target.files?.[0];
-                                            e.target.value = "";
-                                            if (picked) {
-                                              setFormData((prev) => ({
-                                                ...prev,
-                                                customProofFiles: {
-                                                  ...(prev.customProofFiles || {}),
-                                                  [docKey]: picked,
-                                                },
-                                              }));
-                                            }
-                                          }}
-                                        />
-                                      </div>
+                                      Edit
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="d-flex flex-column gap-1 extra-small">
+                                  {card.facts.map((fact, idx) => (
+                                    <div key={idx} className={idx === 0 ? "fw-medium text-dark text-truncate" : "text-muted text-truncate"} title={fact}>
+                                      {fact}
                                     </div>
-                                  );
-                                })}
+                                  ))}
+                                </div>
                               </div>
-                            )}
-                          </Card.Body>
-                        </Card>
-                      );
-                    })()}
-                  </div>
+                            </Col>
+                          );
+                        })}
+                      </Row>
+
+                      {configuredReqs.length > 0 && (
+                        <div className="onboarding-review-summary-card mb-2">
+                          <div className="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom">
+                            <span className="fw-semibold small text-dark">Company proof checklist</span>
+                            <span className="extra-small text-muted">{configuredReqs.length} configured</span>
+                          </div>
+                          <div className="d-flex flex-column gap-2">
+                            {configuredReqs.map((reqDoc) => {
+                              const docKey = String(reqDoc.documentType || "").toUpperCase().trim();
+                              const pendingFile = formData.customProofFiles?.[docKey] || null;
+                              const existingMatch = existingDocs.find((d) => {
+                                const dType = String(d?.documentType || "").toUpperCase().trim();
+                                return dType === docKey || dType.includes(docKey) || docKey.includes(dType);
+                              });
+                              const statusText = pendingFile
+                                ? `Selected: ${pendingFile.name}`
+                                : existingMatch
+                                ? existingMatch.verificationStatus === "VERIFIED"
+                                  ? "Verified"
+                                  : existingMatch.verificationStatus === "REJECTED"
+                                  ? "Rejected"
+                                  : "Pending verification"
+                                : "Not uploaded";
+
+                              return (
+                                <div key={reqDoc._id || docKey} className="d-flex flex-wrap align-items-center justify-content-between gap-2 py-1 border-bottom last-border-none">
+                                  <div className="extra-small min-w-0">
+                                    <span className="fw-medium text-dark">{reqDoc.title || docKey}</span>
+                                    <span className="text-muted ms-2">
+                                      {reqDoc.isRequired ? "Required" : "Optional"} &middot; {statusText}
+                                    </span>
+                                  </div>
+                                  <div className="d-flex align-items-center gap-2">
+                                    {(pendingFile || existingMatch?.fileUrl) && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-link btn-sm p-0 extra-small text-decoration-none"
+                                        onClick={() => handleOpenDocPreview(pendingFile || existingMatch.fileUrl, reqDoc.title || docKey)}
+                                      >
+                                        Preview
+                                      </button>
+                                    )}
+                                    <label htmlFor={`custom-proof-upload-${docKey}`} className="btn btn-outline-secondary btn-sm py-0 px-2 extra-small mb-0 cursor-pointer">
+                                      {pendingFile || existingMatch ? "Replace" : "Choose file"}
+                                    </label>
+                                    <input
+                                      id={`custom-proof-upload-${docKey}`}
+                                      type="file"
+                                      accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
+                                      style={{ display: "none" }}
+                                      onChange={(e) => {
+                                        const picked = e.target.files?.[0];
+                                        e.target.value = "";
+                                        if (picked) {
+                                          setFormData((prev) => ({
+                                            ...prev,
+                                            customProofFiles: {
+                                              ...(prev.customProofFiles || {}),
+                                              [docKey]: picked,
+                                            },
+                                          }));
+                                        }
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {warningMsg && (
+                  <Alert variant="warning" className="mt-3 mb-2 small" dismissible onClose={() => setWarningMsg("")}>
+                    <strong>Some follow-up items need attention:</strong> {warningMsg}
+                  </Alert>
                 )}
 
-                {/* Navigation Buttons */}
-                <div className="onboarding-form-footer mt-2 pt-2 border-top d-flex justify-content-between align-items-center">
-                  <div className="d-flex align-items-center gap-2">
+                {/* Sticky Bottom Navigation Footer */}
+                <div className="onboarding-form-footer mt-3 pt-2.5 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                  <div className="d-flex flex-wrap align-items-center gap-2">
+                    {activeFormTab !== "personal" && (
+                      <button
+                        type="button"
+                        className="onboarding-nav-btn onboarding-text-btn"
+                        onClick={handlePrevStep}
+                      >
+                        <FaChevronLeft size={10} /> Previous
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="onboarding-nav-btn onboarding-prev-btn"
-                      onClick={() => {
-                        if (activeFormTab === formTabs[0].id) {
-                          handleBackFromOnboarding();
-                        } else {
-                          handlePrevStep();
-                        }
-                      }}
+                      className="onboarding-nav-btn onboarding-text-btn text-muted"
+                      onClick={handleRequestCancelOnboarding}
                     >
-                      <FaChevronLeft size={10} /> {activeFormTab === formTabs[0].id ? (editingOnboardingId ? "Back to Workspace" : "Cancel & Return") : "Previous"}
+                      {editingOnboardingId ? "Back to workspace" : "Cancel"}
                     </button>
-                    {editingOnboardingId && activeFormTab !== formTabs[0].id && (
-                      <Button
-                        allowReadOnly
-                        variant="outline-secondary"
-                        size="sm"
-                        className="rounded-pill px-3 extra-small fw-semibold"
-                        onClick={handleBackFromOnboarding}
+                    {!editingOnboardingId && activeFormTab !== "personal" && doneSectionsMap.personal && (
+                      <button
+                        type="button"
+                        className="onboarding-nav-btn onboarding-outline-btn"
+                        disabled={submittingForm}
+                        onClick={() => handleOnboardSubmit(null, { saveAsDraft: true })}
                       >
-                        Back to Workspace
-                      </Button>
+                        {submittingForm ? <LoadingSpinner variant="button" size="sm" /> : <FaSave size={11} />}
+                        Save draft
+                      </button>
                     )}
                   </div>
 
-                  {activeFormTab !== formTabs[formTabs.length - 1].id ? (
-                    <button
-                      type="button"
-                      className="onboarding-nav-btn onboarding-next-btn"
-                      onClick={handleNextStep}
-                    >
-                      Continue: {formTabs[formTabs.findIndex((t) => t.id === activeFormTab) + 1]?.label || "Next"} <FaChevronRight size={10} />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="onboarding-nav-btn onboarding-submit-btn"
-                      onClick={handleOnboardSubmit}
-                      disabled={submittingForm}
-                    >
-                      {submittingForm ? (
-                        <LoadingSpinner variant="button" size="sm" />
-                      ) : editingOnboardingId ? (
-                        <FaSave size={13} />
-                      ) : (
-                        <FaUserCheck size={13} />
-                      )}{" "}
-                      {editingOnboardingId ? "Save Onboarding Changes" : "Initialize Candidate Onboarding"}
-                    </button>
-                  )}
+                  <div className="d-flex flex-wrap align-items-center gap-3 ms-auto">
+                    {activeFormTab !== "personal" &&
+                      activeFormTab !== "review" &&
+                      doneSectionsMap.personal &&
+                      doneSectionsMap.professional && (
+                        <button
+                          type="button"
+                          className="btn btn-link btn-sm p-0 extra-small fw-semibold text-decoration-none"
+                          onClick={handleSkipToReview}
+                        >
+                          Skip to Review &rarr;
+                        </button>
+                      )}
+                    {activeFormTab !== "review" ? (
+                      <button
+                        type="button"
+                        className="onboarding-nav-btn onboarding-next-btn"
+                        onClick={handleNextStep}
+                      >
+                        Continue: {getNextTabById(activeFormTab)?.sidebarLabel || "Next"} <FaChevronRight size={10} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="onboarding-nav-btn onboarding-submit-btn"
+                        onClick={handleOnboardSubmit}
+                        disabled={submittingForm}
+                      >
+                        {submittingForm ? (
+                          <LoadingSpinner variant="button" size="sm" />
+                        ) : editingOnboardingId ? (
+                          <FaSave size={13} />
+                        ) : (
+                          <FaUserCheck size={13} />
+                        )}{" "}
+                        {editingOnboardingId ? "Save Onboarding Changes" : "Initialize Candidate Onboarding"}
+                      </button>
+                    )}
+                  </div>
                 </div>
+                  </>
+                )}
               </Card.Body>
             </Card>
           </main>
@@ -9619,7 +9467,10 @@ function HrOnboarding() {
           ======================================================== */}
       <Modal
         show={showProvisionModal}
-        onHide={() => setShowProvisionModal(false)}
+        onHide={() => {
+          setShowProvisionModal(false);
+          setProvisionModalError("");
+        }}
         centered
         backdrop="static"
       >
@@ -9630,6 +9481,16 @@ function HrOnboarding() {
         </Modal.Header>
         <Form onSubmit={handleProvisionSubmit}>
           <Modal.Body className="p-4">
+            {provisionTarget && !provisionEligibility.allowed && (
+              <Alert variant="warning" className="py-2 px-3 small mb-3">
+                Complete and activate onboarding first.
+              </Alert>
+            )}
+            {provisionModalError && (
+              <Alert variant="danger" className="py-2 px-3 small mb-3">
+                {provisionModalError}
+              </Alert>
+            )}
             <Card className="bg-light border-0 mb-3 p-3 rounded-3">
               <div className="d-flex justify-content-between align-items-start">
                 <div>
@@ -9668,7 +9529,8 @@ function HrOnboarding() {
                   type={provisionForm.showPass ? "text" : "password"}
                   value={provisionForm.password}
                   onChange={(e) => setProvisionForm({ ...provisionForm, password: e.target.value })}
-                  placeholder="Enter temporary password"
+                  placeholder="Min 8 chars, letter & number"
+                  minLength={8}
                   required
                 />
                 <Button
@@ -9678,6 +9540,28 @@ function HrOnboarding() {
                   {provisionForm.showPass ? <FaEyeSlash /> : <FaEye />}
                 </Button>
               </InputGroup>
+              <div className="d-flex flex-wrap gap-2 mt-2">
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  size="sm"
+                  onClick={handleGenerateProvisionPassword}
+                >
+                  <FaRandom className="me-1" /> Generate
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  size="sm"
+                  onClick={handleCopyProvisionPassword}
+                  disabled={!provisionForm.password}
+                >
+                  <FaCopy className="me-1" /> Copy
+                </Button>
+              </div>
+              <div className="extra-small text-muted mt-1">
+                The employee must change this password at first login.
+              </div>
             </Form.Group>
 
             <Form.Group className="mb-2">
@@ -9693,10 +9577,23 @@ function HrOnboarding() {
           </Modal.Body>
 
           <Modal.Footer>
-            <Button variant="secondary" size="sm" onClick={() => setShowProvisionModal(false)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setShowProvisionModal(false);
+                setProvisionModalError("");
+              }}
+            >
               Cancel
             </Button>
-            <Button variant="success" size="sm" type="submit" disabled={provisionLoading}>
+            <Button
+              variant="success"
+              size="sm"
+              type="submit"
+              disabled={provisionLoading || !provisionEligibility.allowed}
+              title={!provisionEligibility.allowed ? "Complete and activate onboarding first." : undefined}
+            >
               {provisionLoading ? "Provisioning..." : "Provision Login Account"}
             </Button>
           </Modal.Footer>
@@ -9793,6 +9690,9 @@ function HrOnboarding() {
                   {manageForm.showPass ? <FaEyeSlash /> : <FaEye />}
                 </Button>
               </InputGroup>
+              <div className="extra-small text-muted mt-1">
+                Leave blank to keep the current password. If set, the employee must change it at next login.
+              </div>
             </Form.Group>
           </Modal.Body>
 
@@ -9816,36 +9716,23 @@ function HrOnboarding() {
             <Modal.Title className="h6 fw-bold text-dark d-flex align-items-center gap-2 mb-0">
               <FaFileAlt className="text-primary" /> {docPreview.title || "Document Preview"}
             </Modal.Title>
-            {docPreview.url && (
+            {(docPreview.rawUrl || docPreview.url) && (
               <div className="d-flex align-items-center gap-2">
                 <Button
                   variant="primary"
                   size="sm"
                   className="py-1 px-3 extra-small rounded-pill fw-semibold shadow-xs d-inline-flex align-items-center gap-1.5"
-                  onClick={() => {
-                    if (docPreview.url && docPreview.url.startsWith("blob:")) {
-                      window.open(docPreview.url, "_blank");
-                    } else {
-                      const targetUrl = docPreview.rawUrl || docPreview.url;
-                      if (targetUrl.includes("cloudinary.com") || targetUrl.startsWith("http")) {
-                        window.open(`https://docs.google.com/viewer?url=${encodeURIComponent(targetUrl)}`, "_blank");
-                      } else {
-                        window.open(targetUrl, "_blank");
-                      }
-                    }
-                  }}
+                  onClick={() => openSecureDocument(docPreview.rawUrl || docPreview.url, { title: docPreview.title || "Document" })}
                 >
                   <FaExternalLinkAlt size={11} /> Open in New Tab
                 </Button>
-                <a
-                  href={docPreview.rawUrl || docPreview.url}
-                  download={docPreview.title || "document"}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => downloadSecureDocument(docPreview.rawUrl || docPreview.url, docPreview.title || "document")}
                   className="btn btn-outline-secondary btn-sm py-1 px-2.5 extra-small rounded-pill fw-semibold d-inline-flex align-items-center gap-1.5"
                 >
                   <FaDownload size={11} /> Download
-                </a>
+                </button>
               </div>
             )}
           </div>
@@ -9894,18 +9781,10 @@ function HrOnboarding() {
                 );
               }
 
-              // Determine iframe source: for external HTTP/HTTPS (like Cloudinary raw URLs), use Google Docs Viewer to avoid blank iframe blocking
-              const isRemoteHttp = rawUrl.startsWith("http://") || rawUrl.startsWith("https://");
-              const isCloudinary = rawUrl.includes("cloudinary.com");
-              const cleanUrl = rawUrl.replace(/\/raw\/upload\/fl_inline\//g, "/raw/upload/");
-              const iframeSrc = (isRemoteHttp || isCloudinary)
-                ? `https://docs.google.com/viewer?url=${encodeURIComponent(cleanUrl)}&embedded=true`
-                : cleanUrl;
-
               return (
                 <div className="d-flex flex-column w-100 doc-preview-iframe-wrapper">
                   <iframe
-                    src={iframeSrc}
+                    src={rawUrl}
                     title={docPreview.title}
                     width="100%"
                     height="100%"
@@ -9916,14 +9795,7 @@ function HrOnboarding() {
                     <button
                       type="button"
                       className="btn btn-link btn-sm p-0 extra-small fw-bold text-primary text-decoration-none"
-                      onClick={() => {
-                        const targetUrl = (docPreview.rawUrl || rawUrl).replace(/\/raw\/upload\/fl_inline\//g, "/raw/upload/");
-                        if (targetUrl.includes("cloudinary.com") || targetUrl.startsWith("http")) {
-                          window.open(`https://docs.google.com/viewer?url=${encodeURIComponent(targetUrl)}`, "_blank");
-                        } else {
-                          window.open(targetUrl, "_blank");
-                        }
-                      }}
+                      onClick={() => openSecureDocument(docPreview.rawUrl || docPreview.url, { title: docPreview.title || "Document" })}
                     >
                       <FaExternalLinkAlt size={10} className="me-1" /> Click here to open in browser
                     </button>
@@ -9937,23 +9809,12 @@ function HrOnboarding() {
         </Modal.Body>
         <Modal.Footer className="border-0 bg-light pt-2 d-flex justify-content-between">
           <div>
-            {docPreview.url && (
+            {(docPreview.rawUrl || docPreview.url) && (
               <Button
                 variant="outline-primary"
                 size="sm"
                 className="rounded-pill extra-small px-3 d-inline-flex align-items-center gap-1.5"
-                onClick={() => {
-                  if (docPreview.url && docPreview.url.startsWith("blob:")) {
-                    window.open(docPreview.url, "_blank");
-                  } else {
-                    const targetUrl = (docPreview.rawUrl || docPreview.url).replace(/\/raw\/upload\/fl_inline\//g, "/raw/upload/");
-                    if (targetUrl.includes("cloudinary.com") || targetUrl.startsWith("http")) {
-                      window.open(`https://docs.google.com/viewer?url=${encodeURIComponent(targetUrl)}`, "_blank");
-                    } else {
-                      window.open(targetUrl, "_blank");
-                    }
-                  }
-                }}
+                onClick={() => openSecureDocument(docPreview.rawUrl || docPreview.url, { title: docPreview.title || "Document" })}
               >
                 <FaExternalLinkAlt size={11} /> Open in Browser
               </Button>
@@ -10048,103 +9909,13 @@ function HrOnboarding() {
       </Modal>
 
       {/* ========================================================
-          MODAL: COMPLETE CORE SETUP FIRST (5-ITEM BLOCKER GATE)
-          ======================================================== */}
-      <Modal
-        show={coreSetupBlocked}
-        onHide={() => navigate("/dashboard")}
-        centered
-        size="lg"
-      >
-        <Modal.Header closeButton className="border-bottom py-3 px-4 bg-light">
-          <div className="min-w-0">
-            <Modal.Title className="h6 fw-bold d-flex align-items-center gap-2 mb-1">
-              <FaClipboardCheck className="text-warning" />
-              Complete Core Setup First
-            </Modal.Title>
-            <div className="extra-small text-muted">
-              Configure all 5 essential attendance &amp; leave policies before adding or onboarding employees ({coreSetupState.completedCount}/{coreSetupState.totalCount} complete).
-            </div>
-          </div>
-        </Modal.Header>
-        <Modal.Body className="p-4" style={{ maxHeight: "72vh", overflowY: "auto" }}>
-          {coreSetupState.modules.length > 0 ? (
-            <div className="d-flex flex-column gap-2">
-              {coreSetupState.modules.map((mod) => {
-                const canOpenOrgSettings =
-                  hasPermission("orgSettings.view") || hasPermission("organizationSettings.view");
-                const targetHref =
-                  mod.key === "attendancePolicy" && !canOpenOrgSettings
-                    ? "/settings/branches?tab=attendance"
-                    : mod.href;
-                return (
-                  <div
-                    key={mod.key}
-                    className={`d-flex align-items-center justify-content-between gap-3 px-3 py-2.5 rounded-3 border ${
-                      mod.done ? "bg-light" : "bg-white border-warning-subtle"
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="fw-semibold small text-dark">{mod.label}</div>
-                      <div className="extra-small text-muted">{mod.description}</div>
-                    </div>
-                    <div className="d-flex align-items-center gap-2 flex-shrink-0">
-                      <span
-                        className={`badge rounded-pill px-2.5 py-1 extra-small text-nowrap ${
-                          mod.done
-                            ? "bg-success-subtle text-success-emphasis border border-success-subtle"
-                            : "bg-warning-subtle text-warning-emphasis border border-warning-subtle"
-                        }`}
-                      >
-                        {mod.done ? "Configured" : "Not Set Up"}
-                      </span>
-                      <Button
-                        allowReadOnly
-                        variant={mod.done ? "outline" : "primary"}
-                        size="sm"
-                        className="text-nowrap"
-                        onClick={() => navigate(targetHref)}
-                      >
-                        {mod.done ? "Manage" : "Set up"} &rarr;
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="p-3 rounded-3 border bg-light text-muted small">
-              Your Organization Owner or Admin must finish configuring Shifts, Work Calendars, Holiday Calendars, Leave Types, and Attendance Policy before HR Onboarding is unlocked.
-            </div>
-          )}
-        </Modal.Body>
-        <Modal.Footer className="border-top py-2 px-4 bg-light d-flex justify-content-between">
-          <Button
-            allowReadOnly
-            variant="outline"
-            size="sm"
-            onClick={() => navigate("/dashboard")}
-          >
-            Back to Dashboard
-          </Button>
-          <Button
-            allowReadOnly
-            variant="primary"
-            size="sm"
-            onClick={loadCoreSetupChecklist}
-          >
-            <FaSyncAlt className="me-1" /> Re-check Status
-          </Button>
-        </Modal.Footer>
-      </Modal>
-
-      {/* ========================================================
           MODAL: COMPANY VALIDATION & PROOF RULES
           ======================================================== */}
       <Modal
-        show={isCoreSetupReady && showPolicyModal}
+        show={showPolicyModal}
         onHide={handleDismissPolicyModal}
         centered
+        scrollable
         size="lg"
       >
         <Modal.Header closeButton className="border-bottom py-3 px-4 bg-light">
@@ -10155,11 +9926,21 @@ function HrOnboarding() {
               : "Company Policy (Read-Only)"}
           </Modal.Title>
         </Modal.Header>
-        <Modal.Body className="p-4" style={{ maxHeight: "72vh", overflowY: "auto" }}>
-          {loadingPolicy ? (
-            <div className="text-center py-5">
-              <LoadingSpinner size="sm" color="success" />
-              <div className="extra-small text-muted mt-2">Loading company validation rules...</div>
+        <Modal.Body className="p-4">
+          {!policyLoaded || loadingPolicy ? (
+            <div className="py-4" aria-busy="true">
+              <div className="d-flex align-items-center gap-2 mb-3 text-muted small">
+                <LoadingSpinner size="sm" color="success" />
+                <span>Loading company validation rules...</span>
+              </div>
+              <div className="d-flex flex-column gap-2">
+                {[1, 2, 3, 4].map((n) => (
+                  <div key={n} className="placeholder-glow rounded-3 border bg-light p-3">
+                    <span className="placeholder col-5 me-2"></span>
+                    <span className="placeholder col-3"></span>
+                  </div>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="d-flex flex-column gap-4">
@@ -10575,6 +10356,52 @@ function HrOnboarding() {
             </Button>
           </Modal.Footer>
         </Form>
+      </Modal>
+      {isOwnerUser && (
+        <FastTrackAdminModal
+          show={showFastTrackModal}
+          onHide={() => setShowFastTrackModal(false)}
+          onSuccess={() => loadPipelineData?.()}
+        />
+      )}
+
+      <AttendanceSetupModal
+        show={showAttendanceSetupModal}
+        onHide={() => setShowAttendanceSetupModal(false)}
+        onSuccess={() => loadCoreSetupChecklist()}
+      />
+
+      <Modal
+        show={showDiscardConfirmModal}
+        onHide={() => setShowDiscardConfirmModal(false)}
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title className="fs-6 fw-bold text-dark">
+            Discard this candidate's details?
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body className="text-muted small">
+          Any unsaved candidate details entered in this onboarding form will be discarded.
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            allowReadOnly
+            variant="outline-secondary"
+            size="sm"
+            onClick={() => setShowDiscardConfirmModal(false)}
+          >
+            Keep Editing
+          </Button>
+          <Button
+            allowReadOnly
+            variant="danger"
+            size="sm"
+            onClick={handleBackFromOnboarding}
+          >
+            Discard & Return
+          </Button>
+        </Modal.Footer>
       </Modal>
       </Container>
     </PageShell>

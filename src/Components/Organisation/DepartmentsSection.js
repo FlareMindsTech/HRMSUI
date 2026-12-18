@@ -1,4 +1,5 @@
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Card,
@@ -16,7 +17,6 @@ import {
   FaUserTie,
   FaCodeBranch,
   FaMoneyCheckAlt,
-  FaList,
   FaChevronDown,
   FaChevronRight,
   FaFolder,
@@ -28,6 +28,7 @@ import {
   FaUserSlash,
   FaSearch,
 } from "react-icons/fa";
+import { LuBuilding2, LuGitFork, LuList, LuPlus, LuX } from "react-icons/lu";
 import {
   fetchDepartments,
   fetchDepartmentsDropdown,
@@ -463,49 +464,43 @@ function DepartmentsSection({
   return (
     <div className="org-section-container">
       {/* ── Section Header ── */}
-      <div className="org-section-header departments-section-header">
-        <div className="d-flex align-items-center gap-3">
-          <div className="branch-card-icon-badge branch-card-icon-gold">
-            <FaSitemap />
-          </div>
-          <div>
-            <h3 className="org-section-title mb-0">Department Directory</h3>
-            <p className="org-section-sub mb-0 mt-0.5">
-              Organize functional units, parent-child department hierarchies, and departmental leadership.
-            </p>
-          </div>
-        </div>
-        <div className="departments-section-actions d-flex align-items-center gap-2 flex-wrap">
-          <div className="org-view-toggle">
-            <button
-              type="button"
-              className={`org-view-toggle-btn ${viewMode === "table" ? "active" : ""}`}
-              onClick={() => setViewMode("table")}
-            >
-              <FaList size={11} /> Table View
-            </button>
-            <button
-              type="button"
-              className={`org-view-toggle-btn ${viewMode === "tree" ? "active" : ""}`}
-              onClick={() => setViewMode("tree")}
-            >
-              <FaSitemap size={11} /> Hierarchy Tree
-            </button>
-          </div>
+      <PageHeader
+        title="Department Directory"
+        subtitle="Organize functional units, parent-child department hierarchies, and departmental leadership."
+        icon={<LuGitFork size={20} />}
+        actions={
+          <div className="departments-section-actions d-flex align-items-center gap-2 flex-wrap">
+            <div className="org-view-toggle">
+              <button
+                type="button"
+                className={`org-view-toggle-btn ${viewMode === "table" ? "active" : ""}`}
+                onClick={() => setViewMode("table")}
+              >
+                <LuList size={13} /> Table View
+              </button>
+              <button
+                type="button"
+                className={`org-view-toggle-btn ${viewMode === "tree" ? "active" : ""}`}
+                onClick={() => setViewMode("tree")}
+              >
+                <LuGitFork size={13} /> Hierarchy Tree
+              </button>
+            </div>
 
-          {canCreate && (
-            <Button
-              variant="primary"
-              size="sm"
-              className="departments-header-action"
-              icon={FaPlus}
-              onClick={handleOpenCreate}
-            >
-              Add Department
-            </Button>
-          )}
-        </div>
-      </div>
+            {canCreate && (
+              <Button
+                variant="primary"
+                size="sm"
+                className="departments-header-action"
+                onClick={handleOpenCreate}
+              >
+                <LuPlus size={14} aria-hidden="true" />
+                <span>Add Department</span>
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
       <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
@@ -548,17 +543,18 @@ function DepartmentsSection({
             <FaCodeBranch size={12} className="text-secondary" /> Track by Branch:
           </div>
           <div className="dept-branch-pills-wrap">
-            <button
-              type="button"
-              className={`dept-branch-pill ${!filterBranch ? "active" : ""}`}
-              onClick={() => {
-                setFilterBranch("");
-                setPage(1);
-              }}
-            >
-              🏢 All Branches
-              <span className="dept-branch-pill-count">{totalRecords}</span>
-            </button>
+              <button
+                type="button"
+                className={`dept-branch-pill ${!filterBranch ? "active" : ""}`}
+                onClick={() => {
+                  setFilterBranch("");
+                  setPage(1);
+                }}
+              >
+                <LuBuilding2 size={13} aria-hidden="true" />
+                <span>All Branches</span>
+                <span className="dept-branch-pill-count">{totalRecords}</span>
+              </button>
             {branches.map((b) => (
               <button
                 key={b._id}
@@ -594,8 +590,9 @@ function DepartmentsSection({
                 className="btn btn-sm btn-link text-muted p-0 me-2"
                 style={{ textDecoration: "none", fontSize: "11px" }}
                 onClick={() => { setSearch(""); setPage(1); }}
+                aria-label="Clear search"
               >
-                ✕
+                <LuX size={13} aria-hidden="true" />
               </button>
             )}
           </div>

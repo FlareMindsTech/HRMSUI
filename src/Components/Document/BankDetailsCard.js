@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import Button from "../Common/Button";
 import { Card, Form, Row, Col, Badge } from "react-bootstrap";
-import { FaUniversity, FaCheck, FaEye, FaEyeSlash, FaSave, FaFileAlt } from "react-icons/fa";
+import { FaUniversity, FaCheck, FaEye, FaEyeSlash, FaSave, FaFileAlt, FaLock } from "react-icons/fa";
 import DocumentUploadBox from "../Education/DocumentUploadBox";
+import { openSecureDocument } from "../../utils/secureDocument";
 
 const deriveBankName = (ifsc) => {
   if (!ifsc || typeof ifsc !== "string") return "";
@@ -54,9 +55,12 @@ const BankDetailsCard = ({
   onPassbookRemove,
   errors: externalErrors = {},
   isMandatory = true,
+  piiMasked = false,
+  compactUpload = false,
 }) => {
   const [showAccountNo, setShowAccountNo] = useState(false);
   const [errors, setErrors] = useState({});
+  const isMasked = Boolean(piiMasked || data?.piiMasked);
 
   const passbookDocUrl =
     (typeof data?.passbookFile === "string" ? data.passbookFile : data?.passbookFile?.url || "") ||
@@ -71,6 +75,7 @@ const BankDetailsCard = ({
   const displayErrors = { ...errors, ...externalErrors };
 
   const validate = () => {
+    if (isMasked) return true;
     const errs = {};
     const acc = String(data?.accountNo || "").trim();
     const ifsc = String(data?.ifsc || "").trim().toUpperCase();
@@ -162,7 +167,13 @@ const BankDetailsCard = ({
             <span>Bank details are exempted for Unpaid engagements. (Optional: you may still enter bank details below if needed).</span>
           </div>
         )}
-        {isEditMode ? (
+        {isMasked && (
+          <div className="p-2.5 mb-3 rounded-3 border bg-light extra-small text-muted d-flex align-items-center gap-2">
+            <FaLock className="text-secondary flex-shrink-0" />
+            <span>Hidden: you don&apos;t have permission to view. Account numbers are masked and read-only.</span>
+          </div>
+        )}
+        {isEditMode && !isMasked ? (
           <div>
             <Row className="g-3 mb-3">
               <Col md={6} xs={12}>
@@ -254,7 +265,8 @@ const BankDetailsCard = ({
             {/* Optional Passbook / Cancelled Cheque Upload */}
             <div className="mt-3 pt-3 border-top mb-3">
               <DocumentUploadBox
-                label="Upload Bank Passbook / Cancelled Cheque (Optional)"
+                compact={compactUpload}
+                label={compactUpload ? "Attach bank passbook / cancelled cheque (optional)" : "Upload Bank Passbook / Cancelled Cheque (Optional)"}
                 docUrl={passbookDocUrl}
                 file={passbookFileObj}
                 onFileChange={(file) => {
@@ -303,16 +315,20 @@ const BankDetailsCard = ({
             <Col md={3} xs={6}>
               <div className="extra-small text-muted text-uppercase fw-bold d-flex align-items-center gap-1">
                 Account Number
-                <span
-                  className="cursor-pointer text-secondary"
-                  onClick={() => setShowAccountNo(!showAccountNo)}
-                  title={showAccountNo ? "Hide" : "Show"}
-                >
-                  {showAccountNo ? <FaEyeSlash /> : <FaEye />}
-                </span>
+                {!isMasked ? (
+                  <span
+                    className="cursor-pointer text-secondary"
+                    onClick={() => setShowAccountNo(!showAccountNo)}
+                    title={showAccountNo ? "Hide" : "Show"}
+                  >
+                    {showAccountNo ? <FaEyeSlash /> : <FaEye />}
+                  </span>
+                ) : (
+                  <FaLock className="text-secondary" title="Hidden: you don't have permission to view" />
+                )}
               </div>
               <div className="fw-semibold text-dark small font-monospace mt-0.5">
-                {showAccountNo ? data?.accountNo || "—" : maskAccountNo(data?.accountNo)}
+                {isMasked ? data?.accountNo || "—" : (showAccountNo ? data?.accountNo || "—" : maskAccountNo(data?.accountNo))}
               </div>
             </Col>
             <Col md={3} xs={6}>
@@ -337,7 +353,7 @@ const BankDetailsCard = ({
                         if (onPassbookPreview) {
                           onPassbookPreview(passbookFileObj || passbookDocUrl, data?.passbookFileName || "Bank Passbook");
                         } else if (passbookDocUrl) {
-                          window.open(passbookDocUrl, "_blank");
+                          openSecureDocument(passbookDocUrl, { title: data?.passbookFileName || "Bank Passbook" });
                         }
                       }}
                     >

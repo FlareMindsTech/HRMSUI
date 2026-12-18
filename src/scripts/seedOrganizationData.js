@@ -661,6 +661,7 @@ async function seed() {
           $set: {
             reportingManagerId: mgrId,
             reportingManager: mgrId,
+            tlCode: mgrId,
             reportedTo: mgrId,
           },
         }

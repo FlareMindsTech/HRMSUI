@@ -27,6 +27,68 @@
   font-size: 13px;
 }
 
+.setup-checklist--slim {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-color: rgba(16, 185, 129, 0.35);
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.08), #ffffff 55%);
+}
+
+.setup-checklist-slim-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.setup-checklist-slim-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.setup-checklist-slim-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.setup-checklist-slim-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.setup-checklist-dismiss-btn {
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.setup-checklist-dismiss-btn:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+}
+
 .setup-checklist--error {
   display: flex;
   align-items: center;

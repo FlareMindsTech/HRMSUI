@@ -16,6 +16,7 @@ import {
 } from "react-icons/fa";
 import EmptyState from "../Common/EmptyState";
 import StatusBadge from "../Common/StatusBadge";
+import { openSecureDocument, downloadSecureDocument } from "../../utils/secureDocument";
 
 const CATEGORY_LABELS = {
   OFFER_LETTER: "Offer Letter",
@@ -240,23 +241,22 @@ const EmployeeAttachments = ({
                   <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-3 mt-3 border-top">
                     <div className="d-flex align-items-center gap-2">
                       {att.fileUrl && (
-                        <a
-                          href={att.fileUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => openSecureDocument(att.fileUrl, { title: att.title || "Document File" })}
                           className="btn btn-outline-primary btn-sm py-0.5 px-2.5 extra-small rounded-pill d-flex align-items-center gap-1"
                         >
                           <FaEye /> View
-                        </a>
+                        </button>
                       )}
                       {att.fileUrl && (
-                        <a
-                          href={att.fileUrl}
-                          download={att.title || "document"}
+                        <button
+                          type="button"
+                          onClick={() => downloadSecureDocument(att.fileUrl, att.title || "document")}
                           className="btn btn-outline-secondary btn-sm py-0.5 px-2.5 extra-small rounded-pill d-flex align-items-center gap-1"
                         >
                           <FaDownload /> Download
-                        </a>
+                        </button>
                       )}
                     </div>
 

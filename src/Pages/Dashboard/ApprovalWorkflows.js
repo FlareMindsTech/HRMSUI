@@ -11,6 +11,7 @@ import {
   MdRefresh,
   MdLayers
 } from 'react-icons/md';
+import { LuArrowRight } from 'react-icons/lu';
 import { useSelector } from 'react-redux';
 import { selectAuthUser, selectIsSystemAdmin, useHasPermission } from '../../redux/slices/authSlice';
 import DataTable from '../../Components/Common/DataTable';
@@ -59,6 +60,25 @@ const formatDateValue = (value) => {
   return Number.isNaN(parsed.getTime()) ? 'N/A' : parsed.toLocaleDateString();
 };
 
+const formatRoutingLabel = (request) => {
+  const via = request?.resolvedVia;
+  const manager = request?.routingManager;
+  const managerName = manager
+    ? `${manager.firstName || ''} ${manager.lastName || ''}`.trim() || manager.employeeCode || ''
+    : '';
+  if (via === 'BRANCH_HEAD') return 'Routed to branch head (no reporting manager)';
+  if (via === 'HR_FALLBACK') return 'Routed to HR / approvers (no reporting manager)';
+  if (via === 'OWNER_FALLBACK') return 'Routed to owner (no approver found)';
+  if (via === 'MANAGER') {
+    return managerName ? `Reporting manager: ${managerName}` : 'Routed to reporting manager';
+  }
+  const currentLevel = Array.isArray(request?.snapshotLevels)
+    ? request.snapshotLevels.find((lvl) => lvl.level === request.currentLevel)
+    : null;
+  if (currentLevel?.approverType === 'REPORTING_MANAGER') return 'Reporting manager level';
+  return '';
+};
+
 function ReferenceDetails({ request }) {
   const data = request?.referenceData;
   if (!data) {
@@ -69,7 +89,11 @@ function ReferenceDetails({ request }) {
     return (
       <div className="extra-small">
         <div className="fw-semibold">{data.leaveTypeId?.name || data.leaveType || 'Leave'}</div>
-        <div>{formatDateValue(data.startDate)} → {formatDateValue(data.endDate)} ({data.totalDays || 0} day(s))</div>
+        <div className="d-inline-flex align-items-center flex-wrap gap-1">
+          <span>{formatDateValue(data.startDate)}</span>
+          <LuArrowRight size={11} aria-hidden="true" />
+          <span>{formatDateValue(data.endDate)} ({data.totalDays || 0} day(s))</span>
+        </div>
         {data.reason && <div className="text-muted">{data.reason}</div>}
       </div>
     );
@@ -505,7 +529,17 @@ function ApprovalWorkflows() {
     {
       key: 'currentLevel',
       header: 'Pending Level',
-      render: (row) => <span className="badge bg-info text-white">Level {row.currentLevel}</span>,
+      render: (row) => {
+        const routingLabel = formatRoutingLabel(row);
+        return (
+          <div>
+            <span className="badge bg-info text-white">Level {row.currentLevel}</span>
+            {routingLabel && (
+              <div className="extra-small text-muted mt-1">{routingLabel}</div>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'status',
@@ -727,7 +761,7 @@ function ApprovalWorkflows() {
                     <Col md={4}>
                       {isReportingManager ? (
                         <Form.Control
-                          value="Requester's Reporting Manager (direct manager)"
+                          value="Requester's Reporting Manager (fallback: branch head, then approvers, then owner)"
                           disabled
                           readOnly
                         />
@@ -791,8 +825,9 @@ function ApprovalWorkflows() {
                 <Col md={6}>
                   <Form.Check
                     type="checkbox"
-                    label="Allow Self-Approval (If requester holds authority)"
+                    label="Allow Self-Approval (legacy setting; self-approval is always blocked)"
                     checked={configForm.allowSelfApproval}
+                    disabled
                     onChange={(e) => setConfigForm({ ...configForm, allowSelfApproval: e.target.checked })}
                   />
                 </Col>
@@ -828,6 +863,9 @@ function ApprovalWorkflows() {
                 <p className="mb-1"><strong>Module:</strong> {selectedRequest?.module}</p>
                 <p className="mb-1"><strong>Requester:</strong> {selectedRequest?.requester?.firstName} {selectedRequest?.requester?.lastName}</p>
                 <p className="mb-1"><strong>Current Level:</strong> Level {selectedRequest?.currentLevel}</p>
+                {formatRoutingLabel(selectedRequest) && (
+                  <p className="mb-1"><strong>Routing:</strong> {formatRoutingLabel(selectedRequest)}</p>
+                )}
               </div>
 
               <Form.Group className="mb-3">

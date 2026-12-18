@@ -3,11 +3,10 @@ import { apiFetch, apiError, buildQuery } from "../../config/api";
 // 1. Get Document by User ID
 export const getDocumentByUserId = async (userId) => {
   if (!userId) return null;
-  const res =
-    (await apiFetch(`/document/user/${userId}`, { method: "GET" }).catch(() => null)) ||
-    (await apiFetch(`/document/${userId}`, { method: "GET" }));
-  if (!res || !res.ok) {
-    return null;
+  const res = await apiFetch(`/document/user/${userId}`, { method: "GET" });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw apiError(res, "Failed to load document record.");
   }
   return res.data?.data || res.data?.document || res.data;
 };
@@ -118,8 +117,9 @@ export const uploadDocumentFile = async ({
 export const getEmployeeDocuments = async (employeeId) => {
   if (!employeeId) return [];
   const res = await apiFetch(`/v1/documents/employee/${employeeId}`, { method: "GET" });
-  if (res && res.ok) {
-    return res.data?.data || res.data?.documents || res.data || [];
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    throw apiError(res, "Failed to load employee documents.");
   }
-  return [];
+  return res.data?.data || res.data?.documents || res.data || [];
 };

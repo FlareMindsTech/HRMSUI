@@ -270,9 +270,9 @@ export const OrgSetupLocationCard = ({
               <div className="d-flex align-items-center gap-2">
                 <FaCheckCircle size={16} /> 
                 <span>
-                  <strong>✓ Office GPS boundary set</strong><br/>
-                  Address: {formData.workplaceAddress || formData.locationName || "Head Office"} 
-                  • Radius: {formData.radiusMeters || "200"} m
+                  <strong>Office GPS boundary set</strong><br/>
+                  Address: {formData.workplaceAddress || formData.locationName || "Head Office"}{" "}
+                  · Radius: {formData.radiusMeters || "200"} m
                 </span>
               </div>
             </div>

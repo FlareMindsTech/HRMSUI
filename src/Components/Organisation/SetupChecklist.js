@@ -10,9 +10,12 @@ import {
   FaExclamationTriangle,
   FaShieldAlt,
   FaSyncAlt,
+  FaTimes,
   FaUmbrellaBeach,
+  FaUserShield,
 } from "react-icons/fa";
-import { useHasPermission } from "../../redux/slices/authSlice";
+import { useSelector } from "react-redux";
+import { selectAuthUser, useHasPermission } from "../../redux/slices/authSlice";
 import { fetchSetupChecklist } from "../../services/organizationService";
 import "./SetupChecklist.css";
 
@@ -43,13 +46,29 @@ const ALL_PERMISSIONS = [
   "branch.update",
 ];
 
-export default function SetupChecklist({ className = "", compact = false }) {
+export default function SetupChecklist({ className = "", compact = false, onOpenFastTrack = null, onOpenAttendanceSetup = null }) {
   const navigate = useNavigate();
+  const authUser = useSelector(selectAuthUser);
   const hasPermission = useHasPermission();
+  const isOwnerUser =
+    authUser?.isOwner === true ||
+    String(authUser?.roleCode || "").toUpperCase() === "OWNER" ||
+    authUser?.priority === 1;
+  const orgId = authUser?.organizationId || authUser?.organization?._id || "default";
+  const dismissStorageKey = `teamhub_setup_checklist_dismissed_${orgId}`;
+
   const [modules, setModules] = useState(null);
   const [serverSummary, setServerSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(dismissStorageKey) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   const canSeeAny = useMemo(
     () => ALL_PERMISSIONS.some((permission) => hasPermission(permission)),
@@ -79,6 +98,13 @@ export default function SetupChecklist({ className = "", compact = false }) {
       setServerSummary({
         completedCount: typeof data?.completedCount === "number" ? data.completedCount : null,
         totalCount: typeof data?.totalCount === "number" ? data.totalCount : null,
+        requiredCompletedCount:
+          typeof data?.requiredCompletedCount === "number" ? data.requiredCompletedCount : null,
+        requiredTotalCount:
+          typeof data?.requiredTotalCount === "number" ? data.requiredTotalCount : null,
+        requiredComplete:
+          typeof data?.requiredComplete === "boolean" ? data.requiredComplete : null,
+        coreReady: typeof data?.coreReady === "boolean" ? data.coreReady : null,
         isComplete: typeof data?.isComplete === "boolean" ? data.isComplete : null,
       });
     } catch (err) {
@@ -90,7 +116,50 @@ export default function SetupChecklist({ className = "", compact = false }) {
 
   useEffect(() => {
     load();
+    const handleUpdated = () => load();
+    window.addEventListener("teamhub:setup-checklist-updated", handleUpdated);
+    return () => window.removeEventListener("teamhub:setup-checklist-updated", handleUpdated);
   }, [load]);
+
+  const safeVisibleModules = useMemo(
+    () => (Array.isArray(visibleModules) ? visibleModules : []),
+    [visibleModules]
+  );
+  const requiredVisible = safeVisibleModules.filter((m) => m?.required !== false);
+  const reqTotal =
+    serverSummary?.requiredTotalCount ?? requiredVisible.length;
+  const reqDoneCount =
+    serverSummary?.requiredCompletedCount ?? requiredVisible.filter((m) => m.done).length;
+  const requiredComplete =
+    modules !== null &&
+    reqTotal > 0 &&
+    (serverSummary?.requiredComplete === true ||
+      serverSummary?.coreReady === true ||
+      reqDoneCount >= reqTotal);
+  const optionalRemainingModules = safeVisibleModules.filter(
+    (m) => m?.required === false && !m.done
+  );
+  const optionalRemainingCount = optionalRemainingModules.length + (isOwnerUser ? 1 : 0);
+
+  // If a required setting becomes undone later (e.g., Shift deleted), clear any prior dismissal
+  useEffect(() => {
+    if (modules !== null && !requiredComplete) {
+      try {
+        localStorage.removeItem(dismissStorageKey);
+      } catch {
+        // ignore storage errors
+      }
+      if (dismissed) setDismissed(false);
+    }
+  }, [modules, requiredComplete, dismissStorageKey, dismissed]);
+
+  useEffect(() => {
+    try {
+      setDismissed(localStorage.getItem(dismissStorageKey) === "1");
+    } catch {
+      setDismissed(false);
+    }
+  }, [dismissStorageKey]);
 
   if (!canSeeAny) return null;
 
@@ -114,13 +183,60 @@ export default function SetupChecklist({ className = "", compact = false }) {
     );
   }
 
-  const total = serverSummary?.totalCount ?? visibleModules.length;
-  const doneCount = serverSummary?.completedCount ?? visibleModules.filter((module) => module.done).length;
   const allDone =
-    visibleModules.length > 0 &&
-    (serverSummary?.isComplete === true || doneCount >= visibleModules.length);
+    safeVisibleModules.length > 0 && requiredComplete && optionalRemainingCount === 0;
 
-  if (visibleModules.length === 0 || allDone) return null;
+  if (safeVisibleModules.length === 0 || allDone) return null;
+
+  if (requiredComplete && dismissed) return null;
+
+  const handleDismissSlimBar = () => {
+    try {
+      localStorage.setItem(dismissStorageKey, "1");
+    } catch {
+      // ignore storage errors
+    }
+    setDismissed(true);
+    setExpanded(false);
+  };
+
+  if (requiredComplete && !expanded) {
+    return (
+      <div
+        className={`setup-checklist setup-checklist--slim ${className}`.trim()}
+        role="region"
+        aria-label="Core setup complete"
+      >
+        <div className="setup-checklist-slim-left">
+          <span className="setup-checklist-slim-check" aria-hidden="true">
+            <FaCheck />
+          </span>
+          <span className="setup-checklist-slim-text">
+            Core setup complete · {optionalRemainingCount} optional{" "}
+            {optionalRemainingCount === 1 ? "item" : "items"} left
+          </span>
+        </div>
+        <div className="setup-checklist-slim-actions">
+          <button
+            type="button"
+            className="setup-checklist-link"
+            onClick={() => setExpanded(true)}
+          >
+            Show
+          </button>
+          <button
+            type="button"
+            className="setup-checklist-dismiss-btn"
+            onClick={handleDismissSlimBar}
+            aria-label="Dismiss setup bar"
+            title="Dismiss"
+          >
+            <FaTimes aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <section
@@ -133,17 +249,26 @@ export default function SetupChecklist({ className = "", compact = false }) {
             <FaClipboardCheck />
           </span>
           <div>
-            <h3 className="setup-checklist-title">Finish your attendance &amp; leave setup</h3>
+            <h3 className="setup-checklist-title">Finish your core attendance &amp; schedule setup</h3>
             <p className="setup-checklist-sub">
-              Core settings required for daily attendance and leave tracking. Optional masters like Departments, Designations, Job Grades, and Teams can be configured anytime under Organization.
+              4 required settings unlock full onboarding completion. Leave Types are optional until your first leave request.
             </p>
           </div>
         </div>
 
         <div className="setup-checklist-actions">
           <span className="setup-checklist-count">
-            {doneCount}/{total} done
+            {reqDoneCount} of {reqTotal} required done
           </span>
+          {requiredComplete && (
+            <button
+              type="button"
+              className="setup-checklist-link"
+              onClick={() => setExpanded(false)}
+            >
+              Hide
+            </button>
+          )}
           <button
             type="button"
             className="setup-checklist-refresh"
@@ -170,11 +295,41 @@ export default function SetupChecklist({ className = "", compact = false }) {
       <div className="setup-checklist-progress" aria-hidden="true">
         <span
           className="setup-checklist-progress-fill"
-          style={{ width: `${total > 0 ? Math.round((doneCount / total) * 100) : 0}%` }}
+          style={{ width: `${reqTotal > 0 ? Math.round((reqDoneCount / reqTotal) * 100) : 0}%` }}
         />
       </div>
 
       <ul className="setup-checklist-list">
+        {isOwnerUser && (
+          <li className="setup-checklist-item">
+            <span className="setup-checklist-item-icon" aria-hidden="true">
+              <FaUserShield />
+            </span>
+            <span className="setup-checklist-item-body">
+              <span className="setup-checklist-item-label">
+                Add your Admin / HR
+                <span className="setup-checklist-badge">Optional</span>
+              </span>
+              <span className="setup-checklist-item-desc">
+                Create an Admin or HR login right away without sharing Owner credentials or waiting for full onboarding.
+              </span>
+            </span>
+            <button
+              type="button"
+              className="setup-checklist-cta"
+              onClick={() => {
+                if (typeof onOpenFastTrack === "function") {
+                  onOpenFastTrack();
+                } else {
+                  window.dispatchEvent(new CustomEvent("teamhub:open-fast-track"));
+                }
+              }}
+            >
+              Add Admin / HR
+              <FaArrowRight aria-hidden="true" />
+            </button>
+          </li>
+        )}
         {visibleModules.map((module) => {
           const Icon = ICONS[module.key] || FaClipboardCheck;
           const count = Number(module.count) || 0;
@@ -195,6 +350,9 @@ export default function SetupChecklist({ className = "", compact = false }) {
               <span className="setup-checklist-item-body">
                 <span className="setup-checklist-item-label">
                   {module.label}
+                  {module.required === false && (
+                    <span className="setup-checklist-badge">Optional</span>
+                  )}
                   {module.done ? (
                     <span className="setup-checklist-badge is-done">
                       <FaCheck aria-hidden="true" />{" "}
@@ -209,7 +367,17 @@ export default function SetupChecklist({ className = "", compact = false }) {
               <button
                 type="button"
                 className={`setup-checklist-cta${module.done ? " is-muted" : ""}`}
-                onClick={() => navigate(targetHref)}
+                onClick={() => {
+                  if (module.key === "attendancePolicy") {
+                    if (typeof onOpenAttendanceSetup === "function") {
+                      onOpenAttendanceSetup();
+                    } else {
+                      window.dispatchEvent(new CustomEvent("teamhub:open-attendance-setup"));
+                    }
+                    return;
+                  }
+                  navigate(targetHref);
+                }}
               >
                 {module.done ? "Manage" : "Set up"}
                 <FaArrowRight aria-hidden="true" />

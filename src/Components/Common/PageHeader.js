@@ -12,19 +12,31 @@ import React from "react";
 function PageHeader({
   title,
   subtitle,
+  icon = null,
+  meta = null,
   actions = null,
   badge = null,
   className = "",
   children,
 }) {
   return (
-    <header className={`page-header-ui ${className}`.trim()}>
+    <header className={`page-header-ui ${icon ? "has-icon" : ""} ${className}`.trim()}>
       <div className="page-header-left">
-        <div className="d-flex align-items-center gap-2 flex-wrap">
-          {title && <h1 className="page-header-title">{title}</h1>}
-          {badge}
+        <div className="page-header-heading-row">
+          {icon && (
+            <div className="page-header-icon-box" aria-hidden="true">
+              {icon}
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              {title && <h1 className="page-header-title">{title}</h1>}
+              {badge}
+            </div>
+            {subtitle && <p className="page-header-subtitle">{subtitle}</p>}
+            {meta && <div className="page-header-meta">{meta}</div>}
+          </div>
         </div>
-        {subtitle && <p className="page-header-subtitle">{subtitle}</p>}
       </div>
       {(actions || children) && (
         <div className="page-header-actions">

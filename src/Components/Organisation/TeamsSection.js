@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
 import AppModal from "../Common/AppModal";
 import { Card, Form, Row, Col, Spinner } from "react-bootstrap";
+import { LuUsers, LuPlus } from "react-icons/lu";
 import {
   FaUsers,
   FaPlus,
@@ -423,35 +425,31 @@ function TeamsSection({ lockedBranchId }) {
   return (
     <div className="org-sub-section teams-section">
       {/* ── Section Header ── */}
-      <div className="teams-section-header d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <div>
-          <h4 className="fw-bold mb-1 d-flex align-items-center gap-2">
-            <FaUsers className="text-success" />
-            Teams & Working Groups
-          </h4>
-          <p className="text-muted small mb-0">
-            Organize functional units, cross-department squads, and project pods under branches.
-          </p>
-        </div>
-        {canCreate && (
-          <Button
-            size="sm"
-            className="d-flex align-items-center gap-1 shadow-sm teams-header-action"
-            style={{ height: "36px", padding: "0 16px", fontSize: "13px" }}
-            onClick={handleOpenCreate}
-          >
-            <FaPlus size={11} /> Add Team
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="Teams & Working Groups"
+        subtitle="Organize functional units, cross-department squads, and project pods under branches."
+        icon={<LuUsers size={20} />}
+        actions={
+          canCreate ? (
+            <Button
+              variant="primary"
+              size="sm"
+              className="d-inline-flex align-items-center gap-2 teams-header-primary-btn"
+              onClick={handleOpenCreate}
+            >
+              <LuPlus size={15} aria-hidden="true" />
+              <span>Add Team</span>
+            </Button>
+          ) : null
+        }
+      />
 
       {/* ── Alerts ── */}
       <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
       <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
 
       {/* ── Filters Toolbar ── */}
-      <Card className="border-0 shadow-sm mb-3">
-        <Card.Body className="p-2">
+      <div className="teams-filter-bar mb-3">
           <Row className="g-2 align-items-center">
             <Col md={lockedBranchId ? 4 : 3}>
               <SearchInput
@@ -513,8 +511,7 @@ function TeamsSection({ lockedBranchId }) {
               </Form.Select>
             </Col>
           </Row>
-        </Card.Body>
-      </Card>
+      </div>
 
       {/* ── Teams Table ── */}
       <Card className="org-table-card">

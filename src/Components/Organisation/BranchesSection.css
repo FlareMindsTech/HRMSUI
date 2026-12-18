@@ -9,9 +9,9 @@
    ========================================================================== */
 
 .branches-workspace {
-  padding: 24px 28px 48px;
-  background: #f8fafc;
-  min-height: 100vh;
+  padding: 20px 24px 40px;
+  background: #FFFFFF;
+  min-height: calc(100vh - 64px);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: #1e293b;
 }
@@ -96,73 +96,61 @@
   margin-left: auto;
 }
 
-.branches-header-actions .branches-btn-add {
-  background: #FFFFFF !important;
-  background-color: #FFFFFF !important;
-  background-image: none !important;
-  border: 1px solid #CBD5E1 !important;
-  border-color: #CBD5E1 !important;
-  color: #475569 !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+/* ── Primary Action Button ── */
+.branches-header-actions .branches-btn-add,
+.branches-btn-add {
+  background: var(--btn-primary-bg, #1E293B) !important;
+  background-color: var(--btn-primary-bg, #1E293B) !important;
+  color: #FFFFFF !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  border: 1px solid var(--btn-primary-border, #1E293B) !important;
+  border-radius: 8px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 15px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1) !important;
+  transition: all 0.15s ease;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap !important;
 }
 
 .branches-header-actions .branches-btn-add:hover,
-.branches-header-actions .branches-btn-add:focus,
-.branches-header-actions .branches-btn-add:active {
-  background: #F8FAFC !important;
-  background-color: #F8FAFC !important;
-  border-color: #94A3B8 !important;
-  color: #0F172A !important;
-}
-
-/* ── Primary Action Button ── */
-.branches-btn-add {
-  background: var(--color-brand) !important;
-  color: var(--brand-contrast-text, #111827) !important;
-  font-weight: 600;
-  font-size: 13.5px;
-  border: 1px solid var(--color-brand);
-  border-radius: 8px;
-  padding: 9px 18px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  cursor: pointer;
-  text-decoration: none;
-}
-
 .branches-btn-add:hover {
-  transform: translateY(-1px);
-  background: var(--brand-hover) !important;
-  border-color: var(--brand-hover);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.14);
-  color: var(--brand-contrast-text, #111827) !important;
+  background: var(--btn-primary-hover-bg, #0F172A) !important;
+  background-color: var(--btn-primary-hover-bg, #0F172A) !important;
+  border-color: var(--btn-primary-hover-border, #0F172A) !important;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12) !important;
+  color: #FFFFFF !important;
 }
 
 .branches-btn-secondary {
   background: #ffffff !important;
   color: #334155 !important;
-  border: 1px solid #e2e8f0 !important;
-  font-weight: 600;
-  font-size: 13.5px;
-  border-radius: 8px;
-  padding: 9px 18px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  border: 1px solid #cbd5e1 !important;
+  font-weight: 500 !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 14px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03) !important;
+  transition: all 0.15s ease;
   cursor: pointer;
+  white-space: nowrap !important;
 }
 
 .branches-btn-secondary:hover {
   background: #f8fafc !important;
-  border-color: #cbd5e1 !important;
+  border-color: #94a3b8 !important;
   color: #0f172a !important;
-  transform: translateY(-1px);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08) !important;
 }
 
 /* ── KPI Metric Stats Cards ── */
@@ -174,18 +162,18 @@
 }
 
 .branches-kpi-card {
-  background: var(--color-surface, #FFFFFF);
-  border: 1px solid var(--border-primary, #e2e8f0);
-  border-radius: var(--radius-lg, 16px);
-  padding: 18px 20px;
+  background: #FFFFFF;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 13px 16px;
   display: flex;
   align-items: center;
-  gap: 16px;
-  min-height: 96px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  gap: 14px;
+  min-height: 70px;
+  box-shadow: 0 2px 8px rgba(28, 29, 29, 0.03);
   position: relative;
   overflow: hidden;
-  transition: all 0.22s ease;
+  transition: all 0.16s ease;
 }
 
 .branches-kpi-card:hover {
@@ -798,9 +786,9 @@
 
 /* ── Branch Detail Hub Workspace ── */
 .branch-detail-workspace {
-  padding: 24px 32px 48px;
-  background: #f8fafc;
-  min-height: calc(100vh - 60px);
+  padding: 20px 24px 40px;
+  background: #FFFFFF;
+  min-height: calc(100vh - 64px);
   width: 100%;
 }
 
@@ -810,12 +798,12 @@
 }
 
 .branch-detail-hero-card {
-  background: var(--color-surface, #FFFFFF);
+  background: #FFFFFF;
   border: 1px solid #e2e8f0;
-  border-radius: var(--radius-xl, 20px);
-  padding: 24px 28px;
-  margin-bottom: 24px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+  border-radius: 10px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  box-shadow: 0 2px 8px rgba(28, 29, 29, 0.03);
   position: relative;
   overflow: hidden;
 }

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuLayers, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
@@ -207,27 +209,24 @@ function JobGradesSection({ lockedBranchId }) {
   return (
     <div className="org-sub-section job-grades-section">
       {/* ── Section Header ── */}
-      <div className="job-grades-section-header d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <div>
-          <h4 className="fw-bold mb-1 d-flex align-items-center gap-2">
-            <FaLayerGroup className="text-success" />
-            Job Grades & Level Framework
-          </h4>
-          <p className="text-muted small mb-0">
-            Define organizational seniority ranks, experience bands, and compensation bounds.
-          </p>
-        </div>
-        {canCreate && (
-          <Button
-            variant="success"
-            size="sm"
-            className="d-flex align-items-center gap-1 shadow-sm job-grades-header-action"
-            onClick={handleOpenCreate}
-          >
-            <FaPlus size={11} /> Add Job Grade
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="Job Grades & Level Framework"
+        subtitle="Define organizational seniority ranks, experience bands, and compensation bounds."
+        icon={<LuLayers size={20} />}
+        actions={
+          canCreate ? (
+            <Button
+              variant="primary"
+              size="sm"
+              className="job-grades-header-action"
+              onClick={handleOpenCreate}
+            >
+              <LuPlus size={14} aria-hidden="true" />
+              <span>Add Job Grade</span>
+            </Button>
+          ) : null
+        }
+      />
 
       <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
       <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />

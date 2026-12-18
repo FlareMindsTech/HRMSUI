@@ -70,6 +70,7 @@ const initialState = {
     : null,
   subscription: null,
   status: 'idle', // idle | loading | succeeded | failed
+  refreshing: false,
   error: null,
   lastFetched: null,
 };
@@ -147,7 +148,7 @@ export const fetchAuth = createAsyncThunk('auth/fetchAuth', async (_, { rejectWi
       if (arg?.force) return true;
       const s = getState().auth;
       if (!s) return true;
-      if (s.status === 'loading') return false;
+      if (s.status === 'loading' || s.refreshing) return false;
       if (
         s.user &&
         (s.menus || []).length > 0 &&
@@ -256,7 +257,11 @@ export const login = createAsyncThunk(
               'This email or phone is linked to more than one organization. Enter your Organization Code to continue.',
           });
         }
-        return rejectWithValue(data.message || data.error || 'Login failed. Please check your credentials.');
+        return rejectWithValue({
+          message: data.message || data.error || 'Login failed. Please check your credentials.',
+          code: data.code || null,
+          status: res.status,
+        });
       }
       const rawToken = data.token || data.data?.token || null;
       if (rawToken) setAuthToken(rawToken);
@@ -291,7 +296,59 @@ export const login = createAsyncThunk(
         fetchedAt: Date.now(),
       };
     } catch (err) {
-      return rejectWithValue(err.message || 'Unable to reach the server. Please try again.');
+      return rejectWithValue({
+        message: err.message || 'Unable to reach the server. Please try again.',
+        code: null,
+        status: 0,
+      });
+    }
+  }
+);
+
+// Change own password (POST /api/user/change-password). Used by the forced
+// first-login / admin-reset flow; stores the returned token the same way login
+// does so the user continues with a fresh session.
+export const changePassword = createAsyncThunk(
+  'auth/changePassword',
+  async ({ currentPassword, newPassword }, { rejectWithValue }) => {
+    try {
+      const res = await apiFetch('/api/user/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = res?.data || {};
+      if (!res.ok || data.success === false || data.error) {
+        return rejectWithValue({
+          message: data.message || data.error || 'Failed to change password.',
+          code: data.code || null,
+          status: res.status,
+        });
+      }
+      const rawToken = data.token || data.data?.token || null;
+      if (rawToken) setAuthToken(rawToken);
+      const rawUser = data.data?.user || data.user || null;
+      try {
+        if (rawUser) localStorage.setItem('user', JSON.stringify(rawUser));
+        const tid = rawUser?.organizationId || rawUser?.tenantId;
+        if (tid) {
+          localStorage.setItem('tenantId', tid);
+          localStorage.setItem('organizationId', tid);
+        }
+      } catch {
+        // ignore storage errors — never block password change
+      }
+      return {
+        user: rawUser,
+        token: rawToken,
+        nextAction: data.nextAction || data.data?.nextAction || 'OPEN_DASHBOARD',
+        fetchedAt: Date.now(),
+      };
+    } catch (err) {
+      return rejectWithValue({
+        message: err.message || 'Unable to reach the server. Please try again.',
+        code: null,
+        status: 0,
+      });
     }
   }
 );
@@ -337,6 +394,7 @@ export const authSlice = createSlice({
       state.nextAction = null;
       state.subscription = null;
       state.status = 'idle';
+      state.refreshing = false;
       state.error = null;
       state.lastFetched = null;
     },
@@ -374,11 +432,18 @@ export const authSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(fetchAuth.pending, (state) => {
-        state.status = 'loading';
+        const hasAccessData =
+          (Array.isArray(state.menus) && state.menus.length > 0) ||
+          (Array.isArray(state.permissions) && state.permissions.length > 0);
+        if (!hasAccessData) {
+          state.status = 'loading';
+        }
+        state.refreshing = true;
         state.error = null;
       })
       .addCase(fetchAuth.fulfilled, (state, action) => {
         state.status = 'succeeded';
+        state.refreshing = false;
         state.user = action.payload.user;
         state.tenant = action.payload.tenant || null;
         state.role = action.payload.user?.roleCode || action.payload.user?.roleName || null;
@@ -395,7 +460,11 @@ export const authSlice = createSlice({
         if (action.payload.fetchedAt !== undefined) state.lastFetched = action.payload.fetchedAt;
       })
       .addCase(fetchAuth.rejected, (state, action) => {
-        state.status = 'failed';
+        const hasAccessData =
+          (Array.isArray(state.menus) && state.menus.length > 0) ||
+          (Array.isArray(state.permissions) && state.permissions.length > 0);
+        state.status = hasAccessData ? 'succeeded' : 'failed';
+        state.refreshing = false;
         state.error = action.payload?.message || action.payload || 'Failed to load session';
       })
       .addCase(login.pending, (state) => {
@@ -424,6 +493,26 @@ export const authSlice = createSlice({
       .addCase(login.rejected, (state, action) => {
         state.status = 'failed';
         state.error = action.payload?.message || action.payload || 'Login failed';
+      })
+      .addCase(changePassword.pending, (state) => {
+        state.status = 'loading';
+        state.error = null;
+      })
+      .addCase(changePassword.fulfilled, (state, action) => {
+        state.status = 'succeeded';
+        if (action.payload?.user) {
+          state.user = action.payload.user;
+          state.role = action.payload.user?.roleCode || action.payload.user?.roleName || null;
+        }
+        state.nextAction = action.payload?.nextAction || 'OPEN_DASHBOARD';
+        if (action.payload?.token) state.tokenPresent = true;
+        state.isAuthenticated = Boolean(state.user) && state.tokenPresent === true;
+        state.error = null;
+        if (action.payload?.fetchedAt !== undefined) state.lastFetched = action.payload.fetchedAt;
+      })
+      .addCase(changePassword.rejected, (state, action) => {
+        state.status = 'failed';
+        state.error = action.payload?.message || action.payload || 'Failed to change password';
       })
       .addCase(register.pending, (state) => {
         state.status = 'loading';
@@ -463,6 +552,7 @@ export const authSlice = createSlice({
         state.nextAction = null;
         state.subscription = null;
         state.status = 'idle';
+        state.refreshing = false;
         state.error = null;
         state.lastFetched = null;
       })
@@ -478,6 +568,7 @@ export const authSlice = createSlice({
         state.nextAction = null;
         state.subscription = null;
         state.status = 'idle';
+        state.refreshing = false;
         state.error = null;
         state.lastFetched = null;
       });

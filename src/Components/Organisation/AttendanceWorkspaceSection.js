@@ -16,6 +16,7 @@ import {
   FaShieldAlt,
   FaNetworkWired,
 } from "react-icons/fa";
+import { LuStar } from "react-icons/lu";
 import {
   fetchOrganizationSettings,
   updateOrganizationSettings,
@@ -1249,8 +1250,9 @@ export default function AttendanceWorkspaceSection({ onNavigateTab }) {
                 <div style={{ fontWeight: "700", color: "#111827", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px" }}>
                   <span>Branch Scope: {currentBranchName || (selectedBranchObj ? getBranchDisplayName(selectedBranchObj) : "Selected Branch")}</span>
                   {(selectedBranchObj?.isHeadOffice || selectedBranchObj?.branchType === "HEAD_OFFICE") && (
-                    <span style={{ fontSize: "11px", background: "#FEF3C7", color: "#92400E", padding: "2px 8px", borderRadius: "10px", fontWeight: "700" }}>
-                      ★ Head Office (HQ)
+                    <span className="d-inline-flex align-items-center gap-1" style={{ fontSize: "11px", background: "#FEF3C7", color: "#92400E", padding: "2px 8px", borderRadius: "10px", fontWeight: "700" }}>
+                      <LuStar size={11} aria-hidden="true" />
+                      <span>Head Office (HQ)</span>
                     </span>
                   )}
                 </div>

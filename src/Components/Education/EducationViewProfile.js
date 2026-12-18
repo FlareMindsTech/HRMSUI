@@ -17,21 +17,13 @@ import {
   FaFileAlt,
   FaEdit,
 } from "react-icons/fa";
-import { API_BASE_URL } from "../../config/api";
+import { openSecureDocument, downloadSecureDocument } from "../../utils/secureDocument";
 
 function EducationViewProfile({
   data = {},
   onEditClick,
   isHrOrAdmin = false,
 }) {
-  const getFullUrl = (url) => {
-    if (!url) return "";
-    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:") || url.startsWith("data:")) {
-      return url;
-    }
-    const base = API_BASE_URL.replace(/\/api\/?$/, "");
-    return `${base}/${url.replace(/^\/+/, "")}`;
-  };
 
   const getDocIcon = (url = "") => {
     const lower = url.toLowerCase();
@@ -142,23 +134,20 @@ function EducationViewProfile({
                     {getDocIcon(data.sslcDocumentUrl || data.sslcDocument)} SSLC Marksheet Attached
                   </span>
                   <div className="d-flex gap-1.5">
-                    <a
-                      href={getFullUrl(data.sslcDocumentUrl || data.sslcDocument)}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openSecureDocument(data.sslcDocumentUrl || data.sslcDocument, { title: "SSLC Marksheet" })}
                       className="btn btn-outline-primary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaEye className="me-1" /> View Document
-                    </a>
-                    <a
-                      href={getFullUrl(data.sslcDocumentUrl || data.sslcDocument)}
-                      download
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadSecureDocument(data.sslcDocumentUrl || data.sslcDocument, "SSLC_Marksheet")}
                       className="btn btn-outline-secondary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaDownload />
-                    </a>
+                    </button>
                   </div>
                 </div>
               )}
@@ -206,23 +195,20 @@ function EducationViewProfile({
                     {getDocIcon(data.hscDocumentUrl || data.hscDocument)} HSC Certificate Attached
                   </span>
                   <div className="d-flex gap-1.5">
-                    <a
-                      href={getFullUrl(data.hscDocumentUrl || data.hscDocument)}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openSecureDocument(data.hscDocumentUrl || data.hscDocument, { title: "HSC Certificate" })}
                       className="btn btn-outline-primary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaEye className="me-1" /> View Document
-                    </a>
-                    <a
-                      href={getFullUrl(data.hscDocumentUrl || data.hscDocument)}
-                      download
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadSecureDocument(data.hscDocumentUrl || data.hscDocument, "HSC_Certificate")}
                       className="btn btn-outline-secondary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaDownload />
-                    </a>
+                    </button>
                   </div>
                 </div>
               )}
@@ -290,23 +276,20 @@ function EducationViewProfile({
                     {getDocIcon(data.ugDocumentUrl || data.ugDocument)} UG Degree Certificate Attached
                   </span>
                   <div className="d-flex gap-1.5">
-                    <a
-                      href={getFullUrl(data.ugDocumentUrl || data.ugDocument)}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openSecureDocument(data.ugDocumentUrl || data.ugDocument, { title: "UG Degree Certificate" })}
                       className="btn btn-outline-primary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaEye className="me-1" /> View Document
-                    </a>
-                    <a
-                      href={getFullUrl(data.ugDocumentUrl || data.ugDocument)}
-                      download
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadSecureDocument(data.ugDocumentUrl || data.ugDocument, "UG_Degree_Certificate")}
                       className="btn btn-outline-secondary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaDownload /> Download
-                    </a>
+                    </button>
                   </div>
                 </div>
               )}
@@ -358,14 +341,13 @@ function EducationViewProfile({
                     <span className="extra-small text-muted d-flex align-items-center gap-1.5">
                       {getDocIcon(data.itiDocumentUrl || data.itiDocument)} ITI Certificate Attached
                     </span>
-                    <a
-                      href={getFullUrl(data.itiDocumentUrl || data.itiDocument)}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openSecureDocument(data.itiDocumentUrl || data.itiDocument, { title: "ITI Certificate" })}
                       className="btn btn-outline-primary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaEye className="me-1" /> View Document
-                    </a>
+                    </button>
                   </div>
                 )}
               </Card.Body>
@@ -417,14 +399,13 @@ function EducationViewProfile({
                     <span className="extra-small text-muted d-flex align-items-center gap-1.5">
                       {getDocIcon(data.diplomaDocumentUrl || data.diplomaDocument)} Diploma Certificate Attached
                     </span>
-                    <a
-                      href={getFullUrl(data.diplomaDocumentUrl || data.diplomaDocument)}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openSecureDocument(data.diplomaDocumentUrl || data.diplomaDocument, { title: "Diploma Certificate" })}
                       className="btn btn-outline-primary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaEye className="me-1" /> View Document
-                    </a>
+                    </button>
                   </div>
                 )}
               </Card.Body>
@@ -490,14 +471,13 @@ function EducationViewProfile({
                     <span className="extra-small text-muted d-flex align-items-center gap-1.5">
                       {getDocIcon(data.pgDocumentUrl || data.pgDocument)} PG Degree Certificate Attached
                     </span>
-                    <a
-                      href={getFullUrl(data.pgDocumentUrl || data.pgDocument)}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openSecureDocument(data.pgDocumentUrl || data.pgDocument, { title: "PG Degree Certificate" })}
                       className="btn btn-outline-primary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaEye className="me-1" /> View Document
-                    </a>
+                    </button>
                   </div>
                 )}
               </Card.Body>
@@ -553,14 +533,13 @@ function EducationViewProfile({
                     <span className="extra-small text-muted d-flex align-items-center gap-1.5">
                       {getDocIcon(data.phdDocumentUrl || data.phdDocument)} PhD Thesis / Degree Attached
                     </span>
-                    <a
-                      href={getFullUrl(data.phdDocumentUrl || data.phdDocument)}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openSecureDocument(data.phdDocumentUrl || data.phdDocument, { title: "PhD Degree Certificate" })}
                       className="btn btn-outline-primary btn-sm py-0 px-2 extra-small rounded-pill"
                     >
                       <FaEye className="me-1" /> View Document
-                    </a>
+                    </button>
                   </div>
                 )}
               </Card.Body>

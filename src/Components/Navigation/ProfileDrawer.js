@@ -16,6 +16,7 @@ import {
   MdChevronRight,
   MdLogout,
   MdVerifiedUser,
+  MdHelpOutline,
 } from 'react-icons/md';
 import {
   selectAuthUser,
@@ -278,9 +279,38 @@ export default function ProfileDrawer({ isOpen, onClose, onLogout }) {
     });
   }
 
-  const handleActionNavigate = (path) => {
+  if (
+    !isChairman &&
+    !user?.mustChangePassword &&
+    (isOwnerUser || roleCode === 'ADMIN' || roleCode === 'SYSTEM_ADMIN')
+  ) {
+    actionItems.push({
+      key: 'product-tour',
+      icon: MdHelpOutline,
+      title: 'Product tour',
+      subtitle: 'Walk through modules, sidebar & setup checklist',
+      action: () => {
+        onClose();
+        try {
+          sessionStorage.setItem('teamhub_open_welcome_tour', '1');
+        } catch {
+          // ignore storage failures
+        }
+        window.dispatchEvent(new CustomEvent('teamhub:open-welcome-tour'));
+        if (location.pathname !== '/dashboard') {
+          navigate('/dashboard');
+        }
+      },
+    });
+  }
+
+  const handleActionNavigate = (item) => {
+    if (typeof item?.action === 'function') {
+      item.action();
+      return;
+    }
     onClose();
-    navigate(path);
+    navigate(item.path);
   };
 
   return createPortal(
@@ -474,7 +504,7 @@ export default function ProfileDrawer({ isOpen, onClose, onLogout }) {
                       key={item.key}
                       type="button"
                       className="th-profile-drawer-action-item"
-                      onClick={() => handleActionNavigate(item.path)}
+                      onClick={() => handleActionNavigate(item)}
                     >
                       <span className="th-profile-drawer-action-icon" aria-hidden="true">
                         <Icon size={17} />

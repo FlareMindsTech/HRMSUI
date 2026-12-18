@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Button from "../../Components/Common/Button";
+import PageHeader from "../../Components/Common/PageHeader";
 import { Container, Row, Col, Card, Nav, Tab, Form } from "react-bootstrap";
 import { AppModal as Modal } from "../../Components/Common/AppModal";
+import { LuUserMinus } from 'react-icons/lu';
 import {
   MdExitToApp,
   MdCheckCircle,
@@ -414,33 +416,32 @@ function LifecycleManagement() {
     <div className="lifecycle-page">
       <Container fluid>
         {/* Header */}
-        <div className="lifecycle-header">
-          <div>
-            <h1 className="lifecycle-title">Lifecycle & Separation</h1>
-            <p className="lifecycle-subtitle">
-              Manage resignation submissions, exit interviews, and departmental offboarding clearances.
-            </p>
-          </div>
-          <div className="d-flex gap-2">
-            <Button
-              variant="outline-secondary"
-              onClick={() => {
-                if (activeTab === 'offboardings') loadOffboardings();
-                else loadResignations();
-              }}
-              className="d-flex align-items-center gap-1"
-            >
-              <MdRefresh /> Refresh
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => setShowSubmitModal(true)}
-              className="d-flex align-items-center gap-1"
-            >
-              <MdAddCircle /> Submit Resignation
-            </Button>
-          </div>
-        </div>
+        <PageHeader
+          title="Lifecycle & Separation"
+          subtitle="Manage resignation submissions, exit interviews, and departmental offboarding clearances."
+          icon={<LuUserMinus size={20} />}
+          actions={
+            <div className="d-flex gap-2">
+              <Button
+                variant="outline-secondary"
+                onClick={() => {
+                  if (activeTab === 'offboardings') loadOffboardings();
+                  else loadResignations();
+                }}
+                className="d-flex align-items-center gap-1"
+              >
+                <MdRefresh /> Refresh
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => setShowSubmitModal(true)}
+                className="d-flex align-items-center gap-1"
+              >
+                <MdAddCircle /> Submit Resignation
+              </Button>
+            </div>
+          }
+        />
 
         {alert && (
           <FeedbackAlert

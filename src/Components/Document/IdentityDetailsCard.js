@@ -11,15 +11,18 @@ const IdentityDetailsCard = ({
   saving,
   errors: externalErrors = {},
   isMandatory = true,
+  piiMasked = false,
 }) => {
   const [showAadhaar, setShowAadhaar] = useState(false);
   const [showPan, setShowPan] = useState(false);
   const [showPassport, setShowPassport] = useState(false);
   const [errors, setErrors] = useState({});
+  const isMasked = Boolean(piiMasked || data?.piiMasked);
 
   const displayErrors = { ...errors, ...externalErrors };
 
   const validate = () => {
+    if (isMasked) return true;
     const errs = {};
     const aadhaar = String(data?.aadhaarNo || "").trim();
     const pan = String(data?.panNo || "").trim().toUpperCase();
@@ -99,7 +102,8 @@ const IdentityDetailsCard = ({
         </div>
         <div className="d-flex align-items-center gap-2">
           <Badge bg="light" className="text-muted border rounded-pill extra-small px-2 py-0.5">
-            <FaLock className="me-1 text-secondary" /> Masked in View
+            <FaLock className="me-1 text-secondary" />
+            {isMasked ? "Hidden: you don't have permission to view" : "Masked in View"}
           </Badge>
           {data?.aadhaarNo && data?.panNo ? (
             <Badge style={{ backgroundColor: "#ECFDF5", color: "#065F46", border: "1px solid #A7F3D0" }} className="rounded-pill extra-small px-2.5 py-1">
@@ -118,7 +122,13 @@ const IdentityDetailsCard = ({
       </Card.Header>
 
       <Card.Body className="p-4">
-        {isEditMode ? (
+        {isMasked && (
+          <div className="p-2.5 mb-3 rounded-3 border bg-light extra-small text-muted d-flex align-items-center gap-2">
+            <FaLock className="text-secondary flex-shrink-0" />
+            <span>Hidden: you don&apos;t have permission to view. Values below are masked and read-only.</span>
+          </div>
+        )}
+        {isEditMode && !isMasked ? (
           <div>
             <Row className="g-3 mb-3">
               <Col md={4} xs={12}>
@@ -219,39 +229,47 @@ const IdentityDetailsCard = ({
             <Col md={4} xs={12}>
               <div className="extra-small text-muted text-uppercase fw-bold d-flex align-items-center gap-1">
                 Aadhaar Number
-                <span
-                  className="cursor-pointer text-secondary"
-                  onClick={() => setShowAadhaar(!showAadhaar)}
-                  title={showAadhaar ? "Hide" : "Show"}
-                >
-                  {showAadhaar ? <FaEyeSlash /> : <FaEye />}
-                </span>
+                {!isMasked ? (
+                  <span
+                    className="cursor-pointer text-secondary"
+                    onClick={() => setShowAadhaar(!showAadhaar)}
+                    title={showAadhaar ? "Hide" : "Show"}
+                  >
+                    {showAadhaar ? <FaEyeSlash /> : <FaEye />}
+                  </span>
+                ) : (
+                  <FaLock className="text-secondary" title="Hidden: you don't have permission to view" />
+                )}
               </div>
               <div className="fw-semibold text-dark small font-monospace mt-0.5">
-                {showAadhaar ? data?.aadhaarNo || "—" : maskAadhaar(data?.aadhaarNo)}
+                {isMasked ? data?.aadhaarNo || "—" : (showAadhaar ? data?.aadhaarNo || "—" : maskAadhaar(data?.aadhaarNo))}
               </div>
             </Col>
 
             <Col md={4} xs={12}>
               <div className="extra-small text-muted text-uppercase fw-bold d-flex align-items-center gap-1">
                 PAN Number
-                <span
-                  className="cursor-pointer text-secondary"
-                  onClick={() => setShowPan(!showPan)}
-                  title={showPan ? "Hide" : "Show"}
-                >
-                  {showPan ? <FaEyeSlash /> : <FaEye />}
-                </span>
+                {!isMasked ? (
+                  <span
+                    className="cursor-pointer text-secondary"
+                    onClick={() => setShowPan(!showPan)}
+                    title={showPan ? "Hide" : "Show"}
+                  >
+                    {showPan ? <FaEyeSlash /> : <FaEye />}
+                  </span>
+                ) : (
+                  <FaLock className="text-secondary" title="Hidden: you don't have permission to view" />
+                )}
               </div>
               <div className="fw-semibold text-dark small font-monospace mt-0.5">
-                {showPan ? data?.panNo || "—" : maskPan(data?.panNo)}
+                {isMasked ? data?.panNo || "—" : (showPan ? data?.panNo || "—" : maskPan(data?.panNo))}
               </div>
             </Col>
 
             <Col md={4} xs={12}>
               <div className="extra-small text-muted text-uppercase fw-bold d-flex align-items-center gap-1">
                 Passport Number
-                {data?.passportNo && (
+                {data?.passportNo && (!isMasked ? (
                   <span
                     className="cursor-pointer text-secondary"
                     onClick={() => setShowPassport(!showPassport)}
@@ -259,10 +277,12 @@ const IdentityDetailsCard = ({
                   >
                     {showPassport ? <FaEyeSlash /> : <FaEye />}
                   </span>
-                )}
+                ) : (
+                  <FaLock className="text-secondary" title="Hidden: you don't have permission to view" />
+                ))}
               </div>
               <div className="fw-semibold text-dark small font-monospace mt-0.5">
-                {data?.passportNo ? (showPassport ? data.passportNo : maskPassport(data.passportNo)) : "Not Provided"}
+                {data?.passportNo ? (isMasked ? data.passportNo : (showPassport ? data.passportNo : maskPassport(data.passportNo))) : "Not Provided"}
               </div>
             </Col>
           </Row>

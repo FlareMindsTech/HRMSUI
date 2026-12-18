@@ -273,7 +273,10 @@ export default function ThemeCustomizerModal({
         {/* ── Modal Footer ── */}
         <div className="th-theme-modal-footer">
           <div className="th-theme-snap-desc">
-            <span>✨ Triggers Avengers Particle Disintegration &amp; Reassembly</span>
+            <span className="d-inline-flex align-items-center gap-1">
+              <MdAutoAwesome size={13} aria-hidden="true" />
+              <span>Triggers Avengers Particle Disintegration &amp; Reassembly</span>
+            </span>
           </div>
           <button
             type="button"

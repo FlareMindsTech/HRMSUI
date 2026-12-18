@@ -18,28 +18,15 @@ export const addExperienceApi = async (formDataOrObj) => {
 // 2. Get Experiences by User ID
 export const getExperienceByUserId = async (userId) => {
   if (!userId) return [];
-  try {
-    const endpoints = [
-      `/experience/get/${userId}`,
-      `/experience/user/${userId}`,
-      `/experience/${userId}`,
-    ];
-    for (const ep of endpoints) {
-      try {
-        const res = await apiFetch(ep, { method: "GET" });
-        if (res.ok) {
-          const data = res.data;
-          const list = data?.data || data?.experiences || data?.experience || data || [];
-          if (Array.isArray(list)) return list;
-          if (list && typeof list === "object" && Object.keys(list).length > 0) return [list];
-        }
-      } catch (e) {
-        // try next
-      }
-    }
-  } catch (err) {
-    console.warn("getExperienceByUserId error:", err.message);
+  const res = await apiFetch(`/experience/get/${userId}`, { method: "GET" });
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    throw apiError(res, "Failed to load experience details.");
   }
+  const data = res.data;
+  const list = data?.data || data?.experiences || data?.experience || data || [];
+  if (Array.isArray(list)) return list;
+  if (list && typeof list === "object" && Object.keys(list).length > 0) return [list];
   return [];
 };
 

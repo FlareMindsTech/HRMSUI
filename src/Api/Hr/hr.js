@@ -44,12 +44,10 @@ export const fetchOnboardingById = async (id) => {
  */
 export const fetchOnboardingByEmployeeId = async (employeeId) => {
   const res = await apiFetch(`/onboarding/by-user/${employeeId}`, { method: "GET" });
-  if (res.ok) return res.data;
-  const fallback = await apiFetch(`/onboarding/employee/${employeeId}`, { method: "GET" });
-  if (!fallback.ok) {
-    throw apiError(fallback, "Failed to load employee onboarding details.");
+  if (!res.ok) {
+    throw apiError(res, "Failed to load employee onboarding details.");
   }
-  return fallback.data;
+  return res.data;
 };
 
 /**
@@ -366,32 +364,17 @@ export const createAddressApi = async (payload) => {
  */
 export const fetchAddressByEmployeeId = async (employeeId) => {
   if (!employeeId) return [];
-  try {
-    const endpoints = [
-      `/address/get/${employeeId}`,
-      `/address/user/${employeeId}`,
-      `/address/employee/${employeeId}`,
-      `/address/get?userId=${employeeId}`,
-      `/address/${employeeId}`,
-    ];
-    for (const ep of endpoints) {
-      try {
-        const res = await apiFetch(ep, { method: "GET" });
-        if (res && res.ok && res.data) {
-          const list = res.data.data || res.data.addresses || res.data.address || res.data;
-          if (Array.isArray(list) && list.length > 0) return list;
-          if (list && typeof list === "object" && Object.keys(list).length > 0 && !Array.isArray(list)) {
-            if (list.address1 || list.addressLine1 || list.city || list.state || list.pincode) {
-              return [list];
-            }
-          }
-        }
-      } catch (err) {
-        // try next endpoint
-      }
+  const res = await apiFetch(`/address/user/${employeeId}`, { method: "GET" });
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    throw apiError(res, "Failed to load address details.");
+  }
+  const list = res.data?.data || res.data?.addresses || res.data?.address || res.data;
+  if (Array.isArray(list)) return list;
+  if (list && typeof list === "object" && Object.keys(list).length > 0) {
+    if (list.address1 || list.addressLine1 || list.city || list.state || list.pincode) {
+      return [list];
     }
-  } catch (e) {
-    console.warn("fetchAddressByEmployeeId notice:", e.message);
   }
   return [];
 };
@@ -439,29 +422,16 @@ export const createFamilyApi = async (payload) => {
  */
 export const fetchFamilyByUserId = async (userId) => {
   if (!userId) return [];
-  try {
-    const endpoints = [
-      `/family/getFamilyByUserId/${userId}`,
-      `/family/user/${userId}`,
-      `/family/getByUser/${userId}`,
-      `/family/employee/${userId}`,
-      `/family/${userId}`,
-    ];
-    for (const ep of endpoints) {
-      try {
-        const res = await apiFetch(ep, { method: "GET" });
-        if (res && res.ok && res.data) {
-          const list = res.data.data || res.data.family || res.data.families || res.data;
-          return Array.isArray(list) ? list : [list];
-        }
-      } catch (e) {
-        // try next
-      }
-    }
-  } catch (e) {
-    console.warn("fetchFamilyByUserId notice:", e.message);
+  const res = await apiFetch(`/family/user/${userId}`, { method: "GET" });
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    throw apiError(res, "Failed to load family details.");
   }
-  return [];
+  if (Array.isArray(res.data?.familyMembers)) return res.data.familyMembers;
+  if (Array.isArray(res.data?.data?.familyMembers)) return res.data.data.familyMembers;
+  const list = res.data?.data || res.data?.family || res.data?.families || res.data;
+  if (Array.isArray(list)) return list;
+  return list && typeof list === "object" && (list.name || list.fullName) ? [list] : [];
 };
 
 /**
@@ -563,28 +533,18 @@ export const fetchCandidateCompensation = async (id) => {
  * @param {string} id - Onboarding record ID
  * @param {Object} payload - Compensation details object
  */
-export const updateCandidateCompensation = async (id, payload) => {
-  try {
-    const res = await apiFetch(`/onboarding/${id}/payroll`, {
-      method: "PUT",
-      body: JSON.stringify({
-        ...payload,
-        compensation: payload,
-      }),
-    });
-    if (res.ok) return res.data;
-  } catch (e) {
-    console.warn("Payroll sync notice:", e.message);
-  }
-
-  // Fallback / sync with /employee-info
-  return updateEmployeeInfo(id, {
-    compensation: payload,
-    compensationType: payload.compensationType || "SALARY",
-    compensationAmount: payload.annualCtc || payload.monthlyGross || payload.basicSalary || payload.stipendAmount || payload.contractRate || "",
-    salary: payload.compensationType === "UNPAID" ? "UNPAID" : (payload.annualCtc || payload.monthlyGross || payload.basicSalary || payload.stipendAmount || payload.contractRate || ""),
-    isUnpaid: payload.compensationType === "UNPAID",
+export const updateCandidateCompensation = async (id, payload = {}) => {
+  const res = await apiFetch(`/onboarding/${id}/compensation`, {
+    method: "PUT",
+    body: JSON.stringify({
+      ...payload,
+      compensation: payload,
+    }),
   });
+  if (!res.ok) {
+    throw apiError(res, "Failed to update compensation details.");
+  }
+  return res.data;
 };
 
 /**
@@ -592,14 +552,13 @@ export const updateCandidateCompensation = async (id, payload) => {
  * @param {string} employeeId - User/Employee ID
  */
 export const fetchCompensationByEmployeeId = async (employeeId) => {
-  try {
-    const res = await apiFetch(`/compensation/user/${employeeId}`, { method: "GET" })
-      .catch(() => null) || await apiFetch(`/compensation/get/${employeeId}`, { method: "GET" });
-    if (res && res.ok) return res.data;
-  } catch (e) {
-    console.warn("fetchCompensationByEmployeeId notice:", e.message);
+  if (!employeeId) return null;
+  const res = await apiFetch(`/compensation/user/${employeeId}`, { method: "GET" });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw apiError(res, "Failed to load compensation details.");
   }
-  return null;
+  return res.data;
 };
 
 /**
@@ -700,61 +659,19 @@ export const rejectOnboardingDocument = async (id, documentId, rejectionReason) 
  * @param {string} id - Onboarding record ID
  * @param {FormData} formData - Multipart form data containing file and documentType
  */
-export const uploadOnboardingDocument = async (id, formData, meta = {}) => {
-  const endpoints = [
-    `/onboarding/${id}/documents`,
-    `/onboarding/${id}/document`,
-    `/onboarding/documents/${id}`,
-    `/onboarding/${id}/upload-document`,
-    `/onboarding/${id}/upload`,
-    `/document/upload`,
-  ];
-  let lastError = null;
-  for (const ep of endpoints) {
-    try {
-      const res = await apiFetch(ep, {
-        method: "POST",
-        body: formData,
-      });
-      if (res.ok) {
-        const data = res.data;
-        return data?.data || data;
-      }
-      if (res.status !== 404) {
-        lastError = apiError(res, `Failed with status ${res.status}`);
-      }
-    } catch (err) {
-      lastError = err;
-    }
+export const uploadOnboardingDocument = async (id, formData) => {
+  if (!id) {
+    throw new Error("Onboarding ID is required for document upload.");
   }
-
-  // Fallback: If multipart route is not mounted on server, return formatted document object
-  const fileObj = formData.get ? formData.get("file") : null;
-  const docType = formData.get ? formData.get("documentType") : "GENERAL";
-  const title = formData.get ? formData.get("title") : docType;
-  const localDoc = {
-    _id: "doc_" + Date.now(),
-    documentType: docType || "GENERAL",
-    title: title || (fileObj ? fileObj.name : "Uploaded Document"),
-    fileName: fileObj ? fileObj.name : "document.pdf",
-    fileUrl: fileObj instanceof File ? URL.createObjectURL(fileObj) : "",
-    file: fileObj,
-    verificationStatus: "VERIFIED",
-    isVerified: true,
-    uploadedAt: new Date().toISOString(),
-    ...meta,
-  };
-
-  // Also attempt JSON sync via updateEmployeeInfo
-  try {
-    await updateEmployeeInfo(id, {
-      documents: [localDoc],
-    });
-  } catch (syncErr) {
-    console.warn("Document JSON sync notice:", syncErr.message);
+  const res = await apiFetch(`/onboarding/${id}/documents`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    throw apiError(res, "Failed to upload document.");
   }
-
-  return localDoc;
+  const data = res.data;
+  return data?.data || data;
 };
 
 /**
@@ -828,8 +745,7 @@ export const uploadBankPassbook = async (id, file) => {
 };
 
 /**
- * Upload a configured onboarding/custom proof directly to DocumentSystem (/api/documents/upload)
- * with graceful fallback to /api/v1/documents/upload or /api/onboarding/:id/upload-document.
+ * Upload a configured onboarding/custom proof directly to DocumentSystem (/api/documents/upload).
  */
 export const uploadSystemDocument = async ({
   file,
@@ -858,28 +774,11 @@ export const uploadSystemDocument = async ({
     formData.append("entityId", String(entityId || employeeId));
   }
 
-  const candidateId = entityId || employeeId;
-  const endpoints = [
-    "/documents/upload",
-    "/v1/documents/upload",
-    ...(candidateId ? [`/onboarding/${candidateId}/upload-document`] : []),
-  ];
-
-  let lastError = null;
-  for (const ep of endpoints) {
-    try {
-      const res = await apiFetch(ep, { method: "POST", body: formData });
-      if (res.ok) {
-        return res.data?.data || res.data;
-      }
-      if (res.status !== 404) {
-        lastError = apiError(res, "Document upload failed.");
-      }
-    } catch (err) {
-      lastError = err;
-    }
+  const res = await apiFetch("/documents/upload", { method: "POST", body: formData });
+  if (!res.ok) {
+    throw apiError(res, "Document upload failed.");
   }
-  throw lastError || new Error("Document upload failed.");
+  return res.data?.data || res.data;
 };
 
 // =========================================================================
@@ -1286,7 +1185,12 @@ export const updateOnboardingChecklist = async (id, payload = {}) => {
   if (!res.ok) {
     throw apiError(res, "Failed to update verification checklist.");
   }
-  return res.data?.data || res.data?.hrChecklist || res.data || [];
+  const list = res.data?.data || res.data?.hrChecklist || res.data || [];
+  if (Array.isArray(list)) {
+    list.verifiedKeys = Array.isArray(res.data?.verifiedKeys) ? res.data.verifiedKeys : [];
+    list.skippedItems = Array.isArray(res.data?.skippedItems) ? res.data.skippedItems : [];
+  }
+  return list;
 };
 
 /**
@@ -1391,6 +1295,21 @@ export const disableLogin = async (id) => {
   }
   if (!res.ok) {
     throw apiError(res, "Failed to disable login.");
+  }
+  return res.data;
+};
+
+/**
+ * Fast-track Admin / HR creation (Owner-only path, bypasses 9-step onboarding & setup gate)
+ * @param {Object} payload - { firstName, lastName, email, mobile, roleCode, joiningDate, branchId, temporaryPassword }
+ */
+export const fastTrackAdmin = async (payload) => {
+  const res = await apiFetch("/onboarding/fast-track", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw apiError(res, "Failed to create Admin / HR account.");
   }
   return res.data;
 };

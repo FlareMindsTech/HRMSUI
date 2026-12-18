@@ -12,22 +12,13 @@ import {
   FaCheckCircle,
   FaExclamationCircle,
 } from "react-icons/fa";
-import { API_BASE_URL } from "../../config/api";
+import { fetchSecureDocumentBlobUrl, downloadSecureDocument } from "../../utils/secureDocument";
 
 function EducationDocuments({
   data = {},
   files = {},
 }) {
   const [previewDoc, setPreviewDoc] = useState(null);
-
-  const getFullUrl = (url) => {
-    if (!url) return "";
-    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:") || url.startsWith("data:")) {
-      return url;
-    }
-    const base = API_BASE_URL.replace(/\/api\/?$/, "");
-    return `${base}/${url.replace(/^\/+/, "")}`;
-  };
 
   const documentSlots = [
     {
@@ -97,23 +88,55 @@ function EducationDocuments({
     return <FaFileAlt className="text-success" size={24} />;
   };
 
-  const handlePreview = (item) => {
+  const handleClosePreview = () => {
+    setPreviewDoc((prev) => {
+      if (prev?.url && prev.url.startsWith("blob:")) {
+        try {
+          URL.revokeObjectURL(prev.url);
+        } catch {
+          // ignore
+        }
+      }
+      return null;
+    });
+  };
+
+  const handlePreview = async (item) => {
     if (item.file) {
       const url = URL.createObjectURL(item.file);
       setPreviewDoc({
         title: item.title,
         url,
+        rawUrl: url,
         isPdf: item.file.type.includes("pdf") || item.file.name.toLowerCase().endsWith(".pdf"),
         fileName: item.file.name,
+        loading: false,
       });
     } else if (item.docUrl) {
-      const fullUrl = getFullUrl(item.docUrl);
+      const isPdf = String(item.docUrl).toLowerCase().endsWith(".pdf");
       setPreviewDoc({
         title: item.title,
-        url: fullUrl,
-        isPdf: fullUrl.toLowerCase().endsWith(".pdf"),
+        url: "",
+        rawUrl: item.docUrl,
+        isPdf,
         fileName: item.title,
+        loading: true,
+        error: false,
       });
+      try {
+        const blobUrl = await fetchSecureDocumentBlobUrl(item.docUrl, { title: item.title });
+        setPreviewDoc((prev) =>
+          prev && prev.rawUrl === item.docUrl
+            ? { ...prev, url: blobUrl, loading: false, error: !blobUrl }
+            : prev
+        );
+      } catch {
+        setPreviewDoc((prev) =>
+          prev && prev.rawUrl === item.docUrl
+            ? { ...prev, loading: false, error: true }
+            : prev
+        );
+      }
     }
   };
 
@@ -138,7 +161,6 @@ function EducationDocuments({
         <Row className="g-3">
           {documentSlots.map((item) => {
             const hasDoc = Boolean(item.file || item.docUrl);
-            const fullUrl = item.docUrl ? getFullUrl(item.docUrl) : (item.file ? URL.createObjectURL(item.file) : "");
 
             return (
               <Col lg={4} md={6} xs={12} key={item.id}>
@@ -220,16 +242,14 @@ function EducationDocuments({
                       >
                         <FaEye size={11} /> View
                       </button>
-                      {fullUrl && (
-                        <a
-                          href={fullUrl}
-                          download
-                          target="_blank"
-                          rel="noopener noreferrer"
+                      {(item.file || item.docUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => downloadSecureDocument(item.file ? URL.createObjectURL(item.file) : item.docUrl, item.file?.name || item.title || "certificate")}
                           className="btn btn-outline-secondary btn-sm py-1 px-2 extra-small rounded-pill"
                         >
                           <FaDownload size={11} />
-                        </a>
+                        </button>
                       )}
                     </div>
                   )}
@@ -244,7 +264,7 @@ function EducationDocuments({
       {previewDoc && (
         <Modal
           show={Boolean(previewDoc)}
-          onHide={() => setPreviewDoc(null)}
+          onHide={handleClosePreview}
           size="lg"
           centered
           className="rounded-4"
@@ -255,7 +275,11 @@ function EducationDocuments({
             </Modal.Title>
           </Modal.Header>
           <Modal.Body className="p-2 text-center" style={{ minHeight: "65vh" }}>
-            {previewDoc.isPdf ? (
+            {previewDoc.loading ? (
+              <div className="py-5 text-muted small">Loading document preview...</div>
+            ) : previewDoc.error || !previewDoc.url ? (
+              <div className="py-5 text-danger small">Unable to load document preview.</div>
+            ) : previewDoc.isPdf ? (
               <iframe
                 src={previewDoc.url}
                 title={previewDoc.title}
@@ -273,20 +297,18 @@ function EducationDocuments({
             )}
           </Modal.Body>
           <Modal.Footer className="border-top p-2.5 d-flex justify-content-between">
-            <a
-              href={previewDoc.url}
-              download
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => downloadSecureDocument(previewDoc.rawUrl || previewDoc.url, previewDoc.fileName || previewDoc.title || "certificate")}
               className="btn btn-outline-success btn-sm rounded-pill px-3 extra-small"
             >
               <FaDownload className="me-1" /> Download Certificate
-            </a>
+            </button>
             <Button
               variant="secondary"
               size="sm"
               className="rounded-pill px-3 extra-small"
-              onClick={() => setPreviewDoc(null)}
+              onClick={handleClosePreview}
             >
               Close
             </Button>

@@ -1,11 +1,12 @@
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
-  Card,
   Row,
   Col,
   Spinner,
 } from "react-bootstrap";
+import { LuGitFork, LuList, LuPlus, LuUsers, LuUserCheck, LuLayers, LuUser } from "react-icons/lu";
 import { AppModal as Modal } from "../Common/AppModal";
 import {
   FaProjectDiagram,
@@ -16,15 +17,11 @@ import {
   FaChevronDown,
   FaChevronUp,
   FaLink,
-  FaUsers,
-  FaCrown,
   FaSearch,
   FaTimes,
   FaBuilding,
   FaArrowRight,
   FaCheckCircle,
-  FaLayerGroup,
-  FaList,
 } from "react-icons/fa";
 import { FiChevronsDown, FiChevronsUp } from "react-icons/fi";
 import {
@@ -37,6 +34,7 @@ import {
 import { useSelector } from 'react-redux';
 import { selectAuthUser, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
 import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import EmptyState from "../Common/EmptyState";
 import DataTable from "../Common/DataTable";
 import ConfirmModal from "../Common/ConfirmModal";
@@ -102,11 +100,16 @@ function buildComprehensiveTree(treeData, hierarchies = [], employees = [], incl
     const roleCode = emp.role?.roleCode || emp.roleCode || (ownerFlag ? "OWNER" : "");
     const priority = emp.role?.priority ?? emp.priority;
 
+    const pickManagerId = (value) => {
+      if (!value) return null;
+      if (typeof value === "object") return value._id || value.id || null;
+      return value;
+    };
     const directMgrId =
-      emp.reportingManager?._id ||
-      emp.reportingManager ||
-      emp.reportedTo?._id ||
-      emp.reportedTo ||
+      pickManagerId(emp.reportingManagerId) ||
+      pickManagerId(emp.reportingManager) ||
+      pickManagerId(emp.tlCode) ||
+      pickManagerId(emp.reportedTo) ||
       null;
 
     nodeMap.set(id, {
@@ -275,9 +278,13 @@ function HierarchyTreeNode({
         {/* Top Badges & Actions */}
         <div className="d-flex align-items-center justify-content-between mb-1.5">
           <div className="d-flex align-items-center gap-1.5 flex-wrap">
-            {isExecutive ? (
+            {isExecutive && hasChildren ? (
               <span className="rep-card-top-tag rep-tag-crown">
-                <FaCrown size={9} /> Root Leader / Executive
+                <LuUserCheck size={11} /> Reporting Head
+              </span>
+            ) : isExecutive ? (
+              <span className="rep-card-top-tag rep-tag-unassigned">
+                <LuUser size={11} /> No Manager Assigned
               </span>
             ) : isManager ? (
               <span className="rep-card-top-tag rep-tag-manager">
@@ -285,7 +292,7 @@ function HierarchyTreeNode({
               </span>
             ) : (
               <span className="rep-card-top-tag rep-tag-direct">
-                <FaUser size={9} /> Team Member
+                <FaUser size={9} /> Direct Report
               </span>
             )}
 
@@ -401,7 +408,7 @@ function ReportingHierarchySection({ lockedBranchId }) {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [prefilledManagerName, setPrefilledManagerName] = useState("");
 
   // Search & Expand State
   const [searchQuery, setSearchQuery] = useState("");
@@ -589,6 +596,13 @@ function ReportingHierarchySection({ lockedBranchId }) {
 
   const handleOpenAssign = (prefilledManager = null) => {
     const canPrefillManager = prefilledManager && (isOwner || !isOwnerEntity(prefilledManager));
+    setPrefilledManagerName(
+      canPrefillManager
+        ? `${prefilledManager.firstName || ""} ${prefilledManager.lastName || ""}`.trim() ||
+            prefilledManager.name ||
+            ""
+        : ""
+    );
     setFormData({
       ...initialForm,
       managerId: canPrefillManager ? String(prefilledManager._id) : "",
@@ -616,10 +630,12 @@ function ReportingHierarchySection({ lockedBranchId }) {
       }
 
       const res = await assignReportingManager(formData);
-      setSuccess(res.message || "Reporting manager assigned successfully");
+      toast.success(
+        "Reporting manager assigned",
+        res.message || "Reporting relationship updated successfully"
+      );
       setShowModal(false);
       loadData();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setModalError(err.message || "Failed to assign manager");
     } finally {
@@ -631,12 +647,17 @@ function ReportingHierarchySection({ lockedBranchId }) {
     try {
       setModalLoading(true);
       const res = await removeReportingManager(deletingId);
-      setSuccess(res.message || "Reporting relationship removed successfully");
+      toast.success(
+        "Relationship removed",
+        res.message || "Reporting relationship removed successfully"
+      );
       setShowDeleteModal(false);
       loadData();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
-      setError(err.message || "Failed to remove reporting relationship");
+      toast.error(
+        "Could not remove relationship",
+        err.message || "Failed to remove reporting relationship"
+      );
       setShowDeleteModal(false);
     } finally {
       setModalLoading(false);
@@ -649,94 +670,86 @@ function ReportingHierarchySection({ lockedBranchId }) {
   return (
     <div className="org-section-container reporting-hierarchy-section">
       {/* ── Section Header ── */}
-      <div className="org-section-header">
-        <div className="d-flex align-items-center gap-3">
-          <div className="branch-card-icon-badge branch-card-icon-gold">
-            <FaProjectDiagram />
-          </div>
-          <div>
-            <h3 className="org-section-title mb-0">Reporting Hierarchy & Line Management</h3>
-            <p className="org-section-sub mb-0 mt-0.5">
-              Visualize the executive organizational tree, approval line chains, and reporting manager relationships.
-            </p>
-          </div>
-        </div>
+      <PageHeader
+        title="Reporting Hierarchy & Line Management"
+        subtitle="View reporting lines, team chains, and manager assignments."
+        icon={<LuGitFork size={20} />}
+        actions={
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            {/* Segmented View Toggle */}
+            <div className="org-view-toggle">
+              <button
+                type="button"
+                className={`org-view-toggle-btn ${viewMode === "tree" ? "active" : ""}`}
+                onClick={() => setViewMode("tree")}
+              >
+                <LuGitFork size={13} /> Hierarchy Tree
+              </button>
+              <button
+                type="button"
+                className={`org-view-toggle-btn ${viewMode === "table" ? "active" : ""}`}
+                onClick={() => setViewMode("table")}
+              >
+                <LuList size={13} /> Line Assignments
+              </button>
+            </div>
 
-        <div className="d-flex align-items-center gap-2 flex-wrap">
-          {/* Segmented View Toggle */}
-          <div className="org-view-toggle">
-            <button
-              type="button"
-              className={`org-view-toggle-btn ${viewMode === "tree" ? "active" : ""}`}
-              onClick={() => setViewMode("tree")}
-            >
-              <FaProjectDiagram size={11} /> Hierarchy Tree
-            </button>
-            <button
-              type="button"
-              className={`org-view-toggle-btn ${viewMode === "table" ? "active" : ""}`}
-              onClick={() => setViewMode("table")}
-            >
-              <FaList size={11} /> Line Assignments
-            </button>
+            {canManage && (
+              <Button
+                variant="primary"
+                size="sm"
+                className="reporting-assign-manager-btn"
+                onClick={() => handleOpenAssign(null)}
+              >
+                <LuPlus size={14} aria-hidden="true" />
+                <span>Assign Manager</span>
+              </Button>
+            )}
           </div>
-
-          {canManage && (
-            <Button
-              variant="primary"
-              size="sm"
-              className="reporting-assign-manager-btn"
-              icon={FaPlus}
-              onClick={() => handleOpenAssign(null)}
-            >
-              Assign Manager
-            </Button>
-          )}
-        </div>
-      </div>
+        }
+      />
 
       <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
-      <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
 
       {/* ── KPI Summary Cards ── */}
       <div className="rep-kpi-grid">
         <div className="rep-kpi-card">
-          <div>
+          <div className="rep-kpi-icon-badge rep-kpi-icon-slate">
+            <LuUsers size={17} />
+          </div>
+          <div className="min-w-0">
             <div className="rep-kpi-value">{totalMembers}</div>
-            <div className="rep-kpi-label">Tree Personnel</div>
-          </div>
-          <div className="rep-kpi-icon-badge rep-kpi-icon-gold">
-            <FaUsers />
+            <div className="rep-kpi-label">Total Staff</div>
           </div>
         </div>
 
         <div className="rep-kpi-card">
-          <div>
+          <div className="rep-kpi-icon-badge rep-kpi-icon-amber">
+            <LuUser size={17} />
+          </div>
+          <div className="min-w-0">
             <div className="rep-kpi-value">{rootLeaders}</div>
-            <div className="rep-kpi-label">Executive Roots</div>
-          </div>
-          <div className="rep-kpi-icon-badge rep-kpi-icon-charcoal">
-            <FaCrown />
+            <div className="rep-kpi-label">Top-Level People</div>
           </div>
         </div>
 
         <div className="rep-kpi-card">
-          <div>
+          <div className="rep-kpi-icon-badge rep-kpi-icon-emerald">
+            <LuUserCheck size={17} />
+          </div>
+          <div className="min-w-0">
             <div className="rep-kpi-value">{lineManagers}</div>
             <div className="rep-kpi-label">Line Managers</div>
           </div>
-          <div className="rep-kpi-icon-badge rep-kpi-icon-emerald">
-            <FaUserTie />
-          </div>
         </div>
 
         <div className="rep-kpi-card">
-          <div>
-            <div className="rep-kpi-value">{avgTeamSize}</div>
-            <div className="rep-kpi-label">Avg Span of Control</div>
+          <div className="rep-kpi-icon-badge rep-kpi-icon-violet">
+            <LuLayers size={17} />
           </div>
-          <div className="rep-kpi-icon-badge rep-kpi-icon-blue">
-            <FaLayerGroup />
+          <div className="min-w-0">
+            <div className="rep-kpi-value">{avgTeamSize}</div>
+            <div className="rep-kpi-label">Avg Team Size</div>
           </div>
         </div>
       </div>
@@ -818,19 +831,6 @@ function ReportingHierarchySection({ lockedBranchId }) {
               <div className="rep-tree-flow-container">
                 {rootNodes.map((rootNode, idx) => (
                   <div key={rootNode._id || rootNode.employeeCode || idx} className="rep-tree-flow-root">
-                    <div className="rep-level-header">
-                      <span className="rep-level-badge exec">
-                        <FaCrown size={10} /> Executive Root #{idx + 1}
-                      </span>
-                      <span className="small text-muted">
-                        {rootNode.children?.length > 0 ? (
-                          <>Head of <strong>{rootNode.children.length}</strong> Direct Reporting Branch{rootNode.children.length > 1 ? "es" : ""}</>
-                        ) : (
-                          "Independent Executive Lead"
-                        )}
-                      </span>
-                    </div>
-
                     <HierarchyTreeNode
                       node={rootNode}
                       level={0}
@@ -848,7 +848,7 @@ function ReportingHierarchySection({ lockedBranchId }) {
         </div>
       ) : (
         /* ── Assignment Table Mode ── */
-        <Card className="org-table-card border-0 shadow-sm" style={{ borderRadius: "14px", overflow: "hidden" }}>
+        <div className="org-table-card rep-assignments-table-card">
           <DataTable
             responsive
             hover
@@ -992,18 +992,19 @@ function ReportingHierarchySection({ lockedBranchId }) {
               },
             ]}
           />
-        </Card>
+        </div>
       )}
 
-      {/* ── Luxury Assign Reporting Manager Modal ── */}
+      {/* ── Assign Reporting Manager Modal ── */}
       <Modal
         show={showModal}
         onClose={() => setShowModal(false)}
-        title="Assign Reporting Manager"
-        subtitle="Configure direct line hierarchy, approval chains, and functional reporting relationships."
+        title={prefilledManagerName ? `Add Direct Report to ${prefilledManagerName}` : "Assign Reporting Manager"}
+        subtitle="Choose who reports to whom in the organization."
         icon={<FaLink />}
         size="lg"
         centered
+        scrollable
         dialogClassName="rep-luxury-modal"
         onSubmit={handleSubmit}
         submitLabel="Assign Manager"
@@ -1012,39 +1013,33 @@ function ReportingHierarchySection({ lockedBranchId }) {
       >
         <FeedbackAlert variant="danger" message={modalError} />
 
-        {/* Relationship Mapping Preview Box */}
+        {/* Reporting Preview Box */}
         <div className="rep-modal-preview-box">
-          <div className="d-flex align-items-center justify-content-between">
-            <span className="fw-bold text-dark small">
-              <FaProjectDiagram className="me-1.5 text-muted" /> Relationship Mapping Preview
+          <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+            <span className="fw-semibold text-dark small d-inline-flex align-items-center gap-1.5">
+              <LuGitFork size={14} className="text-muted" aria-hidden="true" />
+              <span>Reporting Preview</span>
             </span>
-            <span
-              className="badge px-2.5 py-1"
-              style={{
-                background: "#FDF8EE",
-                color: "#926D2E",
-                border: "1px solid var(--ink-border, #E2E8F0)",
-                fontSize: "11px",
-                fontWeight: 700,
-              }}
-            >
-              {formData.reportingType.replace(/_/g, " ")}
+            <span className={`rep-preview-pill ${formData.isPrimary ? "is-primary" : ""}`}>
+              {formData.isPrimary ? "Main approver" : "Secondary line"}
             </span>
           </div>
 
           <div className="rep-preview-flow">
             <div className="rep-preview-card">
-              <div className="branch-member-avatar" style={{ width: 34, height: 34, fontSize: 12 }}>
-                {selectedEmployeeObj?.firstName?.[0] || "?"}
+              <div className="rep-preview-avatar is-employee">
+                {selectedEmployeeObj
+                  ? `${selectedEmployeeObj.firstName?.[0] || ""}${selectedEmployeeObj.lastName?.[0] || ""}`.toUpperCase() || "EM"
+                  : "?"}
               </div>
-              <div className="min-w-0">
-                <div className="fw-bold text-dark text-truncate" style={{ fontSize: "13px" }}>
+              <div className="min-w-0 flex-grow-1">
+                <div className="fw-semibold text-dark text-truncate" style={{ fontSize: "13px" }}>
                   {selectedEmployeeObj
-                    ? `${selectedEmployeeObj.firstName} ${selectedEmployeeObj.lastName}`
-                    : "Select Target Employee"}
+                    ? `${selectedEmployeeObj.firstName || ""} ${selectedEmployeeObj.lastName || ""}`.trim()
+                    : "Select employee"}
                 </div>
-                <div className="text-muted font-monospace small" style={{ fontSize: "10.5px" }}>
-                  {selectedEmployeeObj?.employeeCode || "—"}
+                <div className="text-muted font-monospace" style={{ fontSize: "11px" }}>
+                  {selectedEmployeeObj?.employeeCode || "Direct report"}
                 </div>
               </div>
             </div>
@@ -1055,26 +1050,19 @@ function ReportingHierarchySection({ lockedBranchId }) {
             </div>
 
             <div className="rep-preview-card">
-              <div
-                className="branch-member-avatar"
-                style={{
-                  width: 34,
-                  height: 34,
-                  fontSize: 12,
-                  background: "var(--color-brand)",
-                  color: "#FFFFFF",
-                }}
-              >
-                {selectedManagerObj?.firstName?.[0] || "?"}
+              <div className="rep-preview-avatar is-manager">
+                {selectedManagerObj
+                  ? `${selectedManagerObj.firstName?.[0] || ""}${selectedManagerObj.lastName?.[0] || ""}`.toUpperCase() || "MG"
+                  : "?"}
               </div>
-              <div className="min-w-0">
-                <div className="fw-bold text-dark text-truncate" style={{ fontSize: "13px" }}>
+              <div className="min-w-0 flex-grow-1">
+                <div className="fw-semibold text-dark text-truncate" style={{ fontSize: "13px" }}>
                   {selectedManagerObj
-                    ? `${selectedManagerObj.firstName} ${selectedManagerObj.lastName}`
-                    : "Select Reporting Manager"}
+                    ? `${selectedManagerObj.firstName || ""} ${selectedManagerObj.lastName || ""}`.trim()
+                    : "Select manager"}
                 </div>
-                <div className="text-muted font-monospace small" style={{ fontSize: "10.5px" }}>
-                  {selectedManagerObj?.employeeCode || "—"}
+                <div className="text-muted font-monospace" style={{ fontSize: "11px" }}>
+                  {selectedManagerObj?.employeeCode || "Manager"}
                 </div>
               </div>
             </div>
@@ -1085,7 +1073,7 @@ function ReportingHierarchySection({ lockedBranchId }) {
           <Col md={6}>
             <div>
               <label className="rep-modal-label">
-                Target Employee <span className="text-danger">*</span>
+                Employee (Direct Report) <span className="text-danger">*</span>
               </label>
               <select
                 required
@@ -1093,20 +1081,21 @@ function ReportingHierarchySection({ lockedBranchId }) {
                 value={formData.employeeId}
                 onChange={(e) => setFormData({ ...formData, employeeId: e.target.value })}
               >
-                <option value="">-- Choose Employee --</option>
+                <option value="">-- Select Employee --</option>
                 {targetEmployeeOptions.map((emp) => (
                   <option key={emp._id} value={emp._id}>
                     {formatEmployeeOptionLabel(emp)}
                   </option>
                 ))}
               </select>
+              <div className="rep-modal-hint">This person will report to the selected manager.</div>
             </div>
           </Col>
 
           <Col md={6}>
             <div>
               <label className="rep-modal-label">
-                Reporting Manager <span className="text-danger">*</span>
+                Reports To (Manager) <span className="text-danger">*</span>
               </label>
               <select
                 required
@@ -1114,29 +1103,46 @@ function ReportingHierarchySection({ lockedBranchId }) {
                 value={formData.managerId}
                 onChange={(e) => setFormData({ ...formData, managerId: e.target.value })}
               >
-                <option value="">-- Choose Manager --</option>
+                <option value="">-- Select Manager --</option>
                 {managerOptions.map((emp) => (
                     <option key={emp._id} value={emp._id}>
                       {formatEmployeeOptionLabel(emp)}
                     </option>
                   ))}
               </select>
+              {prefilledManagerName && (
+                <div className="rep-modal-hint">
+                  Pre-selected as manager ({prefilledManagerName}). Change if needed.
+                </div>
+              )}
             </div>
           </Col>
 
           <Col md={6}>
             <div>
-              <label className="rep-modal-label">Line Relationship Type</label>
+              <label className="rep-modal-label">Manager Relationship</label>
               <select
                 className="rep-modal-select"
                 value={formData.reportingType}
-                onChange={(e) => setFormData({ ...formData, reportingType: e.target.value })}
+                onChange={(e) => {
+                  const nextType = e.target.value;
+                  setFormData({
+                    ...formData,
+                    reportingType: nextType,
+                    isPrimary:
+                      nextType === "PRIMARY_MANAGER"
+                        ? true
+                        : nextType === "DOTTED_LINE_MANAGER"
+                          ? false
+                          : formData.isPrimary,
+                  });
+                }}
               >
-                <option value="PRIMARY_MANAGER">Primary Direct Line Manager</option>
+                <option value="PRIMARY_MANAGER">Direct Line Manager</option>
                 <option value="FUNCTIONAL_MANAGER">Functional / Department Lead</option>
                 <option value="PROJECT_MANAGER">Project Manager</option>
-                <option value="DOTTED_LINE_MANAGER">Dotted-Line Secondary Manager</option>
-                <option value="HR_MANAGER">Assigned HR Business Partner</option>
+                <option value="DOTTED_LINE_MANAGER">Dotted-Line / Secondary Manager</option>
+                <option value="HR_MANAGER">HR Business Partner</option>
               </select>
             </div>
           </Col>
@@ -1162,11 +1168,11 @@ function ReportingHierarchySection({ lockedBranchId }) {
                 onChange={(e) => setFormData({ ...formData, isPrimary: e.target.checked })}
               />
               <div>
-                <div className="fw-bold text-dark small">
-                  Designate as Primary Line Manager
+                <div className="fw-semibold text-dark small">
+                  Set as main approver (Primary Line Manager)
                 </div>
-                <div className="text-muted extra-small" style={{ fontSize: "11px" }}>
-                  Designates approval authority for leave, attendance regularization, and performance reviews.
+                <div className="text-muted" style={{ fontSize: "12px" }}>
+                  Handles leave requests, attendance regularization, and performance reviews for this employee.
                 </div>
               </div>
             </label>

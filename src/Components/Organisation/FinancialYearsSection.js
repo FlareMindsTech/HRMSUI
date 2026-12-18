@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuLandmark, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
@@ -27,7 +29,7 @@ import {
 import { useSelector } from 'react-redux';
 import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
 import PaginationBar from "../Common/PaginationBar";
-import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import EmptyState from "../Common/EmptyState";
 import DataTable from "../Common/DataTable";
 import SearchInput from "../Common/SearchInput";
@@ -44,8 +46,6 @@ function FinancialYearsSection({ lockedBranchId }) {
   const [financialYears, setFinancialYears] = useState([]);
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   // Search & Filter
   const [search, setSearch] = useState("");
@@ -92,7 +92,6 @@ function FinancialYearsSection({ lockedBranchId }) {
   const loadFinancialYears = useCallback(async () => {
     try {
       setLoading(true);
-      setError("");
       const params = {
         page,
         limit: 10,
@@ -109,7 +108,7 @@ function FinancialYearsSection({ lockedBranchId }) {
         }
       }
     } catch (err) {
-      setError(err.message || "Failed to load financial years");
+      toast.error("Failed to load financial years", err.message || "Failed to load financial years");
     } finally {
       setLoading(false);
     }
@@ -151,11 +150,10 @@ function FinancialYearsSection({ lockedBranchId }) {
     try {
       setLoading(true);
       const res = await setCurrentFinancialYear(id);
-      setSuccess(res.message || "Financial year marked as active current period");
+      toast.success("Active period updated", res.message || "Financial year marked as active current period");
       loadFinancialYears();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
-      setError(err.message || "Failed to set active financial year");
+      toast.error("Failed to set active period", err.message || "Failed to set active financial year");
       setLoading(false);
     }
   };
@@ -178,14 +176,13 @@ function FinancialYearsSection({ lockedBranchId }) {
 
       if (editingFY) {
         const res = await updateFinancialYear(editingFY._id, payload);
-        setSuccess(res.message || "Financial year updated successfully");
+        toast.success("Financial year updated", res.message || "Financial year updated successfully");
       } else {
         const res = await createFinancialYear(payload);
-        setSuccess(res.message || "Financial year created successfully");
+        toast.success("Financial year created", res.message || "Financial year created successfully");
       }
       setShowModal(false);
       loadFinancialYears();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setModalError(err.message || "Failed to save financial year");
     } finally {
@@ -197,12 +194,11 @@ function FinancialYearsSection({ lockedBranchId }) {
     try {
       setModalLoading(true);
       const res = await deleteFinancialYear(deletingId);
-      setSuccess(res.message || "Financial year deleted successfully");
+      toast.success("Financial year deleted", res.message || "Financial year deleted successfully");
       setShowDeleteModal(false);
       loadFinancialYears();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
-      setError(err.message || "Failed to delete financial year");
+      toast.error("Failed to delete financial year", err.message || "Failed to delete financial year");
       setShowDeleteModal(false);
     } finally {
       setModalLoading(false);
@@ -212,30 +208,24 @@ function FinancialYearsSection({ lockedBranchId }) {
   return (
     <div className="org-sub-section financial-years-section">
       {/* ── Section Header ── */}
-      <div className="financial-years-section-header d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <div>
-          <h4 className="fw-bold mb-1 d-flex align-items-center gap-2">
-            <FaCalendarAlt className="text-success" />
-            Financial Years (Branch Scoped)
-          </h4>
-          <p className="text-muted small mb-0">
-            Configure fiscal calendar periods, accounting cycles, and branch-specific active financial years.
-          </p>
-        </div>
-        {canCreate && (
-          <Button
-            variant="success"
-            size="sm"
-            className="d-flex align-items-center gap-1 shadow-sm financial-years-header-action"
-            onClick={handleOpenCreate}
-          >
-            <FaPlus size={11} /> Add Financial Year
-          </Button>
-        )}
-      </div>
-
-      <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
-      <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
+      <PageHeader
+        title="Financial Years (Branch Scoped)"
+        subtitle="Your accounting year (India: 1 April – 31 March). Used for payroll, tax and reports. One year was created automatically at setup."
+        icon={<LuLandmark size={20} />}
+        actions={
+          canCreate ? (
+            <Button
+              variant="primary"
+              size="sm"
+              className="financial-years-header-action"
+              onClick={handleOpenCreate}
+            >
+              <LuPlus size={14} aria-hidden="true" />
+              <span>Add Financial Year</span>
+            </Button>
+          ) : null
+        }
+      />
 
       {/* ── Filters & Search ── */}
       <Card className="border-0 shadow-sm mb-3">
@@ -323,7 +313,7 @@ function FinancialYearsSection({ lockedBranchId }) {
               titleClassName="mb-2"
               actionLabel={canCreate ? "Add First Financial Year" : undefined}
               onAction={handleOpenCreate}
-              actionVariant="outline-success"
+              actionVariant="primary"
               actionIcon={<FaPlus className="me-1" />}
             />
           }

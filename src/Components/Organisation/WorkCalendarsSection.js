@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuCalendarRange, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
@@ -10,7 +12,6 @@ import {
 } from "react-bootstrap";
 import {
   FaCalendarWeek,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaClock,
@@ -30,7 +31,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { invalidateOrgResource } from '../../redux/slices/organizationSlice';
 import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from '../../redux/slices/authSlice';
 import PaginationBar from "../Common/PaginationBar";
-import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import EmptyState from "../Common/EmptyState";
 import QuickStartTemplates from "./QuickStartTemplates";
 import DataTable from "../Common/DataTable";
@@ -51,36 +52,16 @@ const ALL_DAYS = [
 
 const WORK_CALENDAR_TEMPLATES = [
   {
-    id: "six-day-week",
-    title: "6-Day Work Week (Sun Off)",
-    badge: "Mon – Sat",
-    badgeTone: "info",
-    subtitle: "Six working days per week with Sunday as the weekly off.",
-    highlights: ["Working: Mon–Sat", "Off: Sunday"],
-    icon: <FaCalendarWeek />,
-    matchNames: ["6-Day Work Week (Sun Off)", "6-Day Work Week"],
-    payload: {
-      calendarName: "6-Day Work Week (Sun Off)",
-      calendarCode: "",
-      description: "Six-day work schedule with Sunday weekly off.",
-      workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
-      weeklyOffDays: ["Sunday"],
-      alternateSaturdays: false,
-      offSaturdays: [],
-      status: "ACTIVE",
-    },
-  },
-  {
     id: "five-day-week",
-    title: "5-Day Work Week (Sat & Sun Off)",
+    title: "Mon-Fri (Sat, Sun off)",
     badge: "Mon – Fri",
     badgeTone: "success",
-    subtitle: "Standard Monday to Friday schedule with weekends off.",
+    subtitle: "Standard five-day schedule with Saturday and Sunday off.",
     highlights: ["Working: Mon–Fri", "Off: Sat & Sun"],
     icon: <FaCalendarWeek />,
-    matchNames: ["5-Day Work Week (Sat & Sun Off)", "5-Day Work Week"],
+    matchNames: ["Mon-Fri (Sat, Sun off)", "5-Day Work Week (Sat & Sun Off)", "5-Day Work Week"],
     payload: {
-      calendarName: "5-Day Work Week (Sat & Sun Off)",
+      calendarName: "Mon-Fri (Sat, Sun off)",
       calendarCode: "",
       description: "Standard five-day work week with Saturday and Sunday off.",
       workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
@@ -91,16 +72,40 @@ const WORK_CALENDAR_TEMPLATES = [
     },
   },
   {
+    id: "six-day-week",
+    title: "Mon-Sat (Sun off)",
+    badge: "Mon – Sat",
+    badgeTone: "info",
+    subtitle: "Six working days per week with Sunday as the weekly off.",
+    highlights: ["Working: Mon–Sat", "Off: Sunday"],
+    icon: <FaCalendarWeek />,
+    matchNames: ["Mon-Sat (Sun off)", "6-Day Work Week (Sun Off)", "6-Day Work Week"],
+    payload: {
+      calendarName: "Mon-Sat (Sun off)",
+      calendarCode: "",
+      description: "Six-day work schedule with Sunday weekly off.",
+      workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+      weeklyOffDays: ["Sunday"],
+      alternateSaturdays: false,
+      offSaturdays: [],
+      status: "ACTIVE",
+    },
+  },
+  {
     id: "alternate-sat",
-    title: "Alternate Saturday Off",
+    title: "Mon-Sat with 2nd & 4th Saturday off",
     badge: "2nd & 4th Sat",
     badgeTone: "warning",
     subtitle: "2nd & 4th Saturdays plus Sundays off; 1st, 3rd & 5th Saturdays working.",
     highlights: ["Off: 2nd & 4th Sat", "Off: Sunday"],
     icon: <FaCalendarWeek />,
-    matchNames: ["Alternate Saturday Off", "Alternate Saturday Off (2nd & 4th Sat + Sun Off)"],
+    matchNames: [
+      "Mon-Sat with 2nd & 4th Saturday off",
+      "Alternate Saturday Off",
+      "Alternate Saturday Off (2nd & 4th Sat + Sun Off)",
+    ],
     payload: {
-      calendarName: "Alternate Saturday Off (2nd & 4th Sat + Sun Off)",
+      calendarName: "Mon-Sat with 2nd & 4th Saturday off",
       calendarCode: "",
       description: "Alternate Saturday schedule with 2nd & 4th Saturdays and all Sundays off.",
       workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
@@ -124,8 +129,6 @@ function WorkCalendarsSection({ lockedBranchId }) {
   const [applyingTemplateId, setApplyingTemplateId] = useState(null);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   // Search & Filter
   const [search, setSearch] = useState("");
@@ -174,7 +177,6 @@ function WorkCalendarsSection({ lockedBranchId }) {
   const loadCalendars = useCallback(async () => {
     try {
       setLoading(true);
-      setError("");
       const params = {
         page,
         limit: 10,
@@ -191,7 +193,7 @@ function WorkCalendarsSection({ lockedBranchId }) {
         }
       }
     } catch (err) {
-      setError(err.message || "Failed to load work calendars");
+      toast.error("Failed to load work calendars", err.message || "Failed to load work calendars");
     } finally {
       setLoading(false);
     }
@@ -266,7 +268,6 @@ function WorkCalendarsSection({ lockedBranchId }) {
     if (!canCreate || !tpl?.payload) return;
     try {
       setApplyingTemplateId(tpl.id);
-      setError("");
       const resolvedBranchId =
         lockedBranchId ||
         filterBranch ||
@@ -276,12 +277,15 @@ function WorkCalendarsSection({ lockedBranchId }) {
         ...tpl.payload,
         branchId: resolvedBranchId,
       });
-      setSuccess(res.message || `${tpl.title} added successfully.`);
+      if (!res || res.success === false) {
+        throw new Error(res?.message || `Failed to create ${tpl.title}`);
+      }
+      toast.success("Work calendar added", res.message || `${tpl.title} added successfully.`);
       dispatch(invalidateOrgResource("workCalendars"));
-      loadCalendars();
-      setTimeout(() => setSuccess(""), 4000);
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
+      await loadCalendars();
     } catch (err) {
-      setError(err.message || `Failed to create ${tpl.title}`);
+      toast.error("Failed to create work calendar", err?.message || `Failed to create ${tpl.title}`);
     } finally {
       setApplyingTemplateId(null);
     }
@@ -329,15 +333,15 @@ function WorkCalendarsSection({ lockedBranchId }) {
 
       if (editingCal) {
         const res = await updateWorkCalendar(editingCal._id, payload);
-        setSuccess(res.message || "Work calendar updated successfully");
+        toast.success("Work calendar updated", res.message || "Work calendar updated successfully");
       } else {
         const res = await createWorkCalendar(payload);
-        setSuccess(res.message || "Work calendar created successfully");
+        toast.success("Work calendar created", res.message || "Work calendar created successfully");
       }
       setShowModal(false);
       dispatch(invalidateOrgResource("workCalendars"));
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       loadCalendars();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
       setModalError(err.message || "Failed to save work calendar");
     } finally {
@@ -349,13 +353,13 @@ function WorkCalendarsSection({ lockedBranchId }) {
     try {
       setModalLoading(true);
       const res = await deleteWorkCalendar(deletingId);
-      setSuccess(res.message || "Work calendar deleted successfully");
+      toast.success("Work calendar deleted", res.message || "Work calendar deleted successfully");
       setShowDeleteModal(false);
       dispatch(invalidateOrgResource("workCalendars"));
+      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
       loadCalendars();
-      setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
-      setError(err.message || "Failed to delete work calendar");
+      toast.error("Failed to delete work calendar", err.message || "Failed to delete work calendar");
       setShowDeleteModal(false);
     } finally {
       setModalLoading(false);
@@ -365,34 +369,29 @@ function WorkCalendarsSection({ lockedBranchId }) {
   return (
     <div className="org-section-container work-calendars-section">
       {/* ── Section Header ── */}
-      <div className="org-section-header">
-        <div>
-          <h3 className="org-section-title">
-            <FaCalendarWeek className="text-success me-2" /> Work Calendars & Weekly Schedules
-          </h3>
-          <p className="org-section-sub">
-            Define standard working days, weekly weekend off days, and default shifts for attendance and leave calculation.
-          </p>
-        </div>
-        {canCreate && (
-          <div className="d-flex align-items-center gap-2 flex-wrap">
-            <QuickStartTemplates
-              variant="dropdown"
-              templates={WORK_CALENDAR_TEMPLATES}
-              onUseTemplate={handleUseCalendarTemplate}
-              applyingId={applyingTemplateId}
-              disabled={!canCreate}
-              existingKeys={calendars.map((c) => c.calendarName)}
-            />
-            <Button variant="success" className="org-action-btn" onClick={handleOpenCreate}>
-              <FaPlus className="me-2" /> Add Work Calendar
-            </Button>
-          </div>
-        )}
-      </div>
-
-      <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
-      <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
+      <PageHeader
+        title="Work Calendars & Weekly Schedules"
+        subtitle="Define standard working days, weekly weekend off days, and default shifts for attendance and leave calculation."
+        icon={<LuCalendarRange size={20} />}
+        actions={
+          canCreate ? (
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <QuickStartTemplates
+                variant="dropdown"
+                templates={WORK_CALENDAR_TEMPLATES}
+                onUseTemplate={handleUseCalendarTemplate}
+                applyingId={applyingTemplateId}
+                disabled={!canCreate}
+                existingKeys={calendars.map((c) => c.calendarName)}
+              />
+              <Button variant="primary" size="sm" className="org-action-btn" onClick={handleOpenCreate}>
+                <LuPlus size={14} aria-hidden="true" />
+                <span>Add Work Calendar</span>
+              </Button>
+            </div>
+          ) : null
+        }
+      />
 
       {/* ── Filters & Search ── */}
       <Card className="org-filter-card mb-3">

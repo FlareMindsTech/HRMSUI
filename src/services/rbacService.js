@@ -15,6 +15,17 @@ export const fetchAuthContext = async () => {
 };
 
 /**
+ * Persist welcome tour completion / dismissal on the server user record.
+ */
+export const markWelcomeTourSeen = async () => {
+  const res = await apiFetch("/user/welcome-tour/seen", { method: "POST" });
+  if (!res.ok) {
+    throw apiError(res, "Failed to save welcome tour state");
+  }
+  return res.data?.data;
+};
+
+/**
  * Fetch Permission Catalog Grouped by Module
  */
 export const fetchPermissionCatalog = async () => {

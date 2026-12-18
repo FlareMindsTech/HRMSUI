@@ -22,6 +22,7 @@ import EmptyState from '../../Components/Common/EmptyState';
 import FeedbackAlert from '../../Components/Common/FeedbackAlert';
 import PaginationBar from '../../Components/Common/PaginationBar';
 import SearchInput from '../../Components/Common/SearchInput';
+import { openSecureDocument } from '../../utils/secureDocument';
 import {
   submitReimbursement,
   getReimbursements,
@@ -442,14 +443,13 @@ function ReimbursementManagement() {
             </Button>
           )}
           {row.receiptUrl && (
-            <a
-              href={row.receiptUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-sm btn-outline-secondary"
+            <Button
+              size="sm"
+              variant="outline-secondary"
+              onClick={() => openSecureDocument(row.receiptUrl, { title: "Expense Receipt" })}
             >
               <MdReceipt className="me-1" /> Receipt
-            </a>
+            </Button>
           )}
         </div>
       ),

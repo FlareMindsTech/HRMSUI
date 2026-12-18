@@ -37,6 +37,7 @@ const EMPTY_DOCUMENT = {
   uanNo: "",
   pfNo: "",
   esiNo: "",
+  piiMasked: false,
   attachments: [],
 };
 
@@ -130,6 +131,7 @@ const DocumentManagement = () => {
           uanNo: res.uanNo || "",
           pfNo: res.pfNo || "",
           esiNo: res.esiNo || "",
+          piiMasked: Boolean(res.piiMasked),
           attachments: Array.isArray(res.attachments) ? res.attachments : [],
         });
         setHasRecord(true);
@@ -171,6 +173,10 @@ const DocumentManagement = () => {
   const handleSaveDocument = async () => {
     if (!selectedUserId) {
       setErrorMsg("User ID is required to save document information.");
+      return;
+    }
+    if (docData?.piiMasked) {
+      setErrorMsg("Hidden: you don't have permission to view or edit bank and identity PII fields.");
       return;
     }
 
@@ -387,7 +393,7 @@ const DocumentManagement = () => {
               return (
                 <>
                   {/* Overview Summary */}
-                  <DocumentSummary docData={docData} isUnpaid={isUnpaid} />
+                  <DocumentSummary docData={docData} isUnpaid={isUnpaid} piiMasked={Boolean(docData?.piiMasked)} />
 
                   {/* If no record and not edit mode */}
                   {!hasRecord && !isEditMode ? (
@@ -414,6 +420,7 @@ const DocumentManagement = () => {
                             data={docData}
                             isEditMode={isEditMode}
                             isUnpaid={isUnpaid}
+                            piiMasked={Boolean(docData?.piiMasked)}
                             onChange={handleFieldChange}
                             onSave={handleSaveDocument}
                             saving={saving}
@@ -422,6 +429,7 @@ const DocumentManagement = () => {
                           <StatutoryDetailsCard
                             data={docData}
                             isEditMode={isEditMode}
+                            piiMasked={Boolean(docData?.piiMasked)}
                             onChange={handleFieldChange}
                       onSave={handleSaveDocument}
                       saving={saving}
@@ -433,6 +441,7 @@ const DocumentManagement = () => {
                     <IdentityDetailsCard
                       data={docData}
                       isEditMode={isEditMode}
+                      piiMasked={Boolean(docData?.piiMasked)}
                       onChange={handleFieldChange}
                       onSave={handleSaveDocument}
                       saving={saving}

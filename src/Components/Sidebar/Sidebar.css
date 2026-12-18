@@ -179,7 +179,9 @@
 
 /* ── Section Headers ── */
 .th-sidebar .th-sb-section-label {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
   height: auto;
   max-height: none;
@@ -192,6 +194,18 @@
   color: rgba(255, 255, 255, 0.58);
   padding: 14px 14px 6px;
   white-space: nowrap;
+}
+
+.th-sidebar .th-sb-section-badge {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.82);
+  line-height: 1.3;
 }
 
 .th-sidebar .th-sidebar-nav > .th-sb-section-label:first-child {
@@ -307,6 +321,10 @@
   line-height: 0;
   overflow: hidden;
   color: transparent;
+}
+
+.th-sidebar-container:not(:hover):not(.is-hovered):not(.is-pinned):not(.is-expanded):not(.is-mobile-open) .th-sidebar:not(.is-expanded) .th-sb-section-badge {
+  display: none;
 }
 
 .th-sidebar-container:not(:hover):not(.is-hovered):not(.is-pinned):not(.is-expanded):not(.is-mobile-open) .th-sb-link {

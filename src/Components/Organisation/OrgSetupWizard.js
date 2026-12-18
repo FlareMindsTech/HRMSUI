@@ -417,11 +417,18 @@ const SearchableSelect = ({
   );
 };
 
+const DEFAULT_SYSTEM_ROLES = [
+  "OWNER",
+  "ADMIN",
+  "HR",
+  "EMPLOYEE",
+  "PROJECT_MANAGER",
+  "CHAIRMAN",
+];
+
 const STEP_LABELS = [
-  { num: 1, label: "Entity & Brand", subtitle: "Legal identity, logo and brand essentials", icon: FaBuilding },
-  { num: 2, label: "Tax & Compliance", subtitle: "GST, PAN, TAN and statutory registrations", icon: FaShieldAlt },
-  { num: 3, label: "HQ & Localization", subtitle: "Head Office address, timezone and locale", icon: FaMapMarkerAlt },
-  { num: 4, label: "Owner & Launch", subtitle: "Permanent Owner and final go-live", icon: FaCrown },
+  { num: 1, label: "Company", subtitle: "Identity, contact, HQ address & locale", icon: FaBuilding },
+  { num: 2, label: "Confirm & launch", subtitle: "Permanent Owner and final go-live", icon: FaCrown },
 ];
 
 const emptyMasters = () => ({
@@ -440,9 +447,8 @@ const emptyMasters = () => ({
 const createInitialMasters = () => emptyMasters();
 
 const INITIAL_FORM = {
-  // Step 1 — Entity & Brand Identity
+  // Step 1 — Company, Contact & HQ Localization
   organizationName: "",
-  legalName: "",
   displayName: "",
   organizationType: "",
   industry: "",
@@ -451,23 +457,11 @@ const INITIAL_FORM = {
   phone: "",
   logo: "",
 
-  // Step 5 — editable owner name (single-word names are valid)
+  // Step 2 — editable owner name (single-word names are valid)
   ownerFirstName: "",
   ownerLastName: "",
 
-  // Step 2 — Tax & Regulatory Compliance (exact schema keys)
-  registrationNumber: "",
-  pan: "",
-  tan: "",
-  gstin: "",
-  incorporationDate: "",
-  pfNumber: "",
-  esiNumber: "",
-  msmeNumber: "",
-  lin: "",
-  professionalTaxNumber: "",
-
-  // Step 3 — HQ & Localization
+  // Step 1 — HQ & Localization
   address: "",
   city: "",
   state: "",
@@ -538,9 +532,16 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   const [currentStep, setCurrentStep] = useState(() => {
     const saved = parseInt(sessionStorage.getItem("org_setup_step") || "1", 10);
     if (!Number.isFinite(saved) || saved < 1) return 1;
-    return Math.min(4, saved);
+    return Math.min(2, saved);
   });
-  const [formData, setFormData] = useState(readStoredForm);
+  const [formData, setFormData] = useState(() => {
+    const base = readStoredForm();
+    return {
+      ...base,
+      email: base.email || ownerEmail || "",
+      phone: base.phone || ownerMobile || "",
+    };
+  });
   const [ownerForm, setOwnerForm] = useState(() => ({
     firstName: formData.ownerFirstName || ownerNameParts.firstName,
     lastName:
@@ -584,7 +585,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   }, []);
 
   useEffect(() => {
-    if (currentStep !== 3 || geoData) return undefined;
+    if (currentStep !== 1 || geoData) return undefined;
     let active = true;
     loadGeoData()
       .then((data) => {
@@ -595,6 +596,17 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       active = false;
     };
   }, [currentStep, geoData]);
+
+  // Prefill editable corporate email & contact phone from signup if still empty.
+  useEffect(() => {
+    if (!ownerEmail && !ownerMobile) return;
+    setFormData((prev) => {
+      const nextEmail = prev.email || ownerEmail || "";
+      const nextPhone = prev.phone || ownerMobile || "";
+      if (nextEmail === prev.email && nextPhone === prev.phone) return prev;
+      return { ...prev, email: nextEmail, phone: nextPhone };
+    });
+  }, [ownerEmail, ownerMobile]);
 
   useEffect(() => {
     if (stage === "welcome") {
@@ -787,9 +799,9 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     }
   };
 
-  // Load available postal / PIN codes whenever State + City are selected in Step 3.
+  // Load available postal / PIN codes whenever State + City are selected in Step 1.
   useEffect(() => {
-    if (currentStep !== 3) return undefined;
+    if (currentStep !== 1) return undefined;
     const city = String(formData.city || "").trim();
     const state = String(formData.state || "").trim();
     const country = String(formData.country || "").trim();
@@ -848,7 +860,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   // Optional Nominatim suggestions for the official HQ street address.
   // The lookup is scoped by city + state + country (with countrycodes & English) and never requests GPS.
   useEffect(() => {
-    if (currentStep !== 3) return undefined;
+    if (currentStep !== 1) return undefined;
     const street = String(formData.address || "").trim();
     const city = String(formData.city || "").trim();
     const state = String(formData.state || "").trim();
@@ -899,7 +911,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   };
 
   const setStepPersisted = (next) => {
-    const step = Math.max(1, Math.min(4, next));
+    const step = Math.max(1, Math.min(2, next));
     setCurrentStep(step);
     sessionStorage.setItem("org_setup_step", String(step));
   };
@@ -927,11 +939,14 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     if (step === 1) {
       for (const [key, label] of [
         ["organizationName", "Organization Name"],
-        ["legalName", "Legal Registered Name"],
-        ["displayName", "Brand / Display Title"],
-        ["industry", "Industry Sector"],
-        ["email", "Corporate Email"],
-        ["phone", "Contact Phone"],
+        ["country", "Country"],
+        ["state", "State"],
+        ["city", "City"],
+        ["pincode", "Postal Code"],
+        ["address", "HQ Street Address"],
+        ["currency", "Currency"],
+        ["timeZone", "Time Zone"],
+        ["financialYearStart", "Financial Year Start"],
       ]) {
         if (!String(formData[key] || "").trim()) errs[key] = `${label} is required.`;
       }
@@ -953,97 +968,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     }
 
     if (step === 2) {
-      // Only PAN and Incorporation Date are mandatory; the other 8 fields are optional
-      // but will be validated for format when non-empty.
-      const cleanPan = String(formData.pan || "").trim().toUpperCase();
-      if (!cleanPan) {
-        errs.pan = "PAN is required.";
-      } else if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
-        errs.pan = "PAN must be 10 characters: 5 letters + 4 digits + 1 letter (e.g. ABCDE1234F).";
-      }
-
-      const cleanIncDate = String(formData.incorporationDate || "").trim();
-      if (!cleanIncDate) {
-        errs.incorporationDate = "Incorporation Date is required.";
-      } else {
-        const parsedDate = new Date(cleanIncDate);
-        if (Number.isNaN(parsedDate.getTime())) {
-          errs.incorporationDate = "Please enter a valid Incorporation Date.";
-        } else if (/^\d{4}-\d{2}-\d{2}$/.test(cleanIncDate)) {
-          const [year, month, day] = cleanIncDate.split("-").map(Number);
-          const utcCheck = new Date(Date.UTC(year, month - 1, day));
-          const validCalendarDate =
-            utcCheck.getUTCFullYear() === year &&
-            utcCheck.getUTCMonth() === month - 1 &&
-            utcCheck.getUTCDate() === day;
-          const now = new Date();
-          const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-          if (!validCalendarDate) {
-            errs.incorporationDate = "Please enter a valid Incorporation Date.";
-          } else if (cleanIncDate > localToday) {
-            errs.incorporationDate = "Incorporation Date cannot be in the future.";
-          }
-        } else if (parsedDate > new Date()) {
-          errs.incorporationDate = "Incorporation Date cannot be in the future.";
-        }
-      }
-
-      // Optional field format validation (only when non-empty)
-      const cleanCin = String(formData.registrationNumber || "").trim().toUpperCase();
-      if (
-        cleanCin &&
-        !/^[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$/.test(cleanCin) &&
-        !/^[A-Z]{3}-[0-9]{4}$/.test(cleanCin)
-      ) {
-        errs.registrationNumber =
-          "CIN must be a valid 21-character CIN or 8-character LLPIN (e.g. U74140MH2015PTC123456 or AAA-1234).";
-      }
-      const cleanTan = String(formData.tan || "").trim().toUpperCase();
-      if (cleanTan && !/^[A-Z]{4}[0-9]{5}[A-Z]$/.test(cleanTan)) {
-        errs.tan = "TAN must match format: 4 uppercase letters + 5 digits + 1 letter (e.g. DELH12345A).";
-      }
-      const cleanGstin = String(formData.gstin || "").trim().toUpperCase();
-      if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(cleanGstin)) {
-        errs.gstin = "GSTIN must match format: 2 digits + 5 uppercase letters + 4 digits + 1 uppercase/number + Z + 1 alphanumeric (e.g. 07ABCDE1234F1Z5).";
-      }
-      const cleanPf = String(formData.pfNumber || "").trim().toUpperCase();
-      if (cleanPf && !/^[A-Z0-9\s]+$/.test(cleanPf)) {
-        errs.pfNumber = "EPFO / PF must be alphanumeric.";
-      }
-      const cleanEsi = String(formData.esiNumber || "").trim().toUpperCase();
-      if (cleanEsi && !/^[A-Z0-9\s]+$/.test(cleanEsi)) {
-        errs.esiNumber = "ESIC must be alphanumeric.";
-      }
-      const cleanMsme = String(formData.msmeNumber || "").trim().toUpperCase();
-      if (cleanMsme && !/^(UDYAM-[A-Z]{2}-[0-9]{2}-[0-9]{7}|[A-Z0-9\s]+)$/.test(cleanMsme)) {
-        errs.msmeNumber = "MSME / Udyam must match format: UDYAM-AA-99-9999999 or alphanumeric.";
-      }
-      const cleanLin = String(formData.lin || "").trim().toUpperCase();
-      if (cleanLin && !/^[A-Z0-9]{10,}$/.test(cleanLin)) {
-        errs.lin = "LIN must be alphanumeric and at least 10 characters.";
-      }
-      const cleanPt = String(formData.professionalTaxNumber || "").trim().toUpperCase();
-      if (cleanPt && !/^[A-Z0-9\s]+$/.test(cleanPt)) {
-        errs.professionalTaxNumber = "Professional Tax No. must be alphanumeric.";
-      }
-    }
-
-    if (step === 3) {
-      for (const [key, label] of [
-        ["address", "HQ Street Address"],
-        ["city", "City"],
-        ["state", "State"],
-        ["country", "Country"],
-        ["pincode", "Postal Code"],
-        ["currency", "Currency"],
-        ["timeZone", "Time Zone"],
-        ["financialYearStart", "Financial Year Start"],
-      ]) {
-        if (!String(formData[key] || "").trim()) errs[key] = `${label} is required.`;
-      }
-    }
-
-    if (step === 4) {
       if (!String(ownerForm.firstName || "").trim()) {
         errs.ownerFirstName = "First Name is required.";
       }
@@ -1057,10 +981,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
     if (messages.length === 0) return;
     const stepTitles = [
       "",
-      "Entity & Brand Identity",
-      "Tax & Compliance",
-      "HQ & Localization",
-      "Owner Confirmation",
+      "Company",
+      "Confirm & launch",
     ];
     const summary =
       messages.slice(0, 2).join(" ") +
@@ -1126,26 +1048,17 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   };
 
   const buildOrganizationPayload = () => {
+    const orgName = formData.organizationName.trim();
     return {
-      organizationName: formData.organizationName.trim(),
-      legalName: formData.legalName.trim(),
-      displayName: formData.displayName.trim(),
+      organizationName: orgName,
+      legalName: orgName,
+      displayName: formData.displayName.trim() || orgName,
       organizationType: formData.organizationType || "COMPANY",
       industry: formData.industry.trim(),
       website: formData.website?.trim() || "",
       email: formData.email.trim(),
       phone: formData.phone.trim(),
       logo: formData.logo?.trim() || "",
-      registrationNumber: formData.registrationNumber.trim(),
-      pan: formData.pan.trim().toUpperCase(),
-      tan: formData.tan.trim().toUpperCase(),
-      gstin: formData.gstin.trim().toUpperCase(),
-      incorporationDate: formData.incorporationDate || null,
-      pfNumber: formData.pfNumber.trim().toUpperCase(),
-      esiNumber: formData.esiNumber.trim().toUpperCase(),
-      msmeNumber: formData.msmeNumber.trim().toUpperCase(),
-      lin: formData.lin.trim().toUpperCase(),
-      professionalTaxNumber: formData.professionalTaxNumber.trim().toUpperCase(),
       address: formData.address.trim(),
       city: formData.city.trim(),
       state: formData.state.trim(),
@@ -1156,7 +1069,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       financialYearStart: formData.financialYearStart || "04-01",
       attendanceMode: "NONE",
       attendanceVerificationMode: "NONE",
-      // Creator identity from Step 4 editable fields — no password is sent.
+      // Creator identity from Step 2 editable fields — no password is sent.
       firstName: String(ownerForm.firstName || "").trim() || ownerNameParts.firstName,
       lastName: String(ownerForm.lastName || "").trim(),
       ownerFirstName: String(ownerForm.firstName || "").trim() || ownerNameParts.firstName,
@@ -1172,7 +1085,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
     if (loading) return;
-    for (let step = 1; step <= 4; step += 1) {
+    for (let step = 1; step <= 2; step += 1) {
       const stepErrs = getStepValidationErrors(step);
       if (Object.keys(stepErrs).length > 0) {
         setValidationErrors(stepErrs);
@@ -1303,18 +1216,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       }, 900);
     } catch (err) {
       console.error("Error completing organization setup:", err);
-      const step2Fields = [
-        "registrationNumber",
-        "pan",
-        "tan",
-        "gstin",
-        "incorporationDate",
-        "pfNumber",
-        "esiNumber",
-        "msmeNumber",
-        "lin",
-        "professionalTaxNumber",
-      ];
       const backendErrors =
         err?.data?.errors && typeof err.data.errors === "object" ? err.data.errors : null;
       const backendMessage =
@@ -1327,17 +1228,11 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
           ? `${backendMessage}: ${detailMessages}`
           : backendMessage;
 
-      const step1Fields = ["organizationName", "email"];
+      const step1Fields = ["organizationName", "email", "address", "city", "state", "country", "pincode"];
       const hasStep1FieldErrors =
         err?.data?.nameTaken ||
         err?.data?.emailTaken ||
         (backendErrors && Object.keys(backendErrors).some((key) => step1Fields.includes(key)));
-      const hasStep2FieldErrors =
-        backendErrors && Object.keys(backendErrors).some((key) => step2Fields.includes(key));
-      const mentionsStatutory =
-        /statutory|compliance|\bpan\b|\btan\b|\bgstin\b|\bcin\b|incorporation\s*date|\bepfo\b|\besic\b|\bmsme\b|\budyam\b|\blin\b|professional\s*tax/i.test(
-          fullErrorMessage
-        );
 
       const step1FallbackErrs = {};
       if (err?.data?.nameTaken && !backendErrors?.organizationName) {
@@ -1351,9 +1246,6 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
       }
       if (hasStep1FieldErrors) {
         setStepPersisted(1);
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      } else if (hasStep2FieldErrors || mentionsStatutory) {
-        setStepPersisted(2);
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
       setError(fullErrorMessage);
@@ -1394,7 +1286,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 <span className="org-setup-gold-gradient-text">Progress.</span>
               </h1>
               <p className="org-setup-left-hero-desc">
-                Set up your organization in four quick steps and launch directly into your HRMS dashboard.
+                Set up your organization in two quick steps and launch directly into your HRMS dashboard.
               </p>
             </div>
             <div className="org-setup-quote-card">
@@ -1425,7 +1317,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               <div className="org-setup-title-accent-dash" />
             </div>
             <p className="org-setup-card-desc">
-              Complete four guided steps to configure your entity identity, statutory registrations, Head Office and Owner account. Departments, shifts, holidays and leave policies can be set up anytime from your Dashboard checklist.
+              Complete two quick steps to configure your company profile, Head Office address, and Owner account. Statutory registrations, departments, shifts, holidays and leave policies can be added anytime from your workspace.
             </p>
 
             <div className="org-setup-cards-grid">
@@ -1485,11 +1377,10 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 Completing setup takes a few minutes. You will configure:
               </p>
               <ul className="text-muted small ps-3 mb-3" style={{ lineHeight: 1.6 }}>
-                <li>Corporate identity, legal name, brand and contact details</li>
-                <li>Statutory registrations (CIN, PAN, TAN, GSTIN, EPFO, ESIC, MSME, LIN, Professional Tax)</li>
-                <li>Head Office address, currency, time zone and workplace location</li>
-                <li>Departments, shifts, holidays and leave policies can be configured anytime from your Dashboard checklist</li>
+                <li>Company name, contact details, optional brand &amp; logo, and Head Office address</li>
+                <li>Currency, time zone and financial-year start (auto-filled from country)</li>
                 <li>Confirmation of the permanent Owner account — no password is requested during setup</li>
+                <li>Statutory compliance (PAN, GSTIN, etc.), departments, shifts, and leave policies can be configured anytime after launch</li>
               </ul>
               <div className="p-3 rounded bg-light border mb-3">
                 <div className="fw-bold text-dark small mb-1">Direct Implementation Desk</div>
@@ -1506,7 +1397,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* 4-STEP WIZARD                                                          */
+  /* 2-STEP WIZARD                                                          */
   /* ---------------------------------------------------------------------- */
   return (
     <div className={`org-setup-form-page ${isStandalone ? "org-setup-form-standalone" : ""}`}>
@@ -1536,18 +1427,14 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
           <div className="d-flex align-items-start justify-content-between gap-3 mb-4 pb-3 border-bottom flex-wrap">
             <div className="d-flex align-items-center gap-3">
               <div className="onboarding-section-icon-badge">
-                {currentStep === 1 ? <FaBuilding size={16} /> :
-                  currentStep === 2 ? <FaShieldAlt size={16} /> :
-                    currentStep === 3 ? <FaMapMarkerAlt size={16} /> : <FaCrown size={16} />}
+                {currentStep === 1 ? <FaBuilding size={16} /> : <FaCrown size={16} />}
               </div>
               <div>
                 <h5 className="fw-bold mb-1 text-dark" style={{ fontSize: "16px" }}>
                   {[
                     "",
-                    "Step 1: Entity & Brand Identity",
-                    "Step 2: Tax & Regulatory Compliance",
-                    "Step 3: Head Office (HQ) & Localization",
-                    "Step 4: Owner Confirmation & Launch",
+                    "Step 1: Company",
+                    "Step 2: Confirm & launch",
                   ][currentStep]}
                 </h5>
                 <span className="extra-small text-muted d-block">
@@ -1555,10 +1442,10 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                 </span>
               </div>
             </div>
-            <span className="onboarding-enterprise-pill">Step {currentStep} of 4</span>
+            <span className="onboarding-enterprise-pill">Step {currentStep} of 2</span>
           </div>
 
-          {/* STEP 1 — ENTITY & BRAND IDENTITY */}
+          {/* STEP 1 — COMPANY, CONTACT, HQ & LOCALIZATION */}
           {currentStep === 1 && (
             <div>
               <Row className="g-4 mb-4">
@@ -1572,175 +1459,72 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                   {validationErrors.organizationName && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.organizationName}</Form.Text>}
                 </Col>
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">LEGAL REGISTERED NAME <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required placeholder="Full legal registered name" value={formData.legalName}
-                    isInvalid={!!validationErrors.legalName} onChange={(e) => updateField("legalName", e.target.value)} />
-                  {validationErrors.legalName && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.legalName}</Form.Text>}
+                  <Form.Label className="small fw-bold text-dark">BRAND / DISPLAY TITLE <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control placeholder="Defaults to organization name" value={formData.displayName}
+                    onChange={(e) => updateField("displayName", e.target.value)} />
                 </Col>
               </Row>
               <Row className="g-4 mb-4">
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">BRAND / DISPLAY TITLE <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required placeholder="Brand or display name" value={formData.displayName}
-                    isInvalid={!!validationErrors.displayName} onChange={(e) => updateField("displayName", e.target.value)} />
-                  {validationErrors.displayName && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.displayName}</Form.Text>}
-                </Col>
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">ORGANIZATION TYPE <span className="text-muted small">(Optional)</span></Form.Label>
-                  <Form.Select value={formData.organizationType} isInvalid={!!validationErrors.organizationType}
-                    className="onboarding-dash-select" onChange={(e) => updateField("organizationType", e.target.value)}>
-                    <option value="">Select Organization Type</option>
-                    {ORGANIZATION_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
-                  </Form.Select>
-                  {validationErrors.organizationType && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.organizationType}</Form.Text>}
-                </Col>
-              </Row>
-              <Row className="g-4 mb-4">
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">INDUSTRY SECTOR <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required placeholder="Enter industry sector" value={formData.industry}
-                    isInvalid={!!validationErrors.industry} onChange={(e) => updateField("industry", e.target.value)} />
-                  {validationErrors.industry && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.industry}</Form.Text>}
-                </Col>
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">WEBSITE</Form.Label>
-                  <Form.Control type="url" placeholder="https://www.company.com" value={formData.website}
-                    onChange={(e) => updateField("website", e.target.value)} />
-                </Col>
-              </Row>
-              <Row className="g-4 mb-4">
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">CORPORATE EMAIL <span className="text-danger">*</span></Form.Label>
-                  <Form.Control type="email" required placeholder="contact@company.com" value={formData.email}
+                  <Form.Label className="small fw-bold text-dark">CORPORATE EMAIL</Form.Label>
+                  <Form.Control type="email" placeholder="contact@company.com" value={formData.email}
                     isInvalid={!!validationErrors.email} onChange={(e) => updateField("email", e.target.value)} />
                   {validationErrors.email && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.email}</Form.Text>}
                 </Col>
                 <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">CONTACT PHONE <span className="text-danger">*</span></Form.Label>
-                  <Form.Control type="tel" inputMode="tel" maxLength={18} required placeholder="e.g. +91 9876543210" value={formData.phone}
+                  <Form.Label className="small fw-bold text-dark">CONTACT PHONE</Form.Label>
+                  <Form.Control type="tel" inputMode="tel" maxLength={18} placeholder="e.g. +91 9876543210" value={formData.phone}
                     isInvalid={!!validationErrors.phone} onChange={(e) => updateField("phone", e.target.value)} />
                   {validationErrors.phone && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.phone}</Form.Text>}
                 </Col>
               </Row>
-              <Form.Label className="small fw-bold text-dark">COMPANY EMBLEM & LOGO</Form.Label>
-              <input type="file" ref={fileInputRef} accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml"
-                onChange={handleLogoFileChange} style={{ display: "none" }} />
-              {formData.logo ? (
-                <div className="p-3 border rounded-3 bg-light d-flex align-items-center justify-content-between org-setup-logo-preview">
-                  <div className="d-flex align-items-center gap-3">
-                    <img src={resolveMediaUrl(formData.logo)} alt="Logo" style={{ height: 48, width: 48, objectFit: "contain", borderRadius: 8 }} />
-                    <div><div className="fw-bold text-dark small">Logo uploaded</div><div className="text-muted extra-small">Ready for headers and payslips.</div></div>
+              <Row className="g-4 mb-4">
+                <Col md={4}>
+                  <Form.Label className="small fw-bold text-dark">INDUSTRY <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control placeholder="e.g. Technology, Retail" value={formData.industry}
+                    onChange={(e) => updateField("industry", e.target.value)} />
+                </Col>
+                <Col md={4}>
+                  <Form.Label className="small fw-bold text-dark">ORGANIZATION TYPE <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Select value={formData.organizationType} className="onboarding-dash-select" onChange={(e) => updateField("organizationType", e.target.value)}>
+                    <option value="">Select Organization Type</option>
+                    {ORGANIZATION_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+                  </Form.Select>
+                </Col>
+                <Col md={4}>
+                  <Form.Label className="small fw-bold text-dark">WEBSITE <span className="text-muted small">(Optional)</span></Form.Label>
+                  <Form.Control type="url" placeholder="https://www.company.com" value={formData.website}
+                    onChange={(e) => updateField("website", e.target.value)} />
+                </Col>
+              </Row>
+              <div className="mb-4">
+                <Form.Label className="small fw-bold text-dark">COMPANY LOGO <span className="text-muted small">(Optional)</span></Form.Label>
+                <input type="file" ref={fileInputRef} accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml"
+                  onChange={handleLogoFileChange} style={{ display: "none" }} />
+                {formData.logo ? (
+                  <div className="p-3 border rounded-3 bg-light d-flex align-items-center justify-content-between org-setup-logo-preview">
+                    <div className="d-flex align-items-center gap-3">
+                      <img src={resolveMediaUrl(formData.logo)} alt="Logo" style={{ height: 48, width: 48, objectFit: "contain", borderRadius: 8 }} />
+                      <div><div className="fw-bold text-dark small">Logo uploaded</div><div className="text-muted extra-small">Ready for headers and payslips.</div></div>
+                    </div>
+                    <div className="d-flex gap-2">
+                      <Button variant="outline-secondary" size="sm" onClick={() => fileInputRef.current?.click()}><FaUpload className="me-1" /> Change</Button>
+                      <Button variant="outline-danger" size="sm" onClick={() => { logoFileRef.current = null; updateField("logo", ""); }}><FaTrash /></Button>
+                    </div>
                   </div>
-                  <div className="d-flex gap-2">
-                    <Button variant="outline-secondary" size="sm" onClick={() => fileInputRef.current?.click()}><FaUpload className="me-1" /> Change</Button>
-                    <Button variant="outline-danger" size="sm" onClick={() => { logoFileRef.current = null; updateField("logo", ""); }}><FaTrash /></Button>
+                ) : (
+                  <div className="p-3 border rounded-3 bg-light text-center org-setup-logo-dropzone"
+                    style={{ cursor: "pointer", borderStyle: "dashed" }} onClick={() => fileInputRef.current?.click()}>
+                    <FaCloudUploadAlt className="text-muted fs-4 mb-1" />
+                    <div className="fw-bold text-dark small">Click to upload company logo</div>
+                    <div className="text-muted extra-small">PNG, JPG, JPEG, WebP (Max 5MB)</div>
                   </div>
-                </div>
-              ) : (
-                <div className="p-4 border rounded-3 bg-light text-center org-setup-logo-dropzone"
-                  style={{ cursor: "pointer", borderStyle: "dashed" }} onClick={() => fileInputRef.current?.click()}>
-                  <FaCloudUploadAlt className="text-muted fs-3 mb-2" />
-                  <div className="fw-bold text-dark small">Click to upload company logo</div>
-                  <div className="text-muted extra-small">PNG, JPG, JPEG, WebP (Max 5MB)</div>
-                </div>
-              )}
-              {logoError && <div className="text-danger small mt-1">{logoError}</div>}
-            </div>
-          )}
+                )}
+                {logoError && <div className="text-danger small mt-1">{logoError}</div>}
+              </div>
 
-          {/* STEP 2 — TAX & REGULATORY COMPLIANCE */}
-          {currentStep === 2 && (
-            <div>
-              <Row className="g-4 mb-4">
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">CIN <span className="text-muted small">(Optional)</span></Form.Label>
-                  <Form.Control className="font-monospace text-uppercase" placeholder="e.g. U74140MH2015PTC123456 or AAA-1234"
-                    maxLength={21}
-                    value={formData.registrationNumber} isInvalid={!!validationErrors.registrationNumber}
-                    onChange={(e) => updateField("registrationNumber", e.target.value.toUpperCase().replace(/\s+/g, ""))} />
-                  {validationErrors.registrationNumber ? (
-                    <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.registrationNumber}</Form.Text>
-                  ) : (
-                    <Form.Text className="text-muted extra-small mt-1 d-block">21-character CIN or 8-character LLPIN (e.g. AAA-1234).</Form.Text>
-                  )}
-                </Col>
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">PAN <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required className="font-monospace text-uppercase" placeholder="10-digit PAN (e.g. ABCDE1234F)"
-                    value={formData.pan} isInvalid={!!validationErrors.pan}
-                    onChange={(e) => updateField("pan", e.target.value.toUpperCase())} />
-                  {validationErrors.pan && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.pan}</Form.Text>}
-                </Col>
-              </Row>
-              <Row className="g-4 mb-4">
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">TAN <span className="text-muted small">(Optional)</span></Form.Label>
-                  <Form.Control className="font-monospace text-uppercase" placeholder="10-digit TAN"
-                    value={formData.tan} isInvalid={!!validationErrors.tan}
-                    onChange={(e) => updateField("tan", e.target.value.toUpperCase())} />
-                  {validationErrors.tan && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.tan}</Form.Text>}
-                </Col>
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">GSTIN <span className="text-muted small">(Optional)</span></Form.Label>
-                  <Form.Control className="font-monospace text-uppercase" placeholder="15-digit GSTIN"
-                    value={formData.gstin} isInvalid={!!validationErrors.gstin}
-                    onChange={(e) => updateField("gstin", e.target.value.toUpperCase())} />
-                  {validationErrors.gstin && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.gstin}</Form.Text>}
-                </Col>
-              </Row>
-              <Row className="g-4 mb-4">
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">INCORPORATION DATE <span className="text-danger">*</span></Form.Label>
-                  <Form.Control required type="date" value={formData.incorporationDate}
-                    isInvalid={!!validationErrors.incorporationDate}
-                    onChange={(e) => updateField("incorporationDate", e.target.value)} />
-                  {validationErrors.incorporationDate && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.incorporationDate}</Form.Text>}
-                </Col>
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">EPFO / PF REGISTRATION <span className="text-muted small">(Optional)</span></Form.Label>
-                  <Form.Control className="font-monospace text-uppercase" placeholder="PF establishment code"
-                    value={formData.pfNumber} isInvalid={!!validationErrors.pfNumber}
-                    onChange={(e) => updateField("pfNumber", e.target.value.toUpperCase())} />
-                  {validationErrors.pfNumber && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.pfNumber}</Form.Text>}
-                </Col>
-              </Row>
-              <Row className="g-4 mb-4">
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">ESIC REGISTRATION <span className="text-muted small">(Optional)</span></Form.Label>
-                  <Form.Control className="font-monospace text-uppercase" placeholder="ESIC registration code"
-                    value={formData.esiNumber} isInvalid={!!validationErrors.esiNumber}
-                    onChange={(e) => updateField("esiNumber", e.target.value.toUpperCase())} />
-                  {validationErrors.esiNumber && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.esiNumber}</Form.Text>}
-                </Col>
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">MSME / UDYAM NUMBER <span className="text-muted small">(Optional)</span></Form.Label>
-                  <Form.Control className="font-monospace text-uppercase" placeholder="Udyam registration number"
-                    value={formData.msmeNumber} isInvalid={!!validationErrors.msmeNumber}
-                    onChange={(e) => updateField("msmeNumber", e.target.value.toUpperCase())} />
-                  {validationErrors.msmeNumber && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.msmeNumber}</Form.Text>}
-                </Col>
-              </Row>
-              <Row className="g-4 mb-2">
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">LABOUR IDENTIFICATION (LIN) <span className="text-muted small">(Optional)</span></Form.Label>
-                  <Form.Control className="font-monospace text-uppercase" placeholder="Labour Identification Number"
-                    value={formData.lin} isInvalid={!!validationErrors.lin}
-                    onChange={(e) => updateField("lin", e.target.value.toUpperCase())} />
-                  {validationErrors.lin && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.lin}</Form.Text>}
-                </Col>
-                <Col md={6}>
-                  <Form.Label className="small fw-bold text-dark">PROFESSIONAL TAX NO <span className="text-muted small">(Optional)</span></Form.Label>
-                  <Form.Control className="font-monospace text-uppercase" placeholder="Professional tax registration number"
-                    value={formData.professionalTaxNumber} isInvalid={!!validationErrors.professionalTaxNumber}
-                    onChange={(e) => updateField("professionalTaxNumber", e.target.value.toUpperCase())} />
-                  {validationErrors.professionalTaxNumber && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.professionalTaxNumber}</Form.Text>}
-                </Col>
-              </Row>
-            </div>
-          )}
-
-          {currentStep === 3 && (
-            <div>
+              <hr className="my-4" />
+              <h6 className="fw-bold text-dark mb-3" style={{ fontSize: "14px" }}>Head Office (HQ) &amp; Localization</h6>
               <Row className="g-4 mb-4">
                 <Col md={4}>
                   <Form.Label className="small fw-bold text-dark">COUNTRY <span className="text-danger">*</span></Form.Label>
@@ -1870,7 +1654,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
                   {validationErrors.address && <Form.Text className="text-danger extra-small mt-1 d-block">{validationErrors.address}</Form.Text>}
                 </Col>
               </Row>
-              <Row className="g-4 mb-4">
+              <Row className="g-4 mb-2">
                 <Col md={4}>
                   <Form.Label className="small fw-bold text-dark">CURRENCY <span className="text-danger">*</span></Form.Label>
                   <Form.Select required className="onboarding-dash-select" value={formData.currency}
@@ -1898,8 +1682,8 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
             </div>
           )}
 
-          {/* STEP 4 — OWNER CONFIRMATION & LAUNCH */}
-          {currentStep === 4 && (
+          {/* STEP 2 — CONFIRM & LAUNCH */}
+          {currentStep === 2 && (
             <div>
               <div className="p-4 mb-4 rounded-3 bg-light border">
                 <div className="d-flex align-items-center gap-3 mb-3">
@@ -1941,6 +1725,32 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               </div>
 
               <div className="p-3 mb-4 rounded-3 border">
+                <div className="fw-bold text-dark small mb-2">Company Summary</div>
+                <Row className="g-2 small">
+                  <Col md={6}>
+                    <span className="text-muted">Organization:</span>{" "}
+                    <strong>{formData.organizationName || "—"}</strong>
+                  </Col>
+                  <Col md={6}>
+                    <span className="text-muted">Display Title:</span>{" "}
+                    <strong>{formData.displayName || formData.organizationName || "—"}</strong>
+                  </Col>
+                  <Col md={6}>
+                    <span className="text-muted">Email / Phone:</span>{" "}
+                    <strong>{[formData.email, formData.phone].filter(Boolean).join(" · ") || "—"}</strong>
+                  </Col>
+                  <Col md={6}>
+                    <span className="text-muted">Locale:</span>{" "}
+                    <strong>{formData.currency} · {formData.timeZone} · FY {formData.financialYearStart}</strong>
+                  </Col>
+                  <Col xs={12}>
+                    <span className="text-muted">Head Office:</span>{" "}
+                    <strong>{[formData.address, formData.city, formData.state, formData.pincode, formData.country].filter(Boolean).join(", ") || "—"}</strong>
+                  </Col>
+                </Row>
+              </div>
+
+              <div className="p-3 mb-4 rounded-3 border">
                 <div className="fw-bold text-dark small mb-2 d-flex align-items-center gap-2"><FaLock size={13} /> Permanent ownership</div>
                 <div className="text-muted small" style={{ lineHeight: 1.6 }}>
                   The account that created this organization is permanently locked as <strong>OWNER</strong>. Its role cannot be changed to ADMIN, HR, EMPLOYEE or any other role, and the account cannot be removed by another user.
@@ -1948,9 +1758,9 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               </div>
 
               <div className="p-3 mb-4 rounded-3 border">
-                <div className="fw-bold text-dark small mb-2">Seven default roles are ready</div>
+                <div className="fw-bold text-dark small mb-2">{DEFAULT_SYSTEM_ROLES.length} default roles are ready</div>
                 <div className="d-flex flex-wrap gap-2">
-                  {["OWNER", "ADMIN", "HR", "EMPLOYEE", "PROJECT_MANAGER", "CHAIRMAN"].map((role) => (
+                  {DEFAULT_SYSTEM_ROLES.map((role) => (
                     <span className="badge bg-light text-dark border" key={role}>{role}</span>
                   ))}
                 </div>
@@ -1959,7 +1769,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               <div className="p-3 rounded-3 bg-light border">
                 <div className="fw-bold text-dark small mb-2">Ready to launch</div>
                 <div className="text-muted small" style={{ lineHeight: 1.6 }}>
-                  Your organization profile, statutory registrations, Head Office location and Owner account will be saved. Right after launch, you can set up departments, designations, shifts, holidays and leave policies directly from the Dashboard Setup Checklist.
+                  Your organization profile, Head Office location and Owner account will be saved. Right after launch, you can configure shifts, holidays, leave policies, and statutory compliance anytime from your workspace.
                 </div>
               </div>
             </div>
@@ -1971,7 +1781,7 @@ export default function OrgSetupWizard({ onOrgCreated, isStandalone = false }) {
               <FaChevronLeft size={10} className="me-1" /> Back
             </Button>
             <div>
-              {currentStep < 4 ? (
+              {currentStep < 2 ? (
                 <Button
                   type="button"
                   className="onboarding-nav-btn onboarding-next-btn"

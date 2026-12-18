@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
+import PageHeader from "../Common/PageHeader";
+import { LuMapPin, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
@@ -10,7 +12,6 @@ import {
 } from "react-bootstrap";
 import {
   FaMapMarkerAlt,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaCrosshairs,
@@ -271,21 +272,24 @@ function LocationsSection({ lockedBranchId }) {
   return (
     <div className="org-section-container">
       {/* ── Section Header ── */}
-      <div className="org-section-header">
-        <div>
-          <h3 className="org-section-title">
-            <FaMapMarkerAlt className="text-danger me-2" /> Geofenced Locations & Sites
-          </h3>
-          <p className="org-section-sub">
-            Configure physical office sites, client locations, and work radii for geofenced mobile & desktop attendance punch.
-          </p>
-        </div>
-        {canCreate && (
-          <Button variant="success" className="org-action-btn" onClick={handleOpenCreate}>
-            <FaPlus className="me-2" /> Add Location
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="Geofenced Locations & Sites"
+        subtitle="Configure physical office sites, client locations, and work radii for geofenced mobile & desktop attendance punch."
+        icon={<LuMapPin size={20} />}
+        actions={
+          canCreate ? (
+            <Button
+              variant="primary"
+              size="sm"
+              className="org-action-btn"
+              onClick={handleOpenCreate}
+            >
+              <LuPlus size={14} aria-hidden="true" />
+              <span>Add Location</span>
+            </Button>
+          ) : null
+        }
+      />
 
       <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
       <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />

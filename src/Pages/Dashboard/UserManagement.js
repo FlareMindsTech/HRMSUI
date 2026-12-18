@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import Button from "../../Components/Common/Button";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
@@ -10,7 +10,6 @@ import {
   Table,
   Badge,
   Form,
-  InputGroup,
 } from "react-bootstrap";
 import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
@@ -26,28 +25,19 @@ import {
   FaSquare,
   FaUserPlus,
   FaCog,
-  FaEye,
-  FaEyeSlash,
   FaUserCheck,
   FaTimes,
   FaBuilding,
   FaCodeBranch,
   FaLock,
-  FaSave,
 } from "react-icons/fa";
+import { LuChevronRight, LuUsers, LuShield, LuKeyRound } from "react-icons/lu";
 import {
   createCustomRole,
   updateCustomRole,
   deleteCustomRole,
   fetchRoleById,
   fetchRoleAccessConfig,
-  assignUserRole,
-  provisionUserAccount,
-  updateAccountStatus,
-  resetAccountCredentials,
-  updateUserAttendanceMode,
-  updateUserWorkMode,
-  canAssignRole,
   validateRolePayload,
   minCreatablePriority,
 } from "../../services/rbacService";
@@ -58,13 +48,6 @@ import {
   getPendingPasswordResetApprovals,
   approveOrRejectPasswordReset,
 } from "../../services/passwordResetService";
-import { fetchUserAccess, updateUserAccess } from "../../services/accessService";
-import {
-  fetchOnboardings,
-  completeOnboarding,
-  activateEmployee,
-  provisionOnboardingAccount,
-} from "../../Api/Hr/hr";
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthUser, useHasPermission, selectIsSystemAdmin, fetchAuth } from '../../redux/slices/authSlice';
 import {
@@ -80,11 +63,16 @@ import {
   selectAllEmployees,
 } from '../../redux/slices/directorySlice';
 import { useBranch } from "../../context/BranchContext";
-import BranchAccessSelector from "../../Components/Common/BranchAccessSelector";
 import LoadingSpinner from "../../Components/Common/LoadingSpinner";
 import PaginationBar from "../../Components/Common/PaginationBar";
 import ConfirmModal from "../../Components/Common/ConfirmModal";
 import { toast } from "../../Components/Common/StateToast";
+import FastTrackAdminModal from "../../Components/Organisation/FastTrackAdminModal";
+import {
+  ProvisionAccountModal,
+  ManageAccountModal,
+} from "../../Components/People/MemberAccountModals";
+import { useMemberAccountActions } from "../../hooks/useMemberAccountActions";
 import SearchInput from "../../Components/Common/SearchInput";
 import FilterSelect from "../../Components/Common/FilterSelect";
 import {
@@ -92,25 +80,21 @@ import {
   modulesForMenu,
   scopeRoleMenus,
   scopeCatalogKeys,
-  isFoundingOwner,
 } from "../../utils/roleModalAccess";
 import { getEmployeeRoleMeta } from "../../utils/employeeDisplay";
+import {
+  getInitials,
+  loginStatusOf,
+  LOGIN_STATUS_LABEL,
+  canEditMemberProfileAuthority,
+  getMemberRowAction,
+} from "../../utils/memberAuthority";
 import "./UserManagement.css";
-
-const ATTENDANCE_MODE_OPTIONS = [
-  { value: "INHERIT", label: "Inherit Branch Default" },
-  { value: "IP", label: "Office Static IP" },
-  { value: "GPS", label: "Office GPS Geofence" },
-  { value: "NONE", label: "Standard / No IP Lock (Office Staff)" },
-];
-
-const WORK_MODE_OPTIONS = [
-  { value: "OFFICE", label: "Office" },
-  { value: "FIELD", label: "Field (marked by manager/HR)" },
-];
 
 function UserManagement({ initialTab = "users" }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useSelector(selectAuthUser);
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
   const hasPermission = useHasPermission();
@@ -303,44 +287,15 @@ function UserManagement({ initialTab = "users" }) {
   };
 
   // ── Account Provisioning Modal State ──
-  const [showProvisionModal, setShowProvisionModal] = useState(false);
-  const [provisioningUser, setProvisioningUser] = useState(null);
-  const [provisionForm, setProvisionForm] = useState({
-    roleId: "",
-    password: "",
-    isActive: true,
-    showPass: false,
-  });
+  const [showFastTrackModal, setShowFastTrackModal] = useState(false);
 
-  // ── Manage Account Modal State ──
-  const [showManageModal, setShowManageModal] = useState(false);
-  const [managingUser, setManagingUser] = useState(null);
-  const [manageModalTab, setManageModalTab] = useState("account"); // "account" | "access"
-  const [manageForm, setManageForm] = useState({
-    roleId: "",
-    attendanceMode: "INHERIT",
-    workMode: "OFFICE",
-    isActive: true,
-    isBlocked: false,
-    newPassword: "",
-    showPass: false,
-  });
-  const [manageAccessData, setManageAccessData] = useState({
-    organizationId: "",
-    accessLevel: "ORGANIZATION",
-    primaryBranchId: "",
-    branchIds: [],
-  });
-  const [manageAccessValidation, setManageAccessValidation] = useState({ isValid: true, errors: [] });
-  const [loadingAccess, setLoadingAccess] = useState(false);
-
-  // ── Search & Filter State: Employee Directory ──
-  const [userSearch, setUserSearch] = useState("");
-  // Default view shows all directory members (Active + Need Provisioning +
-  // Inactive/Blocked) so newly onboarded staff appear immediately on load.
-  const [accountStatusFilter, setAccountStatusFilter] = useState("all");
-  const [roleFilter, setRoleFilter] = useState("all");
-  const [branchFilter, setBranchFilter] = useState("all");
+  // ── Search & Filter State: Employee Directory (URL-persistent across detail navigation) ──
+  const [userSearch, setUserSearch] = useState(() => searchParams.get("q") || "");
+  const [accountStatusFilter, setAccountStatusFilter] = useState(
+    () => searchParams.get("status") || "all"
+  );
+  const [roleFilter, setRoleFilter] = useState(() => searchParams.get("role") || "all");
+  const [branchFilter, setBranchFilter] = useState(() => searchParams.get("branch") || "all");
 
   const viewerBranch = useMemo(() => {
     const vBId =
@@ -364,8 +319,24 @@ function UserManagement({ initialTab = "users" }) {
   // ── Pagination Constants & State (6 records per page) ──
   const USER_PAGE_SIZE = 6;
   const ROLE_PAGE_SIZE = 6;
-  const [userPage, setUserPage] = useState(1);
+  const [userPage, setUserPage] = useState(() => {
+    const raw = parseInt(searchParams.get("page") || "1", 10);
+    return Number.isFinite(raw) && raw > 0 ? raw : 1;
+  });
   const [rolePage, setRolePage] = useState(1);
+
+  useEffect(() => {
+    if (activeTab !== "users") return;
+    const next = new URLSearchParams();
+    if (userSearch) next.set("q", userSearch);
+    if (accountStatusFilter && accountStatusFilter !== "all") next.set("status", accountStatusFilter);
+    if (roleFilter && roleFilter !== "all") next.set("role", roleFilter);
+    if (branchFilter && branchFilter !== "all") next.set("branch", branchFilter);
+    if (userPage > 1) next.set("page", String(userPage));
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [activeTab, userSearch, accountStatusFilter, roleFilter, branchFilter, userPage, searchParams, setSearchParams]);
 
   // ── Load All RBAC & User Data ──
   // Masters (roles, assignable roles, catalog, menus) come from the guarded
@@ -684,218 +655,45 @@ function UserManagement({ initialTab = "users" }) {
     }
   };
 
-  // ── Open Provision Account Modal ──
-  const handleOpenProvisionModal = (employee) => {
-    setProvisioningUser(employee);
-    const defaultRole = assignableRoles.find((r) => r.roleCode === "EMPLOYEE") || assignableRoles[0];
-    setProvisionForm({
-      roleId: defaultRole?._id || "",
-      password: "",
-      isActive: true,
-      showPass: false,
-    });
-    setShowProvisionModal(true);
-  };
-
-  // ── Submit Account Provisioning ──
-  const handleProvisionSubmit = async (e) => {
-    e.preventDefault();
-    if (!provisioningUser || !provisionForm.roleId) return;
-    if (typeof provisionForm.password !== "string" || provisionForm.password.trim().length < 6) {
-      setErrorMessage("Enter a password of at least 6 characters before provisioning login access.");
-      return;
-    }
-    // Pre-flight mirror of backend canAssignRole (server enforces).
-    const targetRole = assignableRoles.find((r) => String(r._id) === String(provisionForm.roleId))
-      || roles.find((r) => String(r._id) === String(provisionForm.roleId));
-    if (targetRole && !canAssignRole(currentUser, targetRole)) {
-      setErrorMessage(`You cannot assign role '${targetRole.roleName}' with your authority.`);
-      return;
-    }
-
-    setModalLoading(true);
-    setErrorMessage("");
-    try {
-      const empId = provisioningUser._id || provisioningUser.id;
-
-      // If employee is in onboarding lifecycle, attempt activation & provisioning via onboarding
-      if (provisioningUser.lifecycleStatus && provisioningUser.lifecycleStatus !== "ACTIVE") {
-        try {
-          const onboardingsRes = await fetchOnboardings();
-          const list = Array.isArray(onboardingsRes) ? onboardingsRes : (onboardingsRes?.data || []);
-          const match = list.find((o) => {
-            const oEmpId = o.employeeId?._id || o.employeeId || o.employee || o.userId;
-            return oEmpId === empId || o._id === empId;
-          });
-          if (match?._id) {
-            try {
-              await activateEmployee(match._id);
-            } catch (actErr) {
-              console.warn("Auto-activation attempt 1:", actErr);
-              try {
-                await completeOnboarding(match._id);
-                await activateEmployee(match._id);
-              } catch (compErr) {
-                console.warn("Auto-completion prior to activation:", compErr);
-              }
-            }
-            await provisionOnboardingAccount(match._id, {
-              roleId: provisionForm.roleId,
-              password: provisionForm.password,
-              isActive: provisionForm.isActive,
-            });
-            setSuccessMessage(
-              `Login account successfully provisioned for ${provisioningUser.firstName} ${provisioningUser.lastName}.`
-            );
-            setShowProvisionModal(false);
-            await loadData({ forceDirectory: true });
-            return;
-          }
-        } catch (onbErr) {
-          console.warn("Onboarding provision fallback:", onbErr);
-        }
-      }
-
-      await provisionUserAccount({
-        employeeId: empId,
-        roleId: provisionForm.roleId,
-        password: provisionForm.password,
-        isActive: provisionForm.isActive,
-      });
-
-      setSuccessMessage(
-        `Login account successfully provisioned for ${provisioningUser.firstName} ${provisioningUser.lastName}.`
-      );
-      setShowProvisionModal(false);
+  const {
+    modalLoading: accountModalLoading,
+    showProvisionModal,
+    setShowProvisionModal,
+    provisioningUser,
+    provisionForm,
+    setProvisionForm,
+    handleOpenProvisionModal,
+    handleGenerateProvisionPassword,
+    handleCopyProvisionPassword,
+    handleProvisionSubmit,
+    showManageModal,
+    setShowManageModal,
+    managingUser,
+    manageModalTab,
+    setManageModalTab,
+    manageFocusSection,
+    manageForm,
+    setManageForm,
+    manageAccessData,
+    setManageAccessData,
+    manageAccessValidation,
+    setManageAccessValidation,
+    loadingAccess,
+    handleOpenManageModal,
+    handleManageSubmit,
+  } = useMemberAccountActions({
+    currentUser,
+    roles,
+    assignableRoles,
+    organization,
+    onSuccess: async (_msg, meta) => {
       await loadData({ forceDirectory: true });
-    } catch (err) {
-      setErrorMessage(err.message || "Failed to provision login account");
-    } finally {
-      setModalLoading(false);
-    }
-  };
-
-  // ── Open Manage Account Modal ──
-  const handleOpenManageModal = async (employee) => {
-    setManagingUser(employee);
-    setManageModalTab("account");
-    setManageForm({
-      roleId: employee.role?._id || employee.role || "",
-      attendanceMode: employee.attendanceMode || "INHERIT",
-      workMode: String(employee.workMode || "OFFICE").toUpperCase() === "FIELD" ? "FIELD" : "OFFICE",
-      isActive: employee.isActive !== false,
-      isBlocked: employee.isBlocked === true,
-      newPassword: "",
-      showPass: false,
-    });
-    setShowManageModal(true);
-
-    // Fetch user's current organization/branch access
-    const userId = employee._id || employee.id;
-    setLoadingAccess(true);
-    try {
-      const accessRes = await fetchUserAccess(userId);
-      const access = accessRes?.data || accessRes || {};
-      setManageAccessData({
-        organizationId: access.organizationId || employee.organizationId || (organization?._id || ""),
-        accessLevel: access.accessLevel || (employee.role?.roleCode === "OWNER" ? "ORGANIZATION" : "BRANCH"),
-        primaryBranchId: access.primaryBranchId || employee.primaryBranchId || "",
-        branchIds: Array.isArray(access.branchIds)
-          ? access.branchIds
-          : Array.isArray(employee.branchIds)
-          ? employee.branchIds
-          : Array.isArray(employee.branches)
-          ? employee.branches.map((b) => b._id || b)
-          : [],
-      });
-    } catch (err) {
-      console.warn("Failed to load user access config:", err);
-      setManageAccessData({
-        organizationId: employee.organizationId || (organization?._id || ""),
-        accessLevel: employee.accessLevel || (employee.role?.roleCode === "OWNER" ? "ORGANIZATION" : "BRANCH"),
-        primaryBranchId: employee.primaryBranchId || "",
-        branchIds: employee.branchIds || [],
-      });
-    } finally {
-      setLoadingAccess(false);
-    }
-  };
-
-  // ── Submit Manage Account Changes ──
-  const handleManageSubmit = async (e) => {
-    e.preventDefault();
-    if (!managingUser) return;
-
-    // Validate branch access if BRANCH mode
-    if (manageAccessData.accessLevel === "BRANCH") {
-      if (!manageAccessData.primaryBranchId) {
-        setErrorMessage("Please select a Primary Branch for branch-specific access.");
-        return;
+      if (meta?.type === "manage") {
+        await refreshAuthContext();
       }
-      if (!manageAccessData.branchIds || manageAccessData.branchIds.length === 0) {
-        setErrorMessage("Please select at least one branch for branch-specific access.");
-        return;
-      }
-      if (!manageAccessData.branchIds.includes(manageAccessData.primaryBranchId)) {
-        setErrorMessage("Primary Branch must be included in the Accessible Branches list.");
-        return;
-      }
-    }
-
-    setModalLoading(true);
-    setErrorMessage("");
-    try {
-      const userId = managingUser._id || managingUser.id;
-
-      // 1. Update role if changed — never for the founding OWNER.
-      const currentRoleId = managingUser.role?._id || managingUser.role;
-      if (!isFoundingOwner(managingUser) && manageForm.roleId && manageForm.roleId !== currentRoleId) {
-        await assignUserRole(userId, manageForm.roleId);
-      }
-
-      // 1b. Update member attendance mode override if changed.
-      const currentAttendanceMode = managingUser.attendanceMode || "INHERIT";
-      if (manageForm.attendanceMode && manageForm.attendanceMode !== currentAttendanceMode) {
-        await updateUserAttendanceMode(userId, manageForm.attendanceMode);
-      }
-
-      // 1c. Update member work mode (OFFICE / FIELD) if changed.
-      const currentWorkMode = String(managingUser.workMode || "OFFICE").toUpperCase() === "FIELD" ? "FIELD" : "OFFICE";
-      if (manageForm.workMode && manageForm.workMode !== currentWorkMode) {
-        await updateUserWorkMode(userId, manageForm.workMode);
-      }
-
-      // 2. Update status if changed - the founding OWNER stays active/unblocked.
-      await updateAccountStatus(userId, {
-        isActive: isFoundingOwner(managingUser) ? true : manageForm.isActive,
-        isBlocked: isFoundingOwner(managingUser) ? false : manageForm.isBlocked,
-      });
-
-      // 3. Reset password if provided
-      if (manageForm.newPassword && manageForm.newPassword.trim()) {
-        await resetAccountCredentials(userId, manageForm.newPassword.trim());
-      }
-
-      // 4. Update Organization & Branch Access
-      await updateUserAccess(userId, {
-        organizationId: manageAccessData.organizationId || organization?._id,
-        accessLevel: manageAccessData.accessLevel,
-        primaryBranchId: manageAccessData.accessLevel === "ORGANIZATION" ? null : manageAccessData.primaryBranchId,
-        branchIds: manageAccessData.accessLevel === "ORGANIZATION" ? [] : manageAccessData.branchIds,
-      });
-
-      setSuccessMessage(
-        `Account and access settings updated for ${managingUser.firstName} ${managingUser.lastName}.`
-      );
-      setShowManageModal(false);
-      await loadData({ forceDirectory: true });
-      await refreshAuthContext();
-    } catch (err) {
-      setErrorMessage(err.message || "Failed to update account");
-    } finally {
-      setModalLoading(false);
-    }
-  };
+    },
+    onError: (msg) => setErrorMessage(msg),
+  });
 
   // ── Derived Real-Data Metrics (Strictly Dynamic Real Data) ──
   const totalEmployeesCount = users.length;
@@ -1005,37 +803,14 @@ function UserManagement({ initialTab = "users" }) {
   // hierarchy authority over the target role (canAssignRole mirror of the
   // backend table — Owner: all except SAAS/OWNER, Admin: P>2 only, HR:
   // EMPLOYEE only). No authority → no button. Own record stays manageable.
-  const canProvision = isSystemAdmin || hasPermission("user.provision_account");
-  const canEditMemberOnboarding =
-    currentUser?.priority === 1 ||
-    isOwnerOrSuperAdmin ||
-    isSystemAdmin ||
-    hasPermission("onboarding.update") ||
-    hasPermission("user.manage_roles") ||
-    hasPermission("user.provision_account");
-  const canEditMemberProfileAuthority = (u) => {
-    if (!canEditMemberOnboarding) return false;
-    const isTargetOwner = u.role?.priority === 1 || u.role?.roleCode === "OWNER" || u.isOwner === true;
-    const isOwnRecord =
-      String(u._id || u.id || "") &&
-      String(u._id || u.id || "") === String(currentUser?._id || currentUser?.id || "");
-    if (isTargetOwner) return isOwnRecord || currentUser?.priority === 1;
-    const hasRole = Boolean(u.role?.roleCode || u.role?.roleName);
-    return !hasRole || isOwnRecord || canAssignRole(currentUser, u.role);
-  };
-  const canEditOnboardingOf = (u) => canEditMemberProfileAuthority(u);
-  const rowActionOf = (u) => {
-    const hasAccount = u.hasLoginAccess === true;
-    const isOwnerUser = u.role?.priority === 1 || u.role?.roleCode === "OWNER" || u.isOwner === true;
-    const canModify =
-      currentUser?.priority === 1 ||
-      (!isOwnerUser && (isSystemAdmin || hasPermission("user.manage_roles")));
-    const isOwnRecord = String(u._id || u.id || "") && String(u._id || u.id || "") === String(currentUser?._id || currentUser?.id || "");
-    const hasRole = Boolean(u.role?.roleCode || u.role?.roleName);
-    const inAuthority = !hasRole || isOwnRecord || canAssignRole(currentUser, u.role);
-    if (!hasAccount) return canProvision && inAuthority ? "create" : null;
-    return canModify && inAuthority ? "manage" : null;
-  };
+  const canEditOnboardingOf = (u) =>
+    canEditMemberProfileAuthority(currentUser, u, {
+      isOwnerOrSuperAdmin,
+      isSystemAdmin,
+      hasPermission,
+    });
+  const rowActionOf = (u) =>
+    getMemberRowAction(currentUser, u, { isSystemAdmin, hasPermission });
   const showActionColumn = paginatedUsers.some((u) => Boolean(rowActionOf(u) || canEditOnboardingOf(u)));
 
   // Safe boundary check
@@ -1144,27 +919,11 @@ function UserManagement({ initialTab = "users" }) {
     return () => clearTimeout(timer);
   }, [roleSearch, roleTypeFilter, activeTab, dispatch]);
 
-  // Helper for Initials
-  const getInitials = (firstName, lastName) => {
-    const f = (firstName || "").charAt(0);
-    const l = (lastName || "").charAt(0);
-    return (f + l).toUpperCase() || "?";
-  };
-
-  // ── Shared pill vocabularies (single source for this table) ──
-  // Theme-driven: colors come from the redux theme CSS variables
-  // (--color-success/warning/danger), never hardcoded hex.
-  const loginStatusOf = (u) => {
-    if (!u.hasLoginAccess) return "NO_ACCOUNT";
-    if (u.isBlocked) return "BLOCKED";
-    if (u.isActive) return "ACTIVE";
-    return "INACTIVE";
-  };
-  const LOGIN_STATUS_LABEL = {
-    NO_ACCOUNT: "Not Provisioned",
-    BLOCKED: "Suspended",
-    ACTIVE: "Active",
-    INACTIVE: "Inactive",
+  const handleOpenMemberProfile = (u) => {
+    const targetId = u?._id || u?.id;
+    if (!targetId) return;
+    const currentSearch = searchParams.toString() ? `?${searchParams.toString()}` : location.search || "";
+    navigate(`/people/${targetId}`, { state: { backSearch: currentSearch } });
   };
 
   // ── Employee Directory Pagination Render Component ──
@@ -1228,15 +987,18 @@ function UserManagement({ initialTab = "users" }) {
       ? {
           title: "Role Management",
           subtitle: "Configure role-based access control (RBAC) and module CRUD permissions.",
+          icon: <LuShield size={20} />,
         }
       : activeTab === "security"
       ? {
           title: "Password Reset Governance",
           subtitle: "Govern employee credential resets, password policies, and account recovery.",
+          icon: <LuKeyRound size={20} />,
         }
       : {
           title: "Members & Staff",
           subtitle: "Manage your employee directory, login provisioning, and assigned roles.",
+          icon: <LuUsers size={20} />,
         };
 
   return (
@@ -1245,6 +1007,7 @@ function UserManagement({ initialTab = "users" }) {
       <PageHeader
         title={pageMeta.title}
         subtitle={pageMeta.subtitle}
+        icon={pageMeta.icon}
         actions={
           activeTab === "roles" && canCreateRole ? (
             <Button
@@ -1254,14 +1017,27 @@ function UserManagement({ initialTab = "users" }) {
             >
               <FaPlus size={11} /> Create Custom Role
             </Button>
-          ) : activeTab === "users" && canCreateOnboarding ? (
-            <Button
-              variant="primary"
-              className="user-mgmt-header-onboard-btn"
-              onClick={() => navigate("/hr-onboarding")}
-            >
-              <FaPlus size={11} /> Onboard Member
-            </Button>
+          ) : activeTab === "users" && (canCreateOnboarding || isOwnerOrSuperAdmin || currentUser?.priority === 1) ? (
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              {(isOwnerOrSuperAdmin || currentUser?.priority === 1) && (
+                <Button
+                  variant="outline"
+                  className="d-inline-flex align-items-center gap-2"
+                  onClick={() => setShowFastTrackModal(true)}
+                >
+                  <FaUserShield size={12} /> Add Admin / HR
+                </Button>
+              )}
+              {canCreateOnboarding && (
+                <Button
+                  variant="primary"
+                  className="user-mgmt-header-onboard-btn"
+                  onClick={() => navigate("/hr-onboarding")}
+                >
+                  <FaPlus size={11} /> Onboard Member
+                </Button>
+              )}
+            </div>
           ) : null
         }
       />
@@ -1730,7 +1506,18 @@ function UserManagement({ initialTab = "users" }) {
                     const roleMeta = getEmployeeRoleMeta(u);
 
                     return (
-                      <tr key={u._id || u.id} className="user-mgmt-row">
+                      <tr
+                        key={u._id || u.id}
+                        className="user-mgmt-row user-mgmt-row-clickable"
+                        tabIndex={0}
+                        onClick={() => handleOpenMemberProfile(u)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleOpenMemberProfile(u);
+                          }
+                        }}
+                      >
                         <td className="user-mgmt-cell-emp">
                           <div className="user-mgmt-emp">
                             <div
@@ -1749,6 +1536,14 @@ function UserManagement({ initialTab = "users" }) {
                                 <span className={`employee-role-badge employee-role-badge--${roleMeta.tier}`}>
                                   {roleMeta.label}
                                 </span>
+                                {u.profileDetailsPending === true && (
+                                  <span
+                                    className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill"
+                                    style={{ fontSize: "10.5px" }}
+                                  >
+                                    Details pending
+                                  </span>
+                                )}
                               </div>
                               <div className="user-mgmt-emp-email" title={u.email}>{u.email || "—"}</div>
                             </div>
@@ -1793,28 +1588,40 @@ function UserManagement({ initialTab = "users" }) {
                           </span>
                         </td>
                         {showActionColumn && (
-                        <td className="text-end text-nowrap user-mgmt-cell-action">
+                        <td
+                          className="text-end text-nowrap user-mgmt-cell-action"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <div className="user-mgmt-action-group">
                             {canEditOnboardingOf(u) && (
                               <Button
                                 size="sm"
                                 variant="outline"
                                 className="user-mgmt-action-btn user-mgmt-action-edit"
-                                onClick={() => navigate(`/hr-onboarding?editId=${u._id || u.id}`)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate(`/hr-onboarding?editId=${u._id || u.id}`);
+                                }}
                               >
                                 <FaEdit size={11} /> Edit
                               </Button>
                             )}
                             {action === "create" && (
                               <Button size="sm" variant="primary" className="user-mgmt-action-btn user-mgmt-action-create"
-                                onClick={() => handleOpenProvisionModal(u)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenProvisionModal(u);
+                                }}
                               >
                                 <FaUserPlus size={11} /> Create Account
                               </Button>
                             )}
                             {action === "manage" && (
                               <Button size="sm" variant="outline" className="user-mgmt-action-btn user-mgmt-action-manage"
-                                onClick={() => handleOpenManageModal(u)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenManageModal(u);
+                                }}
                               >
                                 <FaCog size={11} /> Manage
                               </Button>
@@ -2242,330 +2049,37 @@ function UserManagement({ initialTab = "users" }) {
       {/* ========================================================
           MODAL: CREATE LOGIN ACCOUNT (PROVISIONING)
           ======================================================== */}
-      <Modal
+      <ProvisionAccountModal
         show={showProvisionModal}
         onHide={() => setShowProvisionModal(false)}
-        centered
-        backdrop="static"
-        contentClassName="user-mgmt-role-modal"
-      >
-        <Modal.Header closeButton className="rw-head border-0">
-          <div className="rw-head-icon">
-            <FaUserPlus />
-          </div>
-          <div className="min-w-0">
-            <Modal.Title className="rw-head-title">Provision Employee Login Account</Modal.Title>
-            <div className="rw-head-sub">Create credentials and assign an initial role</div>
-          </div>
-        </Modal.Header>
-        <Form onSubmit={handleProvisionSubmit}>
-          <Modal.Body className="rw-body">
-            {/* Employee Summary Card */}
-            <div className="rw-user-card">
-              <div className="rw-user-avatar">
-                {getInitials(provisioningUser?.firstName, provisioningUser?.lastName)}
-              </div>
-              <div className="min-w-0 flex-grow-1">
-                <div className="rw-user-name">
-                  {provisioningUser?.firstName} {provisioningUser?.lastName}
-                </div>
-                <div className="rw-user-meta">
-                  {provisioningUser?.email} · <code>{provisioningUser?.employeeCode || "N/A"}</code> · {provisioningUser?.department || "General"}
-                </div>
-              </div>
-            </div>
+        provisioningUser={provisioningUser}
+        provisionForm={provisionForm}
+        setProvisionForm={setProvisionForm}
+        assignableByPriority={assignableByPriority}
+        modalLoading={accountModalLoading}
+        onGeneratePassword={handleGenerateProvisionPassword}
+        onCopyPassword={handleCopyProvisionPassword}
+        onSubmit={handleProvisionSubmit}
+      />
 
-            {/* Role Selection */}
-            <Form.Group className="mb-3">
-              <Form.Label className="rw-label">Assign Initial Role *</Form.Label>
-              <Form.Select
-                value={provisionForm.roleId}
-                onChange={(e) => setProvisionForm({ ...provisionForm, roleId: e.target.value })}
-                required
-                className="shadow-none rw-control"
-              >
-                <option value="">-- Select Permitted Role --</option>
-                {assignableByPriority.map((r) => (
-                  <option key={r._id} value={r._id}>
-                    {r.roleName} (Level {r.priority})
-                  </option>
-                ))}
-              </Form.Select>
-              <Form.Text className="extra-small text-muted">
-                Available roles are filtered based on your security clearance.
-              </Form.Text>
-            </Form.Group>
-
-            {/* Initial Password */}
-            <Form.Group className="mb-3">
-              <Form.Label className="rw-label">Initial Temporary Password *</Form.Label>
-              <InputGroup>
-                <Form.Control
-                  type={provisionForm.showPass ? "text" : "password"}
-                  value={provisionForm.password}
-                  onChange={(e) => setProvisionForm({ ...provisionForm, password: e.target.value })}
-                  placeholder="Enter temporary password (min 6 chars)"
-                  required
-                  className="shadow-none rw-control"
-                />
-                <Button
-                  variant="outline"
-                  className="rw-eye-btn"
-                  onClick={() => setProvisionForm((p) => ({ ...p, showPass: !p.showPass }))}
-                >
-                  {provisionForm.showPass ? <FaEyeSlash /> : <FaEye />}
-                </Button>
-              </InputGroup>
-              <Form.Text className="extra-small text-muted">
-                The employee will use this password to log in and can update it afterwards.
-              </Form.Text>
-            </Form.Group>
-
-            {/* Account Status */}
-            <Form.Group className="mb-2">
-              <Form.Check
-                type="checkbox"
-                id="provisionActiveCheck"
-                label="Activate account immediately upon creation"
-                checked={provisionForm.isActive}
-                onChange={(e) => setProvisionForm({ ...provisionForm, isActive: e.target.checked })}
-                className="small fw-semibold"
-              />
-            </Form.Group>
-          </Modal.Body>
-
-          <Modal.Footer className="user-mgmt-role-modal-foot rw-foot border-0">
-            <div className="rw-foot-actions">
-              <Button variant="secondary" className="user-mgmt-role-modal-cancel" size="sm" onClick={() => setShowProvisionModal(false)}>
-                Cancel
-              </Button>
-              <Button variant="primary" className="user-mgmt-role-modal-submit" size="sm" type="submit" disabled={modalLoading}>
-                {modalLoading ? "Provisioning..." : "Create Login Account"}
-              </Button>
-            </div>
-          </Modal.Footer>
-        </Form>
-      </Modal>
-
-      {/* ========================================================
-          MODAL: MANAGE ACCOUNT (Role, Status, Password Reset & Branch Access)
-          ======================================================== */}
-      <Modal
+      <ManageAccountModal
         show={showManageModal}
         onHide={() => setShowManageModal(false)}
-        size="lg"
-        centered
-        backdrop="static"
-        scrollable
-        contentClassName="user-mgmt-role-modal"
-      >
-        <Modal.Header closeButton className="rw-head border-0">
-          <div className="rw-head-icon">
-            <FaCog />
-          </div>
-          <div className="min-w-0">
-            <Modal.Title className="rw-head-title">Manage Employee Account & Access</Modal.Title>
-            <div className="rw-head-sub">
-              {managingUser?.firstName} {managingUser?.lastName} · {managingUser?.employeeCode || "N/A"}
-            </div>
-          </div>
-        </Modal.Header>
-        <Form onSubmit={handleManageSubmit}>
-          <Modal.Body className="rw-body">
-            {/* User Info Header */}
-            <div className="rw-user-card">
-              <div className="rw-user-avatar">
-                {getInitials(managingUser?.firstName, managingUser?.lastName)}
-              </div>
-              <div className="min-w-0 flex-grow-1">
-                <div className="rw-user-name rw-user-name-lg">
-                  {managingUser?.firstName} {managingUser?.lastName}
-                </div>
-                <div className="rw-user-meta">
-                  {managingUser?.email} · <code className="rw-user-code">{managingUser?.employeeCode || "N/A"}</code> · {managingUser?.department || "General"}
-                </div>
-              </div>
-              <span className="rw-role-chip">
-                {managingUser?.role?.roleCode || managingUser?.role?.roleName || "Employee"}
-              </span>
-            </div>
-
-            {/* Modal Navigation Tabs */}
-            <div className="rw-tabbar" role="tablist" aria-label="Manage account sections">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={manageModalTab === "account"}
-                className={`rw-tab${manageModalTab === "account" ? " active" : ""}`}
-                onClick={() => setManageModalTab("account")}
-              >
-                <FaKey className="me-2" /> Account & Credentials
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={manageModalTab === "access"}
-                className={`rw-tab${manageModalTab === "access" ? " active" : ""}`}
-                onClick={() => setManageModalTab("access")}
-              >
-                <FaBuilding className="me-2" /> Organization & Branch Access
-              </button>
-            </div>
-
-            {/* TAB 1: Account & Credentials */}
-            {manageModalTab === "account" && (
-              <div>
-                {/* Role Reassignment — locked for the founding OWNER */}
-                <Form.Group className="mb-3">
-                  <Form.Label className="rw-label"><FaShieldAlt className="rw-label-icon" /> Assigned Security Role</Form.Label>
-                  <Form.Select
-                    value={manageForm.roleId}
-                    onChange={(e) => setManageForm({ ...manageForm, roleId: e.target.value })}
-                    required
-                    disabled={isFoundingOwner(managingUser)}
-                    className="shadow-none rw-control rw-field"
-                  >
-                    <option value="">-- Choose Role --</option>
-                    {assignableByPriority.map((r) => (
-                      <option key={r._id} value={r._id}>
-                        {r.roleName} (Level {r.priority})
-                      </option>
-                    ))}
-                  </Form.Select>
-                  {isFoundingOwner(managingUser) && (
-                    <div className="text-muted extra-small mt-1">
-                      The founding OWNER role is permanent and cannot be reassigned.
-                    </div>
-                  )}
-                </Form.Group>
-
-                {/* Member Work Mode (OFFICE / FIELD) */}
-                <Form.Group className="mb-3">
-                  <Form.Label className="rw-label"><FaCog className="rw-label-icon" /> Work Mode</Form.Label>
-                  <Form.Select
-                    value={manageForm.workMode || "OFFICE"}
-                    onChange={(e) => setManageForm({ ...manageForm, workMode: e.target.value })}
-                    className="shadow-none rw-control rw-field"
-                  >
-                    {WORK_MODE_OPTIONS.map((mode) => (
-                      <option key={mode.value} value={mode.value}>
-                        {mode.label}
-                      </option>
-                    ))}
-                  </Form.Select>
-                  <div className="text-muted extra-small mt-1">
-                    FIELD staff cannot punch; their manager/HR records both punch-in and punch-out times.
-                  </div>
-                </Form.Group>
-
-                {/* Member Attendance Mode Override */}
-                <Form.Group className="mb-3">
-                  <Form.Label className="rw-label"><FaCog className="rw-label-icon" /> Attendance Mode</Form.Label>
-                  <Form.Select
-                    value={manageForm.attendanceMode || "INHERIT"}
-                    onChange={(e) => setManageForm({ ...manageForm, attendanceMode: e.target.value })}
-                    className="shadow-none rw-control rw-field"
-                  >
-                    {ATTENDANCE_MODE_OPTIONS.map((mode) => (
-                      <option key={mode.value} value={mode.value}>
-                        {mode.label}
-                      </option>
-                    ))}
-                  </Form.Select>
-                  <div className="text-muted extra-small mt-1">
-                    Office staff inherit the branch IP/geofence policy. Field staff verification is controlled by Work Mode.
-                  </div>
-                </Form.Group>
-
-                {/* Status Checks */}
-                <Row className="g-3 mb-3">
-                  <Col xs={12} sm={6}>
-                    <Form.Group>
-                      <Form.Label className="rw-label"><FaUserCheck className="rw-label-icon" /> Account Status</Form.Label>
-                      <div className="rw-dot-field">
-                        <span className={`rw-dot${manageForm.isActive ? " on" : ""}`} aria-hidden="true" />
-                        <Form.Select
-                          value={manageForm.isActive ? "true" : "false"}
-                          onChange={(e) => setManageForm({ ...manageForm, isActive: e.target.value === "true" })}
-                          className="shadow-none rw-control rw-field rw-has-dot"
-                        >
-                          <option value="true">Active</option>
-                          <option value="false">Inactive / Suspended</option>
-                        </Form.Select>
-                      </div>
-                    </Form.Group>
-                  </Col>
-                  <Col xs={12} sm={6}>
-                    <Form.Group>
-                      <Form.Label className="rw-label"><FaLock className="rw-label-icon" /> Access Lock</Form.Label>
-                      <Form.Select
-                        value={manageForm.isBlocked ? "true" : "false"}
-                        onChange={(e) => setManageForm({ ...manageForm, isBlocked: e.target.value === "true" })}
-                        className="shadow-none rw-control rw-field"
-                      >
-                        <option value="false">Normal Access</option>
-                        <option value="true">Blocked / Locked</option>
-                      </Form.Select>
-                    </Form.Group>
-                  </Col>
-                </Row>
-
-                {/* Reset Password */}
-                <Form.Group className="mb-2">
-                  <Form.Label className="rw-label"><FaKey className="rw-label-icon" /> Reset Password (Optional)</Form.Label>
-                  <InputGroup>
-                    <Form.Control
-                      type={manageForm.showPass ? "text" : "password"}
-                      value={manageForm.newPassword}
-                      onChange={(e) => setManageForm({ ...manageForm, newPassword: e.target.value })}
-                      placeholder="Leave blank to keep existing password"
-                      className="shadow-none rw-control rw-field"
-                    />
-                    <Button
-                      variant="outline"
-                      className="rw-eye-btn"
-                      onClick={() => setManageForm((p) => ({ ...p, showPass: !p.showPass }))}
-                    >
-                      {manageForm.showPass ? <FaEyeSlash /> : <FaEye />}
-                    </Button>
-                  </InputGroup>
-                </Form.Group>
-              </div>
-            )}
-
-            {/* TAB 2: Organization & Branch Access */}
-            {manageModalTab === "access" && (
-              <div>
-                {loadingAccess ? (
-                  <div className="text-center py-4">
-                    <LoadingSpinner color="success" size="sm" />
-                    <div className="extra-small text-muted mt-2">Loading user branch access settings...</div>
-                  </div>
-                ) : (
-                  <BranchAccessSelector
-                    value={manageAccessData}
-                    onChange={setManageAccessData}
-                    onValidationChange={setManageAccessValidation}
-                  />
-                )}
-              </div>
-            )}
-          </Modal.Body>
-
-          <Modal.Footer className="user-mgmt-role-modal-foot rw-foot rw-foot-split border-0">
-            <Button variant="secondary" className="user-mgmt-role-modal-cancel" size="sm" onClick={() => setShowManageModal(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" className="user-mgmt-role-modal-submit"
-              size="sm"
-              type="submit"
-              disabled={modalLoading || (manageModalTab === "access" && !manageAccessValidation.isValid)}
-            >
-              <FaSave className="me-2" /> {modalLoading ? "Saving..." : "Save Changes"}
-            </Button>
-          </Modal.Footer>
-        </Form>
-      </Modal>
+        managingUser={managingUser}
+        manageModalTab={manageModalTab}
+        setManageModalTab={setManageModalTab}
+        focusSection={manageFocusSection}
+        manageForm={manageForm}
+        setManageForm={setManageForm}
+        manageAccessData={manageAccessData}
+        setManageAccessData={setManageAccessData}
+        manageAccessValidation={manageAccessValidation}
+        setManageAccessValidation={setManageAccessValidation}
+        loadingAccess={loadingAccess}
+        assignableByPriority={assignableByPriority}
+        modalLoading={accountModalLoading}
+        onSubmit={handleManageSubmit}
+      />
 
       {/* ========================================================
           MODAL: CREATE / EDIT CUSTOM ROLE
@@ -2748,7 +2262,7 @@ function UserManagement({ initialTab = "users" }) {
                           <span className="rw-module-icon"><Icon /></span>
                           <span className="rw-module-name" title={menu.menuName}>{menu.menuName}</span>
                           {badge && <span className="rw-module-badge">{badge}</span>}
-                          <span className="rw-module-chev" aria-hidden="true">›</span>
+                          <LuChevronRight size={14} className="rw-module-chev" aria-hidden="true" />
                         </div>
                       );
                     })}
@@ -3028,6 +2542,14 @@ function UserManagement({ initialTab = "users" }) {
         message={deletingRole ? (<>Are you sure you want to delete role <strong>{deletingRole.roleName}</strong>?</>) : null}
         confirmLabel="Yes, Delete"
       />
+
+      {(isOwnerOrSuperAdmin || currentUser?.priority === 1) && (
+        <FastTrackAdminModal
+          show={showFastTrackModal}
+          onHide={() => setShowFastTrackModal(false)}
+          onSuccess={() => loadData({ forceDirectory: true })}
+        />
+      )}
     </PageShell>
   );
 }

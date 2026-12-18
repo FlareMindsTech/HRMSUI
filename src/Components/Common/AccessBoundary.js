@@ -42,7 +42,10 @@ export default function AccessBoundary({ children }) {
     return <Navigate to="/setup" replace />;
   }
 
-  if (status === 'loading' || (status !== 'succeeded' && !hasAccessData)) {
+  // Show the full-page workspace loader only on first load while access data
+  // (menus/permissions) has not resolved yet. Background refreshes keep the
+  // active workspace mounted so forms and table state are preserved.
+  if (!hasAccessData && status !== 'succeeded' && status !== 'failed') {
     return (
       <div
         className="d-flex align-items-center justify-content-center vh-100"
