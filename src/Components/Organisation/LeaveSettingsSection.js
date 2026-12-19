@@ -677,7 +677,7 @@ function LeaveSettingsSection({ lockedBranchId }) {
 
       {/* ── SUBTAB 1: LEAVE TYPES ── */}
       {activeSubTab === "types" && (
-        <Card className="shadow-sm border-0">
+        <Card className="org-table-card">
           <Card.Body className="p-0">
             <DataTable
               responsive
@@ -692,28 +692,16 @@ function LeaveSettingsSection({ lockedBranchId }) {
                 </tr>
               }
               emptyComponent={
-                <tr>
-                  <td colSpan={6} className="p-0">
-                    <EmptyState
-                      variant="block"
-                      icon={FaLayerGroup}
-                      title="No Leave Types Found"
-                      description="Use a 1-click Quick-Start Template below or create custom leave types manually."
-                      actionLabel={canManage ? "+ Add Leave Type" : null}
-                      onAction={canManage ? () => handleOpenTypeModal() : null}
-                      actionClassName="leave-settings-empty-action"
-                    />
-                    {canManage && (
-                      <QuickStartTemplates
-                        variant="cards"
-                        templates={LEAVE_TYPE_TEMPLATES}
-                        onUseTemplate={handleUseLeaveTemplate}
-                        applyingId={applyingTemplateId}
-                        existingKeys={leaveTypes.map((lt) => lt.name)}
-                      />
-                    )}
-                  </td>
-                </tr>
+                <EmptyState
+                  variant="table"
+                  colSpan={6}
+                  icon={FaLayerGroup}
+                  iconSize={26}
+                  iconClassName="text-muted opacity-50 mb-2"
+                  title="No Leave Types Found"
+                  description="Use Quick Templates or + Add Leave Type above to create leave categories."
+                  bodyClassName="py-5"
+                />
               }
               columns={[
                 {
@@ -829,7 +817,7 @@ function LeaveSettingsSection({ lockedBranchId }) {
 
       {/* ── SUBTAB 2: LEAVE POLICIES ── */}
       {activeSubTab === "policies" && (
-        <Card className="shadow-sm border-0">
+        <Card className="org-table-card">
           <Card.Body className="p-0">
             <DataTable
               responsive
@@ -848,10 +836,11 @@ function LeaveSettingsSection({ lockedBranchId }) {
                   variant="table"
                   colSpan={9}
                   icon={FaSlidersH}
+                  iconSize={26}
+                  iconClassName="text-muted opacity-50 mb-2"
                   title="No Leave Policies Configured"
-                  description="Configure annual entitlement, accrual rules, and carry forward policies."
-                  actionLabel={canManage ? "+ Configure Policy" : null}
-                  onAction={canManage ? () => handleOpenPolicyModal() : null}
+                  description="Click + Configure Policy above to set annual entitlements and accrual rules."
+                  bodyClassName="py-5"
                 />
               }
               columns={[

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Button from "../Common/Button";
-import PageHeader from "../Common/PageHeader";
 import { AppModal as Modal } from "../Common/AppModal";
 import {
   Row,
@@ -30,7 +29,6 @@ import {
   FaCopy,
   FaExternalLinkAlt,
 } from "react-icons/fa";
-import { LuBuilding2, LuPencil } from "react-icons/lu";
 import {
   createOrganization,
   updateMyOrganization,
@@ -146,10 +144,6 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
     user?.permissions?.includes("*");
   const canCreate = Boolean(
     (hasPermission && (hasPermission("organization.create") || hasPermission("organisation.create"))) ||
-    isOwner
-  );
-  const canEdit = Boolean(
-    (hasPermission && (hasPermission("organization.update") || hasPermission("organisation.update") || hasPermission("organization.create"))) ||
     isOwner
   );
 
@@ -515,27 +509,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
       ) : (
         /* ── CASE 2: ORGANISATION DATA EXISTS (KPI & DETAILED SECTIONS) ── */
         <>
-          {/* ── 1. PAGE HEADER: ORGANIZATION OVERVIEW & PROFILE WITH EDIT ACTION ── */}
-          <PageHeader
-            title="Organization Overview & Profile"
-            subtitle="Manage your organization's basic information, statutory registrations, contact details and HQ location."
-            icon={<LuBuilding2 size={20} />}
-            className="mb-4"
-            actions={
-              canEdit ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="org-overview-edit-profile-btn"
-                  onClick={() => onNavigateTab("edit-profile")}
-                >
-                  <LuPencil size={14} className="me-1" /> Edit Profile
-                </Button>
-              ) : null
-            }
-          />
-
-          {/* ── 2. EXECUTIVE KPI METRIC CARDS ── */}
+          {/* ── EXECUTIVE KPI METRIC CARDS ── */}
           <div className="org-kpi-row mb-4">
             {/* Branches */}
             <div className="org-kpi-card" onClick={() => onNavigateTab("branches")} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onNavigateTab("branches"); } }} title="View all branches">

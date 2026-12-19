@@ -12,7 +12,6 @@ import {
 } from "react-bootstrap";
 import {
   FaCalendarAlt,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaStar,
@@ -309,12 +308,9 @@ function FinancialYearsSection({ lockedBranchId }) {
               className="text-center py-5 text-muted"
               bodyClassName="p-3"
               title="No financial years found."
+              description="Click + Add Financial Year above to create one."
               titleAs="p"
-              titleClassName="mb-2"
-              actionLabel={canCreate ? "Add First Financial Year" : undefined}
-              onAction={handleOpenCreate}
-              actionVariant="primary"
-              actionIcon={<FaPlus className="me-1" />}
+              titleClassName="mb-1"
             />
           }
           columns={[

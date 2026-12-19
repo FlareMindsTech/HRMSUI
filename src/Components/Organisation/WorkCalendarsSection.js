@@ -443,27 +443,16 @@ function WorkCalendarsSection({ lockedBranchId }) {
                 </tr>
               }
               emptyComponent={
-                <tr>
-                  <td colSpan={7} className="p-0">
-                    <EmptyState
-                      variant="block"
-                      icon={FaCalendarWeek}
-                      title="No work calendars configured yet."
-                      description="Use a 1-click Quick-Start Template below or create a custom calendar manually."
-                      actionLabel={canCreate ? "Add Work Calendar" : null}
-                      onAction={canCreate ? handleOpenCreate : null}
-                    />
-                    {canCreate && (
-                      <QuickStartTemplates
-                        variant="cards"
-                        templates={WORK_CALENDAR_TEMPLATES}
-                        onUseTemplate={handleUseCalendarTemplate}
-                        applyingId={applyingTemplateId}
-                        existingKeys={calendars.map((c) => c.calendarName)}
-                      />
-                    )}
-                  </td>
-                </tr>
+                <EmptyState
+                  variant="table"
+                  colSpan={7}
+                  icon={FaCalendarWeek}
+                  iconSize={26}
+                  iconClassName="text-muted opacity-50 mb-2"
+                  title="No work calendars configured yet."
+                  description="Use Quick Templates or + Add Work Calendar above to set up your weekly schedule."
+                  bodyClassName="py-5"
+                />
               }
               columns={[
                 {

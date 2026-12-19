@@ -592,30 +592,16 @@ function HolidayCalendarsSection({ lockedBranchId }) {
               </tr>
             }
             emptyComponent={
-              <tr>
-                <td colSpan={9} className="p-0">
-                  <EmptyState
-                    variant="block"
-                    icon={FaUmbrellaBeach}
-                    title={`No declared holidays for ${filterYear}.`}
-                    description={`Start quickly with the India ${templateYear} Holiday Calendar template or declare individual holidays.`}
-                    actionLabel={canDeclareHoliday ? "Declare Holiday" : null}
-                    onAction={canDeclareHoliday ? () => handleOpenHolidayCreate() : null}
-                  />
-                  {canManageCalendars && (
-                    <QuickStartTemplates
-                      variant="cards"
-                      templates={visibleHolidayTemplates}
-                      onUseTemplate={handleUseHolidayTemplate}
-                      applyingId={applyingTemplateId}
-                      existingKeys={[
-                        ...holidayCalendars.map((c) => c.calendarName),
-                        ...calendarsDropdown.map((c) => c.calendarName),
-                      ]}
-                    />
-                  )}
-                </td>
-              </tr>
+              <EmptyState
+                variant="table"
+                colSpan={9}
+                icon={FaUmbrellaBeach}
+                iconSize={26}
+                iconClassName="text-muted opacity-50 mb-2"
+                title={`No declared holidays for ${filterYear}.`}
+                description={`Use Quick Templates or + Declare Holiday above to add ${templateYear} holidays.`}
+                bodyClassName="py-5"
+              />
             }
             columns={[
               {
@@ -741,30 +727,16 @@ function HolidayCalendarsSection({ lockedBranchId }) {
               </tr>
             }
             emptyComponent={
-              <tr>
-                <td colSpan={6} className="p-0">
-                  <EmptyState
-                    variant="block"
-                    icon={FaCalendarAlt}
-                    title={`No holiday calendars found for ${filterYear}.`}
-                    description="Create your annual holiday calendar with 1 click or configure one manually."
-                    actionLabel={canManageCalendars ? "Add Calendar" : null}
-                    onAction={canManageCalendars ? handleOpenCalendarCreate : null}
-                  />
-                  {canManageCalendars && (
-                    <QuickStartTemplates
-                      variant="cards"
-                      templates={visibleHolidayTemplates}
-                      onUseTemplate={handleUseHolidayTemplate}
-                      applyingId={applyingTemplateId}
-                      existingKeys={[
-                        ...holidayCalendars.map((c) => c.calendarName),
-                        ...calendarsDropdown.map((c) => c.calendarName),
-                      ]}
-                    />
-                  )}
-                </td>
-              </tr>
+              <EmptyState
+                variant="table"
+                colSpan={6}
+                icon={FaCalendarAlt}
+                iconSize={26}
+                iconClassName="text-muted opacity-50 mb-2"
+                title={`No holiday calendars found for ${filterYear}.`}
+                description="Use Quick Templates or + Add Calendar above to set up your annual calendar."
+                bodyClassName="py-5"
+              />
             }
             columns={[
               {

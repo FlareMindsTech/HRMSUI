@@ -12,7 +12,6 @@ import {
 } from "react-bootstrap";
 import {
   FaUserTag,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaSitemap,
@@ -502,12 +501,9 @@ function DesignationsSection({ lockedBranchId }) {
               className="text-center py-5 text-muted"
               bodyClassName="p-3"
               title="No designations found."
+              description="Click + Add Designation above to create your first role."
               titleAs="p"
-              titleClassName="mb-2"
-              actionLabel={canCreate ? "Add First Designation" : undefined}
-              onAction={handleOpenCreate}
-              actionVariant="primary"
-              actionIcon={<FaPlus className="me-1" />}
+              titleClassName="mb-1"
             />
           }
         />

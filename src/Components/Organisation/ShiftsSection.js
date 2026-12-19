@@ -420,27 +420,16 @@ function ShiftsSection({ lockedBranchId }) {
               </tr>
             }
             emptyComponent={
-              <tr>
-                <td colSpan={8} className="p-0">
-                  <EmptyState
-                    variant="block"
-                    icon={FaClock}
-                    title="No shifts configured yet."
-                    description="Use a 1-click Quick-Start Template below or create a custom shift manually."
-                    actionLabel={canCreate ? "Add Shift" : null}
-                    onAction={canCreate ? handleOpenCreate : null}
-                  />
-                  {canCreate && (
-                    <QuickStartTemplates
-                      variant="cards"
-                      templates={SHIFT_TEMPLATES}
-                      onUseTemplate={handleUseShiftTemplate}
-                      applyingId={applyingTemplateId}
-                      existingKeys={shifts.map((s) => s.shiftName)}
-                    />
-                  )}
-                </td>
-              </tr>
+              <EmptyState
+                variant="table"
+                colSpan={8}
+                icon={FaClock}
+                iconSize={26}
+                iconClassName="text-muted opacity-50 mb-2"
+                title="No shifts configured yet."
+                description="Use Quick Templates or + Add Shift above to create your first shift schedule."
+                bodyClassName="py-5"
+              />
             }
             columns={[
               {

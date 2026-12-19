@@ -12,7 +12,6 @@ import {
 } from "react-bootstrap";
 import {
   FaCodeBranch,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaSearch,
@@ -42,7 +41,7 @@ import {
   FaList,
   FaUserMinus,
 } from "react-icons/fa";
-import { LuBuilding2, LuX, LuPlus, LuRefreshCw } from "react-icons/lu";
+import { LuBuilding2, LuX, LuPlus, LuRefreshCw, LuArrowLeft, LuUsers, LuPencil, LuTrash2 } from "react-icons/lu";
 import { MdGroupAdd } from "react-icons/md";
 import {
   fetchBranches,
@@ -1577,132 +1576,160 @@ export default function BranchesSection({
       ? managerName.split(" ").map((n) => n[0]).filter(Boolean).slice(0, 2).join("").toUpperCase()
       : "BM";
 
+    const branchNavGroups = filterNavGroups(BRANCH_NAV_GROUPS, canViewCode);
+    const branchFlatTabs = branchNavGroups.flatMap((g) => g.tabs);
+    const branchDeptCount = getBranchDepartments(lockedBId).length;
+
     return (
       <div className="branch-detail-workspace">
-        {/* ── 1. Top Action Bar & Navigation ── */}
-        <div className="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-3">
-          <div className="d-flex align-items-center gap-3 flex-wrap">
-            <Button variant="secondary"
-              type="button"
-              className="branches-btn-secondary"
-              onClick={handleBackToAllBranches}
-            >
-              <FaArrowLeft /> Back to All Branches
-            </Button>
-
-            {masterBranchList.length > 1 && (
-              <div className="d-flex align-items-center gap-2">
-                <span className="text-muted small fw-bold">Active Branch:</span>
-                <select
-                  className="form-select form-select-sm"
-                  value={lockedBId}
-                  onChange={(e) => {
-                    const targetB = masterBranchList.find((br) => String(br._id || br.id) === e.target.value);
-                    if (targetB) handleSelectBranch(targetB, detailActiveTab);
-                  }}
-                  style={{ width: "auto", minWidth: 200, fontWeight: 600, borderColor: "var(--ink-border, #E2E8F0)" }}
-                >
-                  {masterBranchList.map((br) => (
-                    <option key={br._id || br.id} value={br._id || br.id}>
-                      {br.branchName} ({br.branchCode || "Branch"})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          <div className="d-flex align-items-center gap-2 flex-wrap">
-            {canUpdate && (
-              <Button variant="primary"
+        {/* ── Unified Branch Context Header + Horizontal Sub-Page Navigation ── */}
+        <div className="branch-workspace-header-card mb-4">
+          <div className="branch-workspace-top-row">
+            <div className="d-flex align-items-center gap-3 flex-wrap">
+              <button
                 type="button"
-                className="branches-btn-add"
-                onClick={() => handleOpenAssignModal(b)}
+                className="branch-back-link-btn"
+                onClick={handleBackToAllBranches}
               >
-                <MdGroupAdd size={16} /> Manage Staff ({branchMembers.length})
-              </Button>
-            )}
-            {canUpdate && (
-              <Button variant="secondary"
-                type="button"
-                className="branches-btn-secondary"
-                onClick={() => handleOpenEditBranch(b)}
-              >
-                <FaEdit /> Edit Branch
-              </Button>
-            )}
-            {canDelete && (
-              <Button variant="secondary"
-                type="button"
-                className="branches-btn-secondary"
-                style={{ color: "#dc2626", borderColor: "#fecaca" }}
-                onClick={() => {
-                  setDeactivatingBranch(b);
-                  setShowDeactivateModal(true);
-                }}
-              >
-                <FaTrash /> Deactivate
-              </Button>
-            )}
-          </div>
-        </div>
+                <LuArrowLeft size={14} aria-hidden="true" />
+                <span>All Branches</span>
+              </button>
 
-        {/* ── 2. Executive Hero Banner Card ── */}
-        <div className="branch-detail-hero-card">
-          <div className="branch-detail-hero-glow" />
-          <div className="branch-detail-hero-header">
-            <div className="d-flex align-items-center gap-3">
-              <div className="branch-detail-avatar">
-                <FaBuilding />
-              </div>
-              <div>
-                <div className="branch-detail-title-row">
-                  <h3 className="branch-detail-main-name">{b.branchName}</h3>
-                  <span
-                    className={`branch-status-indicator ${
-                      b.status === "ACTIVE" ? "active" : "inactive"
-                    }`}
+              {masterBranchList.length > 1 && (
+                <div className="d-flex align-items-center gap-2">
+                  <span className="text-muted small fw-medium">Switch Branch:</span>
+                  <select
+                    className="form-select form-select-sm"
+                    value={lockedBId}
+                    onChange={(e) => {
+                      const targetB = masterBranchList.find((br) => String(br._id || br.id) === e.target.value);
+                      if (targetB) handleSelectBranch(targetB, detailActiveTab);
+                    }}
+                    style={{ width: "auto", minWidth: 190, height: 32, fontWeight: 600, fontSize: 12.5, borderColor: "#E2E8F0" }}
+                    aria-label="Switch active branch"
                   >
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: "50%",
-                        background: b.status === "ACTIVE" ? "#10b981" : "#94a3b8",
-                        display: "inline-block",
-                        flexShrink: 0,
-                      }}
-                    />
-                    {b.status || "ACTIVE"}
-                  </span>
-                  <span className="branch-type-pill">
-                    {b.branchType?.replace(/_/g, " ") || "BRANCH"}
-                  </span>
+                    {masterBranchList.map((br) => (
+                      <option key={br._id || br.id} value={br._id || br.id}>
+                        {br.branchName} ({br.branchCode || "Branch"})
+                      </option>
+                    ))}
+                  </select>
                 </div>
-
-                <div className="branch-detail-meta-row">
-                  <span className="branch-code-badge">CODE: {b.branchCode || "—"}</span>
-                  <span>•</span>
-                  <span className="d-flex align-items-center gap-1">
-                    <FaMapMarkerAlt className="text-danger" />
-                    {[b.address, b.city, b.state, b.country].filter(Boolean).join(", ")}
-                  </span>
-                  {managerName && (
-                    <>
-                      <span>•</span>
-                      <span className="d-flex align-items-center gap-1">
-                        <FaUserTie className="text-primary" /> Head: {managerName}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
+              )}
             </div>
 
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              {canUpdate && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="branches-btn-secondary"
+                  onClick={() => handleOpenEditBranch(b)}
+                >
+                  <LuPencil size={13} aria-hidden="true" />
+                  <span>Edit Branch</span>
+                </Button>
+              )}
+              {canDelete && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="branches-btn-secondary"
+                  style={{ color: "#dc2626", borderColor: "#fecaca" }}
+                  onClick={() => {
+                    setDeactivatingBranch(b);
+                    setShowDeactivateModal(true);
+                  }}
+                >
+                  <LuTrash2 size={13} aria-hidden="true" />
+                  <span>Deactivate</span>
+                </Button>
+              )}
+              {canUpdate && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="branches-btn-add"
+                  onClick={() => handleOpenAssignModal(b)}
+                >
+                  <LuUsers size={14} aria-hidden="true" />
+                  <span>Manage Staff ({branchMembers.length})</span>
+                </Button>
+              )}
+            </div>
           </div>
+
+          <div className="branch-workspace-identity-row">
+            <div className="page-header-icon-box" aria-hidden="true">
+              <LuBuilding2 size={20} />
+            </div>
+            <div className="min-w-0 flex-grow-1">
+              <div className="d-flex align-items-center gap-2 flex-wrap">
+                <h2 className="branch-workspace-title mb-0">{b.branchName}</h2>
+                <span className={`branch-status-indicator ${b.status === "ACTIVE" ? "active" : "inactive"}`}>
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      background: b.status === "ACTIVE" ? "#10b981" : "#94a3b8",
+                      display: "inline-block",
+                      flexShrink: 0,
+                    }}
+                  />
+                  {b.status || "ACTIVE"}
+                </span>
+                <span className="branch-type-pill">
+                  {b.branchType?.replace(/_/g, " ") || "BRANCH"}
+                </span>
+              </div>
+              <div className="branch-workspace-meta">
+                <span className="branch-code-badge">CODE: {b.branchCode || "—"}</span>
+                <span>·</span>
+                <span className="text-truncate">{[b.address, b.city, b.state, b.country].filter(Boolean).join(", ") || "Address unset"}</span>
+                {managerName && (
+                  <>
+                    <span>·</span>
+                    <span>Head: <strong>{managerName}</strong></span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Horizontal Branch Sub-Page Navigation Tabs */}
+          <nav className="branch-workspace-tabs" aria-label="Branch workspace sections">
+            {branchFlatTabs.map((tab) => {
+              const isActive = detailActiveTab === tab.key;
+              const shortLabel =
+                tab.key === "overview"
+                  ? "Overview"
+                  : tab.key === "members"
+                    ? `Staff (${branchMembers.length})`
+                    : tab.key === "departments"
+                      ? `Departments (${branchDeptCount})`
+                      : tab.key === "reporting"
+                        ? "Hierarchy"
+                        : tab.key === "holidays"
+                          ? "Holidays"
+                          : tab.key === "settings"
+                            ? "Settings"
+                            : tab.label;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  className={`branch-workspace-tab-btn ${isActive ? "active" : ""}`}
+                  onClick={() => handleDetailTabChange(tab.key)}
+                >
+                  {shortLabel}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        {/* ── Workspace: ONE navigation via main sidebar + full-width content ── */}
+        {/* ── Workspace Content Area ── */}
         <div className="branch-detail-content-full">
             {/* Summary cards belong to the overview only; on other tabs they just push the work down. */}
             {detailActiveTab === "overview" && (
@@ -1765,7 +1792,7 @@ export default function BranchesSection({
               <Row className="g-4">
                 {/* ── Card 1: Facility Profile & Address ── */}
                 <Col lg={6}>
-                  <div className="branch-info-card">
+                  <div className="branch-info-card h-100">
                     <div className="branch-info-card-header">
                       <h5 className="branch-info-card-title">
                         <FaBuilding className="text-warning" /> Facility Identity & Physical Workplace
@@ -1825,7 +1852,7 @@ export default function BranchesSection({
 
                 {/* ── Card 2: GPS Attendance Radar & Mobile Geofence ── */}
                 <Col lg={6}>
-                  <div className="branch-info-card">
+                  <div className="branch-info-card h-100">
                     <div className="branch-info-card-header">
                       <h5 className="branch-info-card-title">
                         <FaCrosshairs className="text-success" /> Attendance & Mobile GPS Geofencing
@@ -1901,7 +1928,7 @@ export default function BranchesSection({
               <Row className="g-4">
                 {/* ── Card 3: Branch Leadership & Quick Contacts ── */}
                 <Col lg={6}>
-                  <div className="branch-info-card">
+                  <div className="branch-info-card h-100">
                     <div className="branch-info-card-header">
                       <h5 className="branch-info-card-title">
                         <FaUserTie className="text-primary" /> Branch Leadership & Communication
@@ -1963,7 +1990,7 @@ export default function BranchesSection({
 
                 {/* ── Card 4: Operational Workplace Policies & Shifts ── */}
                 <Col lg={6}>
-                  <div className="branch-info-card">
+                  <div className="branch-info-card h-100">
                     <div className="branch-info-card-header">
                       <h5 className="branch-info-card-title">
                         <FaCalendarWeek className="text-purple" /> Operational Defaults & Schedule
@@ -2044,10 +2071,11 @@ export default function BranchesSection({
                         </div>
                       </div>
                       <div className="d-flex align-items-center gap-2 flex-wrap">
-                        {canUpdate && (
-                          <Button variant="primary"
-                            type="button"
-                            className="branches-btn-add btn-sm"
+                        {getBranchDepartments(lockedBId).length === 0 && canUpdate ? (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            className="branches-btn-add"
                             onClick={() => {
                               handleDetailTabChange("departments");
                               setSearchParams((prev) => {
@@ -2059,16 +2087,19 @@ export default function BranchesSection({
                               }, { replace: true });
                             }}
                           >
-                            <FaPlus size={11} className="me-1" /> Add Branch Department
+                            <LuPlus size={13} aria-hidden="true" />
+                            <span>Add Branch Department</span>
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="branches-btn-secondary"
+                            onClick={() => handleDetailTabChange("departments")}
+                          >
+                            Manage Departments ({getBranchDepartments(lockedBId).length}) <FaArrowRight size={10} className="ms-1" />
                           </Button>
                         )}
-                        <Button variant="secondary"
-                          type="button"
-                          className="branches-btn-secondary btn-sm"
-                          onClick={() => handleDetailTabChange("departments")}
-                        >
-                          Manage Departments ({getBranchDepartments(lockedBId).length}) <FaArrowRight size={10} className="ms-1" />
-                        </Button>
                       </div>
                     </div>
 
@@ -2079,49 +2110,9 @@ export default function BranchesSection({
                             <FaSitemap />
                           </div>
                           <h6 className="branch-empty-title">No Departments Assigned to This Branch Yet</h6>
-                          <p className="branch-empty-desc">
-                            Departments organize workforce reporting, assign department heads, and manage shift schedules for <strong>{b.branchName}</strong>. Create a dedicated branch unit or link from the master list.
+                          <p className="branch-empty-desc mb-0">
+                            Departments organize workforce reporting, assign department heads, and manage shift schedules for <strong>{b.branchName}</strong>.
                           </p>
-
-                          <div className="branch-empty-features-grid">
-                            <span className="branch-empty-feature-chip">
-                              <FaUsers className="branch-empty-feature-chip-icon" /> Team Leads & HOD Mapping
-                            </span>
-                            <span className="branch-empty-feature-chip">
-                              <FaClock className="branch-empty-feature-chip-icon" /> Shift & Attendance Scoping
-                            </span>
-                            <span className="branch-empty-feature-chip">
-                              <FaCheckCircle className="branch-empty-feature-chip-icon" /> Departmental Approvals
-                            </span>
-                          </div>
-
-                          <div className="branch-empty-actions-row">
-                            {canUpdate && (
-                              <Button variant="primary"
-                                type="button"
-                                className="branches-btn-add"
-                                onClick={() => {
-                                  handleDetailTabChange("departments");
-                                  setSearchParams((prev) => {
-                                    const next = new URLSearchParams(prev);
-                                    next.set("branchId", lockedBId);
-                                    next.set("tab", "departments");
-                                    next.set("action", "new-dept");
-                                    return next;
-                                  }, { replace: true });
-                                }}
-                              >
-                                <FaPlus size={12} className="me-1" /> Create First Department for this Branch
-                              </Button>
-                            )}
-                            <Button variant="secondary"
-                              type="button"
-                              className="branches-btn-secondary"
-                              onClick={() => handleDetailTabChange("departments")}
-                            >
-                              <FaBuilding size={12} className="me-1" /> View Master Organization Directory
-                            </Button>
-                          </div>
                         </div>
                       ) : (
                         <Row className="g-3">
@@ -2184,20 +2175,10 @@ export default function BranchesSection({
                       </span>
                     </div>
                     <p className="text-muted extra-small mb-0 mt-0.5">
-                      Personnel currently assigned to <strong>{b.branchName}</strong>. Directly add staff or transfer members from other branches.
+                      Personnel currently assigned to <strong>{b.branchName}</strong>. Use Manage Staff in the header to add or transfer members.
                     </p>
                   </div>
                 </div>
-
-                {canUpdate && (
-                  <Button variant="primary"
-                    type="button"
-                    className="branches-btn-add btn-sm"
-                    onClick={() => handleOpenAssignModal(b)}
-                  >
-                    <FaUserPlus size={12} className="me-1" /> Add / Transfer Members
-                  </Button>
-                )}
               </div>
 
               {/* Toolbar & Department Filter */}
@@ -2222,37 +2203,6 @@ export default function BranchesSection({
 
                 return (
                   <>
-                    {/* Department Filter Pills */}
-                    {departmentList.length > 0 && (
-                      <div className="dept-branch-filter-bar mb-3">
-                        <div className="dept-branch-filter-label">
-                          <FaSitemap size={12} className="text-secondary" /> Filter by Department:
-                        </div>
-                        <div className="dept-branch-pills-wrap">
-                          <button
-                            type="button"
-                            className={`dept-branch-pill ${!branchMemberDeptFilter ? "active" : ""}`}
-                            onClick={() => setBranchMemberDeptFilter("")}
-                          >
-                            <LuBuilding2 size={13} aria-hidden="true" />
-                            <span>All Departments</span>
-                            <span className="dept-branch-pill-count">{branchMembers.length}</span>
-                          </button>
-                          {departmentList.map((dept) => (
-                            <button
-                              key={dept}
-                              type="button"
-                              className={`dept-branch-pill ${branchMemberDeptFilter === dept ? "active" : ""}`}
-                              onClick={() => setBranchMemberDeptFilter(dept)}
-                            >
-                              {dept}
-                              <span className="dept-branch-pill-count">{departmentCounts[dept]}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
                     <div className="branches-toolbar-card mb-3">
                       <div className="branches-toolbar-row">
                         <div className="branches-search-wrap">
@@ -3364,7 +3314,7 @@ export default function BranchesSection({
               ? "No branches match your current search and filter criteria. Try resetting your filters."
               : "Create your first regional branch facility to organize physical locations, geofenced mobile attendance, and departmental staff."}
           </p>
-          {(search || filterType || filterCity || filterStatus) ? (
+          {(search || filterType || filterCity || filterStatus) && (
             <button
               type="button"
               className="btn btn-outline-secondary px-3 py-2 fw-semibold rounded-3 extra-small"
@@ -3378,17 +3328,6 @@ export default function BranchesSection({
             >
               Reset Filters
             </button>
-          ) : (
-            canCreate && (
-              <Button variant="primary"
-                type="button"
-                className="branches-btn-add"
-                onClick={handleOpenAddBranch}
-              aria-label="Add New Branch"
-              >
-                <FaPlus /> Add Your First Branch
-              </Button>
-            )
           )}
         </div>
       ) : viewMode === "grid" ? (

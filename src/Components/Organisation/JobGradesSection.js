@@ -12,7 +12,6 @@ import {
 } from "react-bootstrap";
 import {
   FaLayerGroup,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaMoneyBillWave,
@@ -426,13 +425,9 @@ function JobGradesSection({ lockedBranchId }) {
               className="text-center py-5 text-muted"
               bodyClassName="p-3"
               title="No job grades found."
+              description="Click + Add Job Grade above to define your level hierarchy."
               titleAs="p"
-              titleClassName="mb-2"
-              actionLabel={canCreate ? "Add First Job Grade" : undefined}
-              onAction={handleOpenCreate}
-              actionVariant="outline-success"
-              actionClassName="job-grades-empty-action"
-              actionIcon={<FaPlus className="me-1" />}
+              titleClassName="mb-1"
             />
           }
         />

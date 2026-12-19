@@ -11,7 +11,6 @@ import {
 } from "react-bootstrap";
 import {
   FaSitemap,
-  FaPlus,
   FaEdit,
   FaTrash,
   FaUserTie,
@@ -522,15 +521,6 @@ function DepartmentsSection({
             </div>
           </div>
           <div className="d-flex align-items-center gap-2">
-            {canCreate && (
-              <button
-                type="button"
-                className="branches-btn-add btn-sm"
-                onClick={handleOpenCreate}
-              >
-                <FaPlus size={11} className="me-1" /> Add Department to Branch
-              </button>
-            )}
             <span className="branch-dept-count-pill active" style={{ fontSize: "11px" }}>Branch Locked</span>
           </div>
         </div>
@@ -729,12 +719,8 @@ function DepartmentsSection({
                 description={
                   search || filterBranch || filterStatus
                     ? "Try adjusting or clearing your search filters."
-                    : "No organizational departments have been registered yet."
+                    : "Click + Add Department above to create one."
                 }
-                actionLabel={canCreate && !search && !filterBranch && !filterStatus ? "Add Department" : undefined}
-                onAction={canCreate ? handleOpenCreate : undefined}
-                actionVariant="success"
-                actionClassName="branches-btn-add mt-2"
                 bodyClassName="py-5"
               />
             }
