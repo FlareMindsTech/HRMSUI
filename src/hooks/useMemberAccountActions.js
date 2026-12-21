@@ -9,14 +9,9 @@ import {
   canAssignRole,
 } from "../services/rbacService";
 import { fetchUserAccess, updateUserAccess } from "../services/accessService";
-import {
-  fetchOnboardings,
-  completeOnboarding,
-  activateEmployee,
-  provisionOnboardingAccount,
-} from "../Api/Hr/hr";
 import { toast } from "../Components/Common/StateToast";
 import { isFoundingOwner } from "../utils/roleModalAccess";
+import { isEmployeeInOnboarding } from "../utils/memberAuthority";
 import { generateTemporaryPassword, isValidPassword } from "../utils/passwordPolicy";
 
 /**
@@ -36,6 +31,8 @@ export function useMemberAccountActions({
   // Provision Modal State
   const [showProvisionModal, setShowProvisionModal] = useState(false);
   const [provisioningUser, setProvisioningUser] = useState(null);
+  const [provisionError, setProvisionError] = useState("");
+  const [provisionOnboardingId, setProvisionOnboardingId] = useState(null);
   const [provisionForm, setProvisionForm] = useState({
     roleId: "",
     password: "",
@@ -93,6 +90,8 @@ export function useMemberAccountActions({
   const handleOpenProvisionModal = useCallback(
     (employee) => {
       setProvisioningUser(employee);
+      setProvisionError("");
+      setProvisionOnboardingId(null);
       const defaultRole =
         assignableRoles.find((r) => r.roleCode === "EMPLOYEE") || assignableRoles[0];
       setProvisionForm({
@@ -154,48 +153,11 @@ export function useMemberAccountActions({
         return;
       }
 
+      setProvisionError("");
+      setProvisionOnboardingId(null);
       setModalLoading(true);
       try {
         const empId = provisioningUser._id || provisioningUser.id;
-        if (provisioningUser.lifecycleStatus && provisioningUser.lifecycleStatus !== "ACTIVE") {
-          try {
-            const onboardingsRes = await fetchOnboardings();
-            const list = Array.isArray(onboardingsRes)
-              ? onboardingsRes
-              : onboardingsRes?.data || [];
-            const match = list.find((o) => {
-              const oEmpId = o.employeeId?._id || o.employeeId || o.employee || o.userId;
-              return oEmpId === empId || o._id === empId;
-            });
-            if (match?._id) {
-              try {
-                await activateEmployee(match._id);
-              } catch (actErr) {
-                console.warn("Auto-activation attempt 1:", actErr);
-                try {
-                  await completeOnboarding(match._id);
-                  await activateEmployee(match._id);
-                } catch (compErr) {
-                  console.warn("Auto-completion prior to activation:", compErr);
-                }
-              }
-              await provisionOnboardingAccount(match._id, {
-                roleId: provisionForm.roleId,
-                password: provisionForm.password,
-                isActive: provisionForm.isActive,
-              });
-              setShowProvisionModal(false);
-              await reportSuccess(
-                `Login account successfully provisioned for ${provisioningUser.firstName} ${provisioningUser.lastName}.`,
-                { type: "provision", userId: empId }
-              );
-              return;
-            }
-          } catch (onbErr) {
-            console.warn("Onboarding provision fallback:", onbErr);
-          }
-        }
-
         await provisionUserAccount({
           employeeId: empId,
           roleId: provisionForm.roleId,
@@ -209,7 +171,19 @@ export function useMemberAccountActions({
           { type: "provision", userId: empId }
         );
       } catch (err) {
-        reportError(err.message || "Failed to provision login account");
+        const msg = err.message || "Failed to provision login account";
+        setProvisionError(msg);
+        if (
+          err?.code === "ONBOARDING_NOT_COMPLETED" ||
+          err?.status === 409 ||
+          /onboarding|activate/i.test(msg)
+        ) {
+          const empId = provisioningUser?._id || provisioningUser?.id || null;
+          setProvisionOnboardingId(
+            err?.onboardingId || (isEmployeeInOnboarding(provisioningUser) ? empId : empId)
+          );
+        }
+        reportError(msg);
       } finally {
         setModalLoading(false);
       }
@@ -370,6 +344,9 @@ export function useMemberAccountActions({
     provisioningUser,
     provisionForm,
     setProvisionForm,
+    provisionError,
+    setProvisionError,
+    provisionOnboardingId,
     handleOpenProvisionModal,
     handleGenerateProvisionPassword,
     handleCopyProvisionPassword,

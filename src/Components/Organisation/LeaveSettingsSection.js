@@ -1186,11 +1186,16 @@ function LeaveSettingsSection({ lockedBranchId }) {
                 value={policyFormData.accrualFrequency}
                 onChange={(e) => setPolicyFormData({ ...policyFormData, accrualFrequency: e.target.value })}
               >
-                <option value="Yearly">Yearly (All upfront)</option>
+                <option value="Yearly">Yearly (prorated for new joiners)</option>
                 <option value="Monthly">Monthly</option>
                 <option value="Quarterly">Quarterly</option>
                 <option value="None">None</option>
               </Form.Select>
+              <Form.Text className="text-muted d-block">
+                Yearly is prorated by months worked for new joiners (a month counts from the 15th).
+                Monthly credits each started month, Quarterly each started quarter, and None relies
+                on HR adjustments.
+              </Form.Text>
             </Form.Group>
           </Col>
           <Col md={6}>

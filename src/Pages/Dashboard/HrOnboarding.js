@@ -72,7 +72,6 @@ import {
   LuPlus,
   LuUserPlus,
   LuSlidersHorizontal,
-  LuUserCheck,
   LuArchive,
   LuSearch,
   LuRefreshCw,
@@ -81,13 +80,13 @@ import {
   LuClock,
   LuCircleCheck,
   LuKeyRound,
+  LuPencil,
 } from "react-icons/lu";
 import {
   resolveOnboardingStage,
   getAvatarTint,
   toTitleCase,
 } from "../../utils/onboardingStage";
-import FastTrackAdminModal from "../../Components/Organisation/FastTrackAdminModal";
 import AttendanceSetupModal from "../../Components/Organisation/AttendanceSetupModal";
 import {
   WORK_TYPE_OPTIONS,
@@ -945,12 +944,13 @@ function HrOnboarding() {
   const queryBranchId = searchParams.get("branchId") || "";
   const queryEditId = searchParams.get("editId") || "";
   const queryTab = searchParams.get("tab") || "";
+  const queryStart = searchParams.get("start") || "";
   const handledEditIdRef = useRef("");
+  const handledStartRef = useRef(false);
   const isOwnerUser =
     String(currentUser?.roleCode || "").toUpperCase() === "OWNER" ||
     currentUser?.isOwner === true ||
     currentUser?.priority === 1;
-  const [showFastTrackModal, setShowFastTrackModal] = useState(false);
   const [showAttendanceSetupModal, setShowAttendanceSetupModal] = useState(false);
   const { organization, branches: contextBranches, selectedBranchId, selectedBranchObj, primaryBranchId: contextPrimaryBranchId } = useBranch();
 
@@ -1088,7 +1088,7 @@ function HrOnboarding() {
   const pipelineTabCounts = useMemo(() => {
     const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
     const counts = {
-      ALL: branchFilteredPipeline.length,
+      ALL: 0,
       DETAILS_PENDING: 0,
       READY_FOR_ACTIVATE: 0,
       WAITING_FOR_LOGIN: 0,
@@ -1098,10 +1098,13 @@ function HrOnboarding() {
       const info = getPipelineStageInfo(item);
       if (info.stageKey === "IN_PROGRESS" || info.stageKey === "VERIFICATION_PENDING") {
         counts.DETAILS_PENDING += 1;
+        counts.ALL += 1;
       } else if (info.stageKey === "READY_FOR_ACTIVATE") {
         counts.READY_FOR_ACTIVATE += 1;
+        counts.ALL += 1;
       } else if (info.stageKey === "WAITING_FOR_LOGIN") {
         counts.WAITING_FOR_LOGIN += 1;
+        counts.ALL += 1;
       } else if (info.stageKey === "COMPLETED") {
         const dt = item?.completedDate || item?.updatedAt || item?.createdAt;
         const ts = dt ? new Date(dt).getTime() : NaN;
@@ -1112,10 +1115,12 @@ function HrOnboarding() {
   }, [branchFilteredPipeline, getPipelineStageInfo]);
 
   const filteredPipeline = useMemo(() => {
-    if (pipelineStatusFilter === "ALL") return branchFilteredPipeline;
     const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
     return branchFilteredPipeline.filter((item) => {
       const info = getPipelineStageInfo(item);
+      if (pipelineStatusFilter === "ALL") {
+        return info.stageKey !== "COMPLETED";
+      }
       if (pipelineStatusFilter === "DETAILS_PENDING") {
         return info.stageKey === "IN_PROGRESS" || info.stageKey === "VERIFICATION_PENDING";
       }
@@ -1860,6 +1865,22 @@ function HrOnboarding() {
   const [selectedOnboarding] = useState(null);
   const [, setDetailDocs] = useState([]);
   const [formErrors, setFormErrors] = useState({});
+
+  // Surface a duplicate identity error on the exact PII field so the user can
+  // fix it inline. The message is already privacy-safe from the backend.
+  const showDuplicateIdentityError = (err) => {
+    if (err?.code !== "DUPLICATE_IDENTITY" || !err.field) return false;
+    const fieldMap = {
+      panNo: "panNo",
+      aadhaarNo: "aadhaarNo",
+      accountNumber: "accountNo",
+    };
+    const field = fieldMap[err.field] || err.field;
+    setFormErrors((prev) => ({ ...prev, [field]: err.message }));
+    setActiveFormTab("documents");
+    setErrorMsg(err.message);
+    return true;
+  };
 
   // ── Document Preview & In-App Viewer Modal State ──
   const [docPreview, setDocPreview] = useState({
@@ -3874,8 +3895,14 @@ function HrOnboarding() {
     } else if (!queryEditId) {
       handledEditIdRef.current = "";
     }
+    if (!queryEditId && queryStart === "1" && !handledStartRef.current) {
+      handledStartRef.current = true;
+      handleInitiateNewOnboarding();
+    } else if (queryStart !== "1") {
+      handledStartRef.current = false;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryEditId, queryTab]);
+  }, [queryEditId, queryTab, queryStart]);
 
   // ── Helper: Add / Remove rows for multi-entry sections in Initiate Form ──
   const addProfessionalRow = () => {
@@ -4461,7 +4488,9 @@ function HrOnboarding() {
         loadPipelineData({ force: true }).catch(() => null);
         loadMasterData({ forceDirectory: true }).catch(() => null);
       } catch (err) {
-        setErrorMsg(err.message || "Failed to update candidate onboarding");
+        if (!showDuplicateIdentityError(err)) {
+          setErrorMsg(err.message || "Failed to update candidate onboarding");
+        }
       } finally {
         setSubmittingForm(false);
       }
@@ -5082,7 +5111,9 @@ function HrOnboarding() {
         });
       }
     } catch (err) {
-      setErrorMsg(err.message || "Failed to onboard employee");
+      if (!showDuplicateIdentityError(err)) {
+        setErrorMsg(err.message || "Failed to onboard employee");
+      }
     } finally {
       setSubmittingForm(false);
     }
@@ -5866,17 +5897,6 @@ function HrOnboarding() {
                 <LuSlidersHorizontal size={14} aria-hidden="true" />
                 <span>{canEditPolicy ? "Validation rules" : "View rules"}</span>
               </Button>
-              {isOwnerUser && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="onb-btn-outline"
-                  onClick={() => setShowFastTrackModal(true)}
-                >
-                  <LuUserCheck size={14} aria-hidden="true" />
-                  <span>Add Admin / HR</span>
-                </Button>
-              )}
               <Button
                 variant="primary"
                 className="onb-btn-primary"
@@ -6253,13 +6273,37 @@ function HrOnboarding() {
                       <div className="onboarding-empty-state-icon mb-2">
                         <LuSearch size={18} aria-hidden="true" />
                       </div>
-                      <h6 className="fw-semibold text-dark mb-1">No candidates match this filter</h6>
+                      <h6 className="fw-semibold text-dark mb-1">
+                        {pipelineStatusFilter === "ALL" &&
+                        !pipelineSearch &&
+                        pipelineTabCounts.COMPLETED_30D > 0
+                          ? "No open onboardings right now"
+                          : "No candidates match this filter"}
+                      </h6>
                       <p className="extra-small text-muted mb-3">
-                        Try clearing your search or switching stage filters.
+                        {pipelineStatusFilter === "ALL" &&
+                        !pipelineSearch &&
+                        pipelineTabCounts.COMPLETED_30D > 0
+                          ? `${pipelineTabCounts.COMPLETED_30D} joiner${
+                              pipelineTabCounts.COMPLETED_30D === 1 ? "" : "s"
+                            } completed onboarding in the last 30 days.`
+                          : "Try clearing your search or switching stage filters."}
                       </p>
-                      <Button variant="outline" size="sm" onClick={handleResetPipelineFilters}>
-                        Reset filters
-                      </Button>
+                      {pipelineStatusFilter === "ALL" &&
+                      !pipelineSearch &&
+                      pipelineTabCounts.COMPLETED_30D > 0 ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handlePipelineStatusFilterChange("COMPLETED_30D")}
+                        >
+                          View Completed (30d)
+                        </Button>
+                      ) : (
+                        <Button variant="outline" size="sm" onClick={handleResetPipelineFilters}>
+                          Reset filters
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <Table hover align="middle" className="mb-0 modern-onboarding-table">
@@ -6317,18 +6361,6 @@ function HrOnboarding() {
                           const stageInfo = getPipelineStageInfo(item);
                           const empProfileId = emp._id || item.userId || item._id;
 
-                          const handleRowNextAction = () => {
-                            if (stageInfo.actionType === "continue_details") {
-                              handleStartEditOnboarding(item);
-                            } else if (stageInfo.actionType === "verify") {
-                              navigate(`/hr-onboarding/candidate/${encodeURIComponent(item._id)}?tab=checklist`);
-                            } else if (stageInfo.actionType === "view_profile") {
-                              navigate(`/people/${encodeURIComponent(empProfileId)}`);
-                            } else {
-                              handleOpenCandidateWorkspace(item._id);
-                            }
-                          };
-
                           return (
                             <tr
                               key={item._id}
@@ -6341,7 +6373,11 @@ function HrOnboarding() {
                                 }
                               }}
                               tabIndex={0}
-                              title={`Open workspace for ${fullName}`}
+                              title={
+                                stageInfo.isActivated
+                                  ? `Open workspace for ${fullName}`
+                                  : "Open workspace to verify and activate"
+                              }
                               style={{ cursor: "pointer" }}
                             >
                               <td>
@@ -6429,15 +6465,28 @@ function HrOnboarding() {
                               </td>
 
                               <td className="text-end" onClick={(e) => e.stopPropagation()}>
-                                <Button
-                                  allowReadOnly={stageInfo.actionType === "view_profile"}
-                                  variant={stageInfo.needsHrAction ? "primary" : "outline"}
-                                  size="sm"
-                                  className={`onb-row-action-btn ${stageInfo.needsHrAction ? "is-primary" : "is-outline"}`}
-                                  onClick={handleRowNextAction}
-                                >
-                                  {stageInfo.actionLabel}
-                                </Button>
+                                {stageInfo.isActivated ? (
+                                  <Button
+                                    allowReadOnly
+                                    variant="outline"
+                                    size="sm"
+                                    className="onb-row-action-btn is-outline"
+                                    onClick={() => navigate(`/people/${encodeURIComponent(empProfileId)}`)}
+                                  >
+                                    View profile
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="onb-row-action-btn is-outline d-inline-flex align-items-center gap-1"
+                                    onClick={() => handleStartEditOnboarding(item)}
+                                    title={`Edit ${fullName}`}
+                                  >
+                                    <LuPencil size={13} aria-hidden="true" />
+                                    <span>Edit</span>
+                                  </Button>
+                                )}
                               </td>
                             </tr>
                           );
@@ -10357,14 +10406,6 @@ function HrOnboarding() {
           </Modal.Footer>
         </Form>
       </Modal>
-      {isOwnerUser && (
-        <FastTrackAdminModal
-          show={showFastTrackModal}
-          onHide={() => setShowFastTrackModal(false)}
-          onSuccess={() => loadPipelineData?.()}
-        />
-      )}
-
       <AttendanceSetupModal
         show={showAttendanceSetupModal}
         onHide={() => setShowAttendanceSetupModal(false)}

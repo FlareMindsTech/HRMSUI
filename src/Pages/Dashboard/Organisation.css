@@ -3954,3 +3954,538 @@ input:disabled + .attendance-slider {
   box-shadow: 0 2px 8px rgba(28, 29, 29, 0.03) !important;
   cursor: default !important;
 }
+
+/* ==========================================================================
+   EXECUTIVE ARCHITECTURAL ORGANIZATION HQ (/organisation Overview)
+   Theme-agnostic neutral slate & white design + compact card spacing
+   ========================================================================== */
+.org-exec-shell {
+  background: #F8FAFC !important;
+  min-height: calc(100vh - 64px);
+}
+
+.org-exec-hero {
+  position: relative;
+  overflow: visible;
+  z-index: 20;
+  border-radius: 14px;
+  padding: 18px 22px;
+  background: linear-gradient(125deg, #0F172A 0%, #1E293B 62%, #293548 100%);
+  border: 1px solid #334155;
+  color: #FFFFFF;
+}
+
+.org-exec-hero-pattern {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.org-exec-hero .org-dropdown-menu {
+  z-index: 1050 !important;
+  margin-top: 6px !important;
+}
+
+.org-exec-hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.org-exec-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  flex: 1 1 540px;
+}
+
+.org-exec-crest-wrap {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+}
+
+.org-exec-crest-img {
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  object-fit: cover;
+  background: #FFFFFF;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.2);
+}
+
+.org-exec-crest-emblem {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.org-exec-crest-svg {
+  position: absolute;
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+}
+
+.org-exec-crest-initials {
+  position: relative;
+  z-index: 1;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #F8FAFC;
+}
+
+.org-exec-crest-pulse {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #10B981;
+  border: 2px solid #0F172A;
+}
+
+.org-exec-eyebrow-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.org-exec-eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #CBD5E1;
+}
+
+.org-exec-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  font-size: 11px;
+  font-weight: 600;
+  color: #ECFDF5;
+}
+
+.org-exec-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34D399;
+}
+
+.org-exec-entity-chip,
+.org-exec-scope-chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #E2E8F0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.org-exec-title {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #FFFFFF;
+  letter-spacing: -0.02em;
+}
+
+.org-exec-meta-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.org-exec-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #E2E8F0;
+}
+
+.org-exec-copy-chip {
+  cursor: pointer;
+  color: #F8FAFC;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.org-exec-copy-chip:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.org-exec-actions-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.org-exec-readiness-box {
+  width: 196px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.org-exec-readiness-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+
+.org-exec-readiness-label {
+  color: #CBD5E1;
+  font-weight: 500;
+}
+
+.org-exec-readiness-pct {
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.org-exec-readiness-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.org-exec-readiness-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #94A3B8 0%, #FFFFFF 100%);
+  transition: width 0.25s ease;
+}
+
+.org-exec-shell .org-exec-edit-btn {
+  height: 34px !important;
+  padding: 0 13px !important;
+  border-radius: 8px !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  color: #FFFFFF !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+
+.org-exec-shell .org-exec-edit-btn:hover {
+  background: rgba(255, 255, 255, 0.18) !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+  color: #FFFFFF !important;
+}
+
+.org-exec-shell .org-btn-quick-actions {
+  height: 34px !important;
+  padding: 0 13px !important;
+  border-radius: 8px !important;
+  background: #FFFFFF !important;
+  border: 1px solid #FFFFFF !important;
+  color: #0F172A !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+.org-exec-shell .org-btn-quick-actions:hover {
+  background: #F1F5F9 !important;
+  border-color: #F1F5F9 !important;
+  color: #0F172A !important;
+}
+
+.org-exec-shell .org-btn-quick-actions svg {
+  color: #475569 !important;
+}
+
+/* Compact Metric Strip (theme-neutral slate) */
+.org-exec-kpi-row {
+  gap: 12px !important;
+}
+
+.org-exec-kpi-row .org-kpi-card {
+  background: #FFFFFF !important;
+  border: 1px solid #E2E8F0 !important;
+  border-top: 2px solid #E2E8F0 !important;
+  border-radius: 10px !important;
+  padding: 12px 14px 10px !important;
+  box-shadow: none !important;
+  transition: border-color 0.15s ease, transform 0.15s ease !important;
+}
+
+.org-exec-kpi-row .org-kpi-card:hover {
+  border-color: #CBD5E1 !important;
+  border-top-color: #1E293B !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05) !important;
+}
+
+.org-exec-kpi-row .org-kpi-top {
+  margin-bottom: 6px !important;
+}
+
+.org-exec-kpi-row .org-kpi-icon-wrap {
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 8px !important;
+}
+
+.org-kpi-icon-wrap.slate {
+  background: #F1F5F9;
+  color: #334155;
+}
+
+.org-exec-kpi-row .org-kpi-info {
+  margin-bottom: 6px !important;
+}
+
+.org-exec-kpi-row .org-kpi-val {
+  font-size: 21px !important;
+  font-weight: 700 !important;
+  color: #0F172A !important;
+}
+
+.org-exec-kpi-row .org-kpi-label {
+  font-size: 12px !important;
+  color: #64748B !important;
+  margin-top: 2px !important;
+}
+
+.org-exec-kpi-row .org-kpi-footer {
+  padding-top: 6px !important;
+  margin-top: 2px !important;
+  font-size: 11.5px !important;
+  color: #475569 !important;
+}
+
+.org-kpi-arrow-hint {
+  color: #94A3B8;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.org-kpi-card:hover .org-kpi-arrow-hint {
+  color: #0F172A;
+  transform: translate(1px, -1px);
+}
+
+/* Compact Executive Bento Cards (theme-neutral slate) */
+.org-exec-bento-card {
+  background: #FFFFFF !important;
+  border: 1px solid #E2E8F0 !important;
+  border-radius: 12px !important;
+  padding: 16px 18px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+}
+
+.org-exec-bento-card .org-bento-header {
+  margin-bottom: 12px !important;
+  padding-bottom: 10px !important;
+}
+
+.org-bento-icon.slate {
+  background: #F1F5F9;
+  color: #334155;
+}
+
+.org-exec-identity-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+
+.org-exec-code-badge {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0F172A;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+}
+
+.org-exec-kv-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.org-exec-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 2px;
+  border-bottom: 1px solid #F1F5F9;
+}
+
+.org-exec-kv-row:last-child {
+  border-bottom: none;
+}
+
+.org-exec-pending-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #B45309;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.org-exec-verified-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #059669;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.org-exec-fiscal-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+
+.org-exec-fiscal-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.org-exec-vault-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .org-exec-fiscal-strip,
+  .org-exec-vault-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.org-exec-vault-cell {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+}
+
+.org-exec-vault-cell.is-empty {
+  background: #FAFAFA;
+  border-style: dashed;
+}
+
+.org-exec-vault-cell.is-filled {
+  background: #F8FAFC;
+  border-color: #CBD5E1;
+}
+
+.org-exec-hq-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+
+.org-exec-hq-pin {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  color: #334155;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.org-exec-tree-root {
+  background: #1E293B !important;
+  color: #FFFFFF !important;
+  border-color: #334155 !important;
+}
+
+.org-exec-tree-root .org-mini-tree-root-name {
+  color: #FFFFFF !important;
+}
+
+.org-exec-tree-root .org-mini-tree-root-role {
+  color: #CBD5E1 !important;
+}
+
+.org-exec-tree-children {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+}
+
+@media (max-width: 768px) {
+  .org-exec-tree-children {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .org-exec-actions-dock {
+    align-items: flex-start;
+  }
+}

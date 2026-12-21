@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { isValidPassword } from "../utils/passwordPolicy";
 import { Link, useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import { FiUser, FiMail, FiPhone, FiEye, FiEyeOff } from "react-icons/fi";
@@ -54,9 +55,9 @@ const validateSignupField = (key, value, formState = {}) => {
   }
 
   if (key === "password") {
-    if (!raw) return "Password is required (min 6 characters)";
-    if (raw.length < 6 || raw.length > 64) {
-      return "Password must be between 6 and 64 characters";
+    if (!raw) return "Password is required (min 8 characters)";
+    if (!isValidPassword(raw) || raw.length > 64) {
+      return "Use 8-64 characters with at least one letter and one number";
     }
     return "";
   }
@@ -299,7 +300,7 @@ export default function Signup() {
                       type={showPassword ? "text" : "password"}
                       className="auth-input"
                       aria-invalid={Boolean(errors.password)}
-                      minLength={6}
+                      minLength={8}
                       maxLength={64}
                       value={form.password}
                       onChange={(e) => updateField("password", e.target.value)}
@@ -332,7 +333,7 @@ export default function Signup() {
                       type={showConfirmPassword ? "text" : "password"}
                       className="auth-input"
                       aria-invalid={Boolean(errors.confirmPassword)}
-                      minLength={6}
+                      minLength={8}
                       maxLength={64}
                       value={form.confirmPassword}
                       onChange={(e) => updateField("confirmPassword", e.target.value)}

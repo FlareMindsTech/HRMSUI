@@ -18,13 +18,15 @@ import {
   MdVerifiedUser,
   MdHelpOutline,
 } from 'react-icons/md';
+import { LuClock, LuLogIn, LuLogOut, LuMapPin, LuUserCog } from 'react-icons/lu';
 import {
   selectAuthUser,
   selectAuthMenus,
   selectAuthPermissions,
   selectAuthTenant,
 } from '../../redux/slices/authSlice';
-import { buildAccessContext, canAccessPath } from '../../config/accessRules';
+import { buildAccessContext, canAccessPath, canSelfPunch } from '../../config/accessRules';
+import { useSelfPunch } from '../../hooks/useSelfPunch';
 import { useBranch } from '../../context/BranchContext';
 import { resolveMediaUrl } from '../../config/brand';
 import './ProfileDrawer.css';
@@ -47,6 +49,144 @@ const formatRoleBadgeLabel = (user, roleCode) => {
   if (user?.role?.roleName) return user.role.roleName;
   return 'Member';
 };
+
+const formatClockTime = (value) => {
+  if (!value) return '--';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '--';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+const formatDuration = (minutes) => {
+  const total = Math.max(0, Math.round(minutes || 0));
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  return `${hours}h ${String(mins).padStart(2, '0')}m`;
+};
+
+/** Quick punch card. Calls the shared hook; the drawer itself stays static. */
+function DrawerPunchCard({ onClose }) {
+  const navigate = useNavigate();
+  const {
+    today,
+    status,
+    workingMinutes,
+    canPunchIn,
+    canPunchOut,
+    punch,
+    loading,
+    message,
+    disabledReason,
+    attendanceMode,
+  } = useSelfPunch();
+  const [notice, setNotice] = useState(null);
+
+  useEffect(() => {
+    if (!message?.text) return undefined;
+    setNotice(message);
+    const timer = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [message]);
+
+  const isCheckedIn = status === 'checked_in';
+  const mayPunch = isCheckedIn ? canPunchOut : canPunchIn;
+  const PunchIcon = isCheckedIn ? LuLogOut : LuLogIn;
+  const statusText =
+    status === 'not_checked_in'
+      ? 'Not checked in'
+      : status === 'checked_in'
+        ? `Checked in at ${formatClockTime(today?.loginTime)}`
+        : `Checked out at ${formatClockTime(today?.logoutTime)}`;
+  const dotClass =
+    status === 'checked_in'
+      ? 'is-active'
+      : status === 'checked_out'
+        ? 'is-complete'
+        : 'is-idle';
+  const locationText =
+    today?.officeName || today?.branchName || today?.locationName || 'Office';
+  const locationStatus =
+    today?.locationStatus || (attendanceMode === 'NONE' ? 'REMOTE_UNRESTRICTED' : '');
+
+  return (
+    <section className="th-profile-drawer-section" aria-label="Today's Attendance">
+      <div className="th-profile-drawer-section-title">Today&apos;s Attendance</div>
+      <div className="th-profile-drawer-card th-profile-drawer-punch-card">
+        <div className="th-profile-drawer-info-row">
+          <span className="th-profile-drawer-info-icon">
+            <LuClock size={16} aria-hidden="true" />
+          </span>
+          <div className="th-profile-drawer-info-content">
+            <div className="th-profile-drawer-info-label">Status</div>
+            <div className="th-profile-drawer-info-value d-flex align-items-center gap-2">
+              <span className={`th-profile-drawer-punch-dot ${dotClass}`} aria-hidden="true" />
+              {statusText}
+            </div>
+          </div>
+        </div>
+        <div className="th-profile-drawer-info-row">
+          <span className="th-profile-drawer-info-icon">
+            <LuClock size={16} aria-hidden="true" />
+          </span>
+          <div className="th-profile-drawer-info-content">
+            <div className="th-profile-drawer-info-label">Working time today</div>
+            <div className="th-profile-drawer-info-value">{formatDuration(workingMinutes)}</div>
+          </div>
+        </div>
+        <div className="th-profile-drawer-info-row">
+          <span className="th-profile-drawer-info-icon">
+            <LuMapPin size={16} aria-hidden="true" />
+          </span>
+          <div className="th-profile-drawer-info-content">
+            <div className="th-profile-drawer-info-label">Location</div>
+            <div className="th-profile-drawer-info-value">
+              {locationText}
+              {locationStatus && (
+                <span className="th-profile-drawer-punch-location-status">
+                  {' '}
+                  · {String(locationStatus).replace(/_/g, ' ').toLowerCase()}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="th-profile-drawer-punch-actions">
+          <button
+            type="button"
+            className="th-profile-drawer-punch-btn"
+            onClick={punch}
+            disabled={loading || !mayPunch || Boolean(disabledReason)}
+            title={disabledReason || undefined}
+          >
+            {loading ? (
+              'Working...'
+            ) : (
+              <>
+                <PunchIcon size={16} aria-hidden="true" />
+                {isCheckedIn ? 'Punch out' : 'Punch in'}
+              </>
+            )}
+          </button>
+          {notice?.text && (
+            <div className={`th-profile-drawer-punch-notice is-${notice.type || 'info'}`}>
+              {notice.text}
+            </div>
+          )}
+          <button
+            type="button"
+            className="th-profile-drawer-punch-link"
+            onClick={() => {
+              onClose();
+              navigate('/attendance?tab=my-attendance');
+            }}
+          >
+            View my attendance
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export default function ProfileDrawer({ isOpen, onClose, onLogout }) {
   const navigate = useNavigate();
@@ -279,6 +419,15 @@ export default function ProfileDrawer({ isOpen, onClose, onLogout }) {
     });
   }
 
+  // Every role has its own account page (profile, password).
+  actionItems.unshift({
+    key: 'my-account',
+    icon: LuUserCog,
+    title: 'My Account',
+    subtitle: 'Profile and password',
+    path: '/my-account',
+  });
+
   if (
     !isChairman &&
     !user?.mustChangePassword &&
@@ -387,6 +536,9 @@ export default function ProfileDrawer({ isOpen, onClose, onLogout }) {
               </div>
             </div>
           </div>
+
+          {/* 1b. Quick self-punch (permission-based; Owner/platform excluded) */}
+          {canSelfPunch(access) && <DrawerPunchCard onClose={onClose} />}
 
           {/* 2. Personal Information (only rendered for populated attributes) */}
           {personalRows.length > 0 && (

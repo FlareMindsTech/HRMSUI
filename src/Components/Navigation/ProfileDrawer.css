@@ -413,6 +413,134 @@
   outline-offset: 2px;
 }
 
+/* ── Today's Attendance (uses the same section/card/row language) ── */
+.th-profile-drawer-punch-card {
+  background: var(--ink-surface, #FFFFFF);
+  border-color: var(--ink-border, #E2E8F0);
+}
+
+.th-profile-drawer-punch-card .th-profile-drawer-info-row {
+  border-bottom-color: var(--ink-border-subtle, #F1F5F9);
+}
+
+.th-profile-drawer-punch-card .th-profile-drawer-info-icon {
+  background: var(--ink-surface-subtle, #F8FAFC);
+  border-color: var(--ink-border, #E2E8F0);
+  color: var(--ink-secondary, #475569);
+}
+
+.th-profile-drawer-punch-card .th-profile-drawer-info-label {
+  color: var(--ink-tertiary, #64748B);
+}
+
+.th-profile-drawer-punch-card .th-profile-drawer-info-value {
+  color: var(--ink-primary, #0F172A);
+}
+
+.th-profile-drawer-punch-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ink-muted, #94A3B8);
+}
+
+.th-profile-drawer-punch-dot.is-active {
+  background: #16A34A;
+}
+
+.th-profile-drawer-punch-dot.is-complete {
+  background: #2563EB;
+}
+
+.th-profile-drawer-punch-dot.is-idle {
+  background: #F59E0B;
+}
+
+.th-profile-drawer-punch-location-status {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-tertiary, #64748B);
+}
+
+.th-profile-drawer-punch-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--ink-border-subtle, #F1F5F9);
+}
+
+.th-profile-drawer-punch-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid var(--th-nav-bg, #064E3B);
+  border-radius: 8px;
+  background: var(--th-nav-bg, #064E3B);
+  color: var(--th-nav-accent, #EDE9FE);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.th-profile-drawer-punch-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.th-profile-drawer-punch-btn:focus-visible {
+  outline: 2px solid var(--th-nav-bg, #064E3B);
+  outline-offset: 2px;
+}
+
+.th-profile-drawer-punch-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.th-profile-drawer-punch-notice {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-secondary, #475569);
+}
+
+.th-profile-drawer-punch-notice.is-danger {
+  color: #DC2626;
+}
+
+.th-profile-drawer-punch-notice.is-warning {
+  color: #B45309;
+}
+
+.th-profile-drawer-punch-notice.is-success {
+  color: #15803D;
+}
+
+.th-profile-drawer-punch-link {
+  align-self: center;
+  border: none;
+  background: none;
+  padding: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--th-nav-bg, #064E3B);
+  cursor: pointer;
+}
+
+.th-profile-drawer-punch-link:hover {
+  text-decoration: underline;
+}
+
+.th-profile-drawer-punch-link:focus-visible {
+  outline: 2px solid var(--th-nav-bg, #064E3B);
+  outline-offset: 2px;
+}
+
 @media (max-width: 480px) {
   .th-profile-drawer-header {
     padding: 14px 16px;

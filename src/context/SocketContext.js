@@ -4,16 +4,24 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { API_BASE_URL, getAuthToken } from '../config/api';
+import {
+  getNotifications,
+  getUnreadNotificationCount,
+  markAllNotificationsRead as markAllNotificationsReadApi,
+  markNotificationRead as markNotificationReadApi,
+} from '../services/notificationService';
 import { logout, selectIsAuthenticated } from '../redux/slices/authSlice';
+import { toast } from '../Components/Common/StateToast';
 import './SocketContext.css';
 
-const SocketContext = createContext(null);
+export const SocketContext = createContext(null);
 
 const AUTH_ERROR_CODES = ['AUTH_REQUIRED', 'AUTH_INVALID', 'AUTH_FAILED'];
 
@@ -51,12 +59,54 @@ export function SocketProvider({ children }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  // The socket effect must not re-run on every navigation, so the toast's
+  // "Open" button reads navigate through a ref.
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   const [socket, setSocket] = useState(null);
   const [connected, setConnected] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notifications, setNotifications] = useState([]);
+  const notificationIds = useRef(new Set());
   const [suspension, setSuspension] = useState(null);
   const [tokenVersion, setTokenVersion] = useState(0);
+
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const [count, latest] = await Promise.all([
+        getUnreadNotificationCount(),
+        getNotifications({ page: 1, limit: 10 }),
+      ]);
+      setUnreadCount(count);
+      const items = Array.isArray(latest?.data) ? latest.data : [];
+      notificationIds.current = new Set(items.map((item) => String(item._id || item.id)));
+      setNotifications(items);
+    } catch (error) {
+      console.error('[Notifications] Refresh failed:', error);
+    }
+  }, []);
+
+  const markRead = useCallback(async (id, wasUnreadHint = false) => {
+    const updated = await markNotificationReadApi(id);
+    const knownItem = notifications.find((item) => String(item._id) === String(id));
+    const wasUnread = knownItem ? knownItem.isRead !== true : wasUnreadHint;
+    setNotifications((current) => current.map((item) =>
+      String(item._id) === String(id) ? { ...item, isRead: true, readAt: updated?.data?.readAt || new Date().toISOString() } : item
+    ));
+    if (wasUnread) setUnreadCount((count) => Math.max(0, count - 1));
+    return updated;
+  }, [notifications]);
+
+  const markAllRead = useCallback(async () => {
+    await markAllNotificationsReadApi();
+    setNotifications((current) => current.map((item) => ({
+      ...item,
+      isRead: true,
+      readAt: item.readAt || new Date().toISOString(),
+    })));
+    setUnreadCount(0);
+  }, []);
 
   // Reconnect whenever the session token is rotated in this tab or another
   // one. Logout is handled by the isAuthenticated dependency below.
@@ -78,6 +128,8 @@ export function SocketProvider({ children }) {
       setSocket(null);
       setConnected(false);
       setUnreadCount(0);
+      setNotifications([]);
+      notificationIds.current.clear();
       return undefined;
     }
 
@@ -95,7 +147,10 @@ export function SocketProvider({ children }) {
 
     setSocket(client);
 
-    const handleConnect = () => setConnected(true);
+    const handleConnect = () => {
+      setConnected(true);
+      refreshNotifications();
+    };
     const handleDisconnect = () => setConnected(false);
     const handleConnectError = (error) => {
       setConnected(false);
@@ -105,8 +160,29 @@ export function SocketProvider({ children }) {
         client.disconnect();
       }
     };
-    const handleNotification = () => {
-      setUnreadCount((count) => (count >= 999 ? 999 : count + 1));
+    const handleNotification = (notification) => {
+      const id = notification?._id || notification?.id;
+      if (!id) {
+        refreshNotifications();
+        return;
+      }
+      if (notificationIds.current.has(String(id))) return;
+      notificationIds.current.add(String(id));
+      setNotifications((current) => {
+        return [notification, ...current].slice(0, 10);
+      });
+      if (notification.isRead !== true) {
+        setUnreadCount((count) => Math.min(999, count + 1));
+        // Live pop-up for every new notification (resignation, leave, ...),
+        // with a shortcut to the page the bell item would open.
+        const link = typeof notification.link === 'string' && notification.link.startsWith('/')
+          ? notification.link
+          : null;
+        toast.info(notification.title || 'New notification', notification.message || '', {
+          id: `notification-${id}`,
+          action: link ? { label: 'Open', onClick: () => navigateRef.current(link) } : undefined,
+        });
+      }
     };
     const handleTenantStatus = (payload) => {
       const status = String(payload?.status || '').toUpperCase();
@@ -130,6 +206,7 @@ export function SocketProvider({ children }) {
     client.on('connect_error', handleConnectError);
     client.on('notification:new', handleNotification);
     client.on('tenant:status_changed', handleTenantStatus);
+    refreshNotifications();
 
     return () => {
       client.off('connect', handleConnect);
@@ -141,9 +218,8 @@ export function SocketProvider({ children }) {
       setSocket((current) => (current === client ? null : current));
       setConnected(false);
     };
-  }, [dispatch, isAuthenticated, tokenVersion]);
+  }, [dispatch, isAuthenticated, tokenVersion, refreshNotifications]);
 
-  const clearUnread = useCallback(() => setUnreadCount(0), []);
   const acknowledgeSuspension = useCallback(() => {
     setSuspension(null);
     navigate('/login', { replace: true });
@@ -154,11 +230,15 @@ export function SocketProvider({ children }) {
       socket,
       connected,
       unreadCount,
-      clearUnread,
+      notifications,
+      refreshNotifications,
+      loadNotificationPage: getNotifications,
+      markNotificationRead: markRead,
+      markAllNotificationsRead: markAllRead,
       suspension,
       acknowledgeSuspension,
     }),
-    [socket, connected, unreadCount, clearUnread, suspension, acknowledgeSuspension]
+    [socket, connected, unreadCount, notifications, refreshNotifications, markRead, markAllRead, suspension, acknowledgeSuspension]
   );
 
   return (
@@ -207,4 +287,9 @@ export function useSocket() {
     throw new Error('useSocket must be used within a SocketProvider');
   }
   return context;
+}
+
+/** Same context without the provider requirement (safe for isolated renders). */
+export function useOptionalSocket() {
+  return useContext(SocketContext);
 }

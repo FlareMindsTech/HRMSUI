@@ -6,6 +6,11 @@ import {
   MdClose,
   MdPublic,
   MdAccountTree,
+  MdEventNote,
+  MdOutlineWork,
+  MdOutlineTask,
+  MdDescription,
+  MdOutlinePerson,
 } from 'react-icons/md';
 import { useSelector, useDispatch } from 'react-redux';
 import { LuPanelLeft } from 'react-icons/lu';
@@ -31,6 +36,28 @@ import './TopNavbar.css';
    Fall back to MODULE_META if navigation is still loading. 
 */
 
+const notificationIcon = (module) => {
+  const key = String(module || '').toUpperCase();
+  if (key === 'LEAVE' || key === 'ATTENDANCE') return <MdEventNote aria-hidden="true" />;
+  if (key === 'TASKS' || key === 'PROJECTS') return <MdOutlineTask aria-hidden="true" />;
+  if (key === 'DOCUMENTS' || key === 'ONBOARDING') return <MdDescription aria-hidden="true" />;
+  if (key === 'ACCOUNT') return <MdOutlinePerson aria-hidden="true" />;
+  if (key === 'RESIGNATION' || key === 'OFFBOARDING') return <MdOutlineWork aria-hidden="true" />;
+  return <MdNotificationsNone aria-hidden="true" />;
+};
+
+const formatNotificationTime = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+};
+
 export default function TopNavbar() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -49,7 +76,12 @@ export default function TopNavbar() {
 
   const isSuperAdmin = useSelector(selectIsSystemAdmin);
   const { branches } = useBranch();
-  const { unreadCount, clearUnread } = useSocket();
+  const {
+    unreadCount,
+    notifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useSocket();
 
   /* ----------------------------------------------------------------------
    * 1. Build the canonical 7-module navigation, guaranteeing dashboard is ALWAYS
@@ -137,10 +169,7 @@ export default function TopNavbar() {
     : normalizedNavItems.reduce((acc, meta) => {
     const canonicalKey = meta.key;
     const dynItem = dynamicByKey.get(canonicalKey);
-    const isPermitted =
-      canonicalKey === 'dashboard'
-        ? isRuleAllowed(access, { menu: 'DASHBOARD' }) || access.isOwner || Boolean(dynItem)
-        : canSeeSection(access, canonicalKey, dynamicNav);
+    const isPermitted = canSeeSection(access, canonicalKey, dynamicNav);
 
     if (!isPermitted) return acc;
     if (acc.some((x) => x.key === canonicalKey)) return acc;
@@ -181,13 +210,6 @@ export default function TopNavbar() {
     return acc;
   }, []);
 
-  if (topNavItems.length === 0) {
-    topNavItems = normalizedNavItems.map((item) => ({
-      ...item,
-      resolvedPath: getSectionLandingPath(access, item.key) || item.path,
-    }));
-  }
-
   /* ----------------------------------------------------------------------
    * 3. Normalize every item: ensure key, label, title, path, resolvedPath exist.
    *    Fall back to MODULE_META for any missing values.
@@ -225,7 +247,7 @@ export default function TopNavbar() {
   /* ----------------------------------------------------------------------
    * 6. Brand path: first reachable workspace for this user.
    * ---------------------------------------------------------------------- */
-  const brandPath = getFirstAccessiblePath(access) || '/dashboard';
+  const brandPath = getFirstAccessiblePath(access) || '/no-access';
 
   /* ----------------------------------------------------------------------
    * 7. Mobile drawer state / profile drawer state.
@@ -233,6 +255,11 @@ export default function TopNavbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileDrawerOpen, setIsProfileDrawerOpen] = useState(false);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+
+  useEffect(() => {
+    setIsNotificationOpen(false);
+  }, [location.pathname]);
   const closeProfileDrawer = useCallback(() => setIsProfileDrawerOpen(false), []);
 
   /* ----------------------------------------------------------------------
@@ -317,8 +344,7 @@ export default function TopNavbar() {
     !access.isPlatform &&
     (access.isOwner ||
       user?.isOwner === true ||
-      String(user?.roleCode || '').toUpperCase() === 'OWNER' ||
-      user?.priority === 1);
+      String(user?.roleCode || '').toUpperCase() === 'OWNER');
   const uBranchId =
     user?.branchId?._id || user?.branchId || user?.primaryBranchId?._id || user?.primaryBranchId;
   const matchedBranch =
@@ -414,29 +440,102 @@ export default function TopNavbar() {
             </div>
           )}
 
-          {/* Notifications */}
-          <button
-            type="button"
-            className="th-topnav-btn th-icon-only-btn"
-            title={
-              unreadCount > 0
-                ? `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`
-                : 'Notifications'
-            }
-            aria-label={
-              unreadCount > 0
-                ? `Notifications, ${unreadCount} unread`
-                : 'Notifications, none unread'
-            }
-            onClick={clearUnread}
-          >
-            <MdNotificationsNone size={18} />
-            {unreadCount > 0 && (
-              <span className="th-topnav-notif-badge" aria-hidden="true">
-                {unreadCount > 99 ? '99+' : unreadCount}
-              </span>
+          <div className={`th-notification-wrapper ${isNotificationOpen ? 'is-open' : ''}`}>
+            <button
+              type="button"
+              className="th-topnav-btn th-icon-only-btn"
+              title={
+                unreadCount > 0
+                  ? `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`
+                  : 'Notifications'
+              }
+              aria-label={
+                unreadCount > 0
+                  ? `Notifications, ${unreadCount} unread`
+                  : 'Notifications, none unread'
+              }
+              aria-expanded={isNotificationOpen}
+              aria-haspopup="true"
+              onClick={() => setIsNotificationOpen((open) => !open)}
+            >
+              <MdNotificationsNone size={18} />
+              {unreadCount > 0 && (
+                <span className="th-topnav-notif-badge" aria-hidden="true">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+            {isNotificationOpen && (
+              <div className="th-notification-panel" role="region" aria-label="Notifications">
+                <div className="th-notification-panel-header">
+                  <strong>Notifications</strong>
+                  <button
+                    type="button"
+                    className="th-notification-text-button"
+                    disabled={unreadCount === 0}
+                    onClick={async () => {
+                      try {
+                        await markAllNotificationsRead();
+                      } catch (error) {
+                        console.error('[Notifications] Mark all as read failed:', error);
+                      }
+                    }}
+                  >
+                    Mark all as read
+                  </button>
+                </div>
+                <div className="th-notification-list">
+                  {notifications.length === 0 ? (
+                    <div className="th-notification-empty">You are all caught up.</div>
+                  ) : notifications.slice(0, 10).map((notification) => (
+                    <button
+                      type="button"
+                      key={notification._id || notification.id}
+                      className={`th-notification-item ${notification.isRead ? '' : 'is-unread'}`}
+                      onClick={async () => {
+                        if (!notification.isRead && notification._id) {
+                          try {
+                            await markNotificationRead(notification._id);
+                          } catch (error) {
+                            console.error('[Notifications] Mark as read failed:', error);
+                          }
+                        }
+                        const linkPath = typeof notification.link === 'string' &&
+                          notification.link.startsWith('/') &&
+                          !notification.link.startsWith('//')
+                          ? notification.link
+                          : '/notifications';
+                        setIsNotificationOpen(false);
+                        navigate(linkPath);
+                      }}
+                    >
+                      <span className="th-notification-module-icon">
+                        {notificationIcon(notification.module)}
+                      </span>
+                      <span className="th-notification-item-content">
+                        <span className="th-notification-item-title">{notification.title || 'Notification'}</span>
+                        <span className="th-notification-item-message">{notification.message}</span>
+                        <span className="th-notification-item-time">
+                          {formatNotificationTime(notification.createdAt)}
+                        </span>
+                      </span>
+                      {!notification.isRead && <span className="th-notification-unread-dot" aria-label="Unread" />}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="th-notification-view-all"
+                  onClick={() => {
+                    setIsNotificationOpen(false);
+                    navigate('/notifications');
+                  }}
+                >
+                  View all notifications
+                </button>
+              </div>
             )}
-          </button>
+          </div>
 
           {/* User Profile Trigger -> Right Profile Drawer */}
           <div

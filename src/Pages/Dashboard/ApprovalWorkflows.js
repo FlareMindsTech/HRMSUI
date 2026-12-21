@@ -2,18 +2,30 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Button from "../../Components/Common/Button";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
-import { Row, Col, Card, Nav, Tab, Form } from "react-bootstrap";
+import {
+  Alert,
+  Row,
+  Col,
+  Card,
+  Nav,
+  Tab,
+  Form,
+  OverlayTrigger,
+  Tooltip,
+} from "react-bootstrap";
 import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   MdAccountTree,
   MdPendingActions,
   MdAddCircle,
   MdRefresh,
-  MdLayers
+  MdLayers,
+  MdWarningAmber
 } from 'react-icons/md';
 import { LuArrowRight } from 'react-icons/lu';
+import { FaQuestionCircle } from 'react-icons/fa';
 import { useSelector } from 'react-redux';
-import { selectAuthUser, selectIsSystemAdmin, useHasPermission } from '../../redux/slices/authSlice';
+import { selectAuthUser, useHasPermission } from '../../redux/slices/authSlice';
 import DataTable from '../../Components/Common/DataTable';
 import StatusBadge from '../../Components/Common/StatusBadge';
 import LoadingSpinner from '../../Components/Common/LoadingSpinner';
@@ -23,7 +35,9 @@ import {
   configureWorkflow,
   getWorkflows,
   getPendingApprovals,
-  processApprovalAction
+  processApprovalAction,
+  getWorkflowPreviewEmployees,
+  previewWorkflowForEmployee,
 } from '../../services/approvalWorkflowService';
 import { fetchAllRoles } from '../../services/rbacService';
 import { fetchBranchesDropdown } from '../../services/organizationService';
@@ -44,12 +58,12 @@ const APPROVER_TYPE_OPTIONS = [
 
 const createLevel = (level, overrides = {}) => ({
   level,
-  name: `Level ${level}`,
+  name: `Step ${level}`,
   approverType: 'ROLE',
   roleId: '',
   requiredRole: '',
   roleName: '',
-  minimumPriority: 3,
+  minimumPriority: 4,
   isMandatory: true,
   ...overrides,
 });
@@ -58,6 +72,13 @@ const formatDateValue = (value) => {
   if (!value) return 'N/A';
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? 'N/A' : parsed.toLocaleDateString();
+};
+
+const toDateInputValue = (value) => {
+  if (!value) return '';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return `${parsed.getUTCFullYear()}-${String(parsed.getUTCMonth() + 1).padStart(2, '0')}-${String(parsed.getUTCDate()).padStart(2, '0')}`;
 };
 
 const formatRoutingLabel = (request) => {
@@ -75,7 +96,7 @@ const formatRoutingLabel = (request) => {
   const currentLevel = Array.isArray(request?.snapshotLevels)
     ? request.snapshotLevels.find((lvl) => lvl.level === request.currentLevel)
     : null;
-  if (currentLevel?.approverType === 'REPORTING_MANAGER') return 'Reporting manager level';
+  if (currentLevel?.approverType === 'REPORTING_MANAGER') return 'Reporting manager step';
   return '';
 };
 
@@ -132,30 +153,37 @@ function ReferenceDetails({ request }) {
   return <span className="text-muted extra-small">No document details</span>;
 }
 
-function ApprovalWorkflows() {
+function ApprovalWorkflows({ inboxMode = false, moduleFilter = null, inboxTitle = null, inboxSubtitle = null }) {
   const { socket } = useSocket();
   const currentUser = useSelector(selectAuthUser);
-  const isSystemAdmin = useSelector(selectIsSystemAdmin);
   const hasPermission = useHasPermission();
-  const userRole = currentUser?.roleCode || currentUser?.role?.roleCode || '';
   const isOwner =
-    currentUser?.priority === 1 ||
-    userRole === 'OWNER' ||
-    isSystemAdmin;
+    currentUser?.isOwner === true ||
+    currentUser?.isPlatformAdmin === true ||
+    currentUser?.scope === 'PLATFORM';
   const assignedBranchIds = useMemo(() => ([
     ...(currentUser?.branchId ? [String(currentUser.branchId?._id || currentUser.branchId)] : []),
     ...(Array.isArray(currentUser?.assignedBranchIds)
       ? currentUser.assignedBranchIds.map((b) => String(b?._id || b))
       : []),
   ].filter(Boolean)), [currentUser?.branchId, currentUser?.assignedBranchIds]);
-  // Backend gates: workflows/pending need approval.read, process-action needs
-  // approval.process, configure requires owner/admin + approval.configure.
-  const canRead = hasPermission('approval.read') || hasPermission('approval.process') || isSystemAdmin || ['OWNER', 'ADMIN', 'HR_MANAGER', 'HR', 'PROJECT_MANAGER'].includes(userRole);
-  const canProcess = hasPermission('approval.process') || isSystemAdmin || ['OWNER', 'ADMIN', 'HR_MANAGER', 'HR'].includes(userRole);
-  const canConfigure = isSystemAdmin || ['OWNER', 'ADMIN'].includes(userRole) || hasPermission('approval.configure');
-  const isAdmin = canConfigure;
+  const canRead = isOwner || [
+    'approval.read',
+    'approval.process',
+    'leave.read.team',
+    'leave.read.all',
+    'leave.approve',
+    'leave.reject',
+  ].some(hasPermission);
+  const canProcess = isOwner || [
+    'approval.process',
+    'leave.approve',
+    'leave.reject',
+  ].some(hasPermission);
+  // The "My Approvals" inbox only shows requests routed to this person.
+  const canConfigure = !inboxMode && (isOwner || hasPermission('approval.configure'));
 
-  const [activeTab, setActiveTab] = useState(isAdmin ? 'workflows' : 'pending-approvals');
+  const [activeTab, setActiveTab] = useState(canConfigure ? 'workflows' : 'pending-approvals');
   const [workflows, setWorkflows] = useState([]);
   const [pendingRequests, setPendingRequests] = useState([]);
   const [branches, setBranches] = useState([]);
@@ -176,6 +204,11 @@ function ApprovalWorkflows() {
 
   // Available roles for config
   const [roles, setRoles] = useState([]);
+  const [previewEmployees, setPreviewEmployees] = useState([]);
+  const [selectedPreviewEmployeeId, setSelectedPreviewEmployeeId] = useState('');
+  const [previewResult, setPreviewResult] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
 
   // Configure Modal
   const [showConfigModal, setShowConfigModal] = useState(false);
@@ -186,7 +219,11 @@ function ApprovalWorkflows() {
     description: '',
     allowSelfApproval: false,
     isActive: true,
-    approvalLevels: [createLevel(1)],
+    workflowId: null,
+    approvalLevels: [createLevel(1, {
+      name: 'Reporting Manager Approval',
+      approverType: 'REPORTING_MANAGER',
+    })],
   });
 
   // Action Modal
@@ -195,38 +232,43 @@ function ApprovalWorkflows() {
   const [actionForm, setActionForm] = useState({
     action: 'APPROVED',
     comments: '',
+    finalLastWorkingDate: '',
   });
 
   const loadData = useCallback(async () => {
-    // Route gates mirror the backend: workflows need approval.configure
-    // (isAdmin), pending queue needs approval.read. Without read rights the
+    // Workflow configuration and the pending queue use separate permissions.
+    // Without either permission the
     // page shows an access note instead of firing a 403 fetch.
-    if (!canRead && !isAdmin) {
-      setAlert({ type: 'warning', message: 'You do not have approval queue access (requires approval.read).' });
+    if (!canRead && !canConfigure) {
+      setAlert({ type: 'warning', message: 'You do not have approval queue or workflow configuration access.' });
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      if (isAdmin) {
+      if (canConfigure) {
         const wfRes = await getWorkflows();
         setWorkflows(wfRes.data || []);
       }
       if (canRead) {
         const pendingRes = await getPendingApprovals();
         const pList = Array.isArray(pendingRes.data) ? pendingRes.data : pendingRes.data?.data || [];
-        setPendingRequests(pList);
+        setPendingRequests(
+          moduleFilter
+            ? pList.filter((r) => String(r?.module || '').toUpperCase() === moduleFilter)
+            : pList
+        );
       }
     } catch (err) {
       setAlert({ type: 'danger', message: err.message || 'Failed to load workflow data.' });
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, canRead]);
+  }, [canConfigure, canRead, moduleFilter]);
 
   useEffect(() => {
     loadData();
-    if (isAdmin) {
+    if (canConfigure) {
       fetchAllRoles()
         .then((res) => {
           const list = Array.isArray(res) ? res : res.data || [];
@@ -239,7 +281,28 @@ function ApprovalWorkflows() {
         })
         .catch(() => setBranches([]));
     }
-  }, [loadData, isAdmin]);
+  }, [loadData, canConfigure]);
+
+  useEffect(() => {
+    if (!showConfigModal || !canConfigure) return undefined;
+    let active = true;
+    const params = configForm.branchId ? { branchId: configForm.branchId } : {};
+    getWorkflowPreviewEmployees(params)
+      .then((response) => {
+        if (active) {
+          setPreviewEmployees(Array.isArray(response.data) ? response.data : []);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setPreviewEmployees([]);
+          setPreviewError(error.message || 'Failed to load employees for preview.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [showConfigModal, canConfigure, configForm.branchId]);
 
   // Approvers receive `approval:updated` when a request enters or advances in
   // their queue; requesters receive it when a decision is recorded. Refresh
@@ -255,8 +318,8 @@ function ApprovalWorkflows() {
 
   const handleSaveWorkflow = async (e) => {
     e.preventDefault();
-    if (!isAdmin) {
-      setAlert({ type: 'warning', message: 'Workflow configuration requires admin authority.' });
+    if (!canConfigure) {
+      setAlert({ type: 'warning', message: 'Workflow configuration requires approval.configure.' });
       return;
     }
     if (!configForm.module || !configForm.title) {
@@ -277,14 +340,7 @@ function ApprovalWorkflows() {
       if (!isReportingManager && !resolvedRoleId) {
         setAlert({
           type: 'warning',
-          message: `Select a role for level ${stage}, or switch that level to Reporting Manager.`,
-        });
-        return;
-      }
-      if (Number(lvl.minimumPriority) < 1 || Number(lvl.minimumPriority) > 10) {
-        setAlert({
-          type: 'warning',
-          message: `Minimum priority for level ${stage} must be between 1 and 10.`,
+          message: `Select a role for step ${stage}, or switch that step to Reporting Manager.`,
         });
         return;
       }
@@ -297,29 +353,21 @@ function ApprovalWorkflows() {
         const resolvedRoleId = lvl.requiredRole?._id || lvl.requiredRole || lvl.roleId || '';
         const matchedRole = roles.find((r) => String(r._id || r.id) === String(resolvedRoleId));
         const roleTitle = lvl.roleName || matchedRole?.roleName || matchedRole?.name || '';
-        const rolePriority = isReportingManager
-          ? 4
-          : matchedRole?.priority !== undefined
-          ? Number(matchedRole.priority)
-          : 3;
-        let minPriority = Number(lvl.minimumPriority) || rolePriority;
-        if (!isReportingManager && resolvedRoleId && minPriority < rolePriority) {
-          minPriority = rolePriority;
-        }
         return {
           level: lvlNum,
-          name: lvl.name || (isReportingManager ? 'Reporting Manager Approval' : roleTitle) || `Level ${lvlNum}`,
+          name: lvl.name || (isReportingManager ? 'Reporting Manager Approval' : roleTitle) || `Step ${lvlNum}`,
           approverType: isReportingManager ? 'REPORTING_MANAGER' : 'ROLE',
           roleId: isReportingManager ? undefined : resolvedRoleId || undefined,
           requiredRole: isReportingManager ? null : resolvedRoleId || undefined,
-          roleName: isReportingManager ? 'Reporting Manager' : (roleTitle || `Level ${lvlNum} Authority`),
-          minimumPriority: minPriority,
+          roleName: isReportingManager ? 'Reporting Manager' : (roleTitle || `Step ${lvlNum} Role`),
+          minimumPriority: Number(lvl.minimumPriority) || 4,
           isMandatory: lvl.isMandatory !== undefined ? Boolean(lvl.isMandatory) : true,
         };
       });
 
       const payload = {
         ...configForm,
+        _id: configForm.workflowId || undefined,
         branchId: configForm.branchId || null,
         approvalLevels: sanitizedLevels,
       };
@@ -337,7 +385,7 @@ function ApprovalWorkflows() {
     e.preventDefault();
     if (!selectedRequest) return;
     if (!canProcess) {
-      setAlert({ type: 'warning', message: 'Processing approvals requires approval.process authority.' });
+      setAlert({ type: 'warning', message: 'Processing approvals requires the module approval permission.' });
       return;
     }
     try {
@@ -345,15 +393,27 @@ function ApprovalWorkflows() {
         requestId: selectedRequest._id,
         action: actionForm.action,
         comments: actionForm.comments,
+        ...(selectedRequest?.module === 'RESIGNATION' && actionForm.action === 'APPROVED'
+          ? { finalLastWorkingDate: actionForm.finalLastWorkingDate || undefined }
+          : {}),
       });
       setAlert({ type: 'success', message: `Approval request processed: ${actionForm.action}` });
       setShowActionModal(false);
       setSelectedRequest(null);
       loadData();
+      window.dispatchEvent(new Event('teamhub:approvals-updated'));
     } catch (err) {
       setAlert({ type: 'danger', message: err.message || 'Failed to process approval action.' });
     }
   };
+
+  const isResignationApproval =
+    selectedRequest?.module === 'RESIGNATION' && actionForm.action === 'APPROVED';
+  const requestedLwdKey = toDateInputValue(selectedRequest?.referenceData?.requestedLastWorkingDate);
+  const isShortNotice = Boolean(
+    selectedRequest?.referenceData?.shortNotice ||
+    (requestedLwdKey && actionForm.finalLastWorkingDate && actionForm.finalLastWorkingDate < requestedLwdKey)
+  );
 
   const addLevel = () => {
     setConfigForm((prev) => {
@@ -377,10 +437,56 @@ function ApprovalWorkflows() {
         .map((lvl, idx) => ({
           ...lvl,
           level: idx + 1,
-          name: lvl.name || `Level ${idx + 1}`,
+          name: lvl.name || `Step ${idx + 1}`,
         })),
     }));
   };
+
+  const handlePreviewEmployee = async () => {
+    if (!configForm.workflowId) {
+      setPreviewError('Save this workflow before testing its approvers.');
+      return;
+    }
+    if (!selectedPreviewEmployeeId) {
+      setPreviewError('Select an employee to preview the approvers.');
+      return;
+    }
+    setPreviewLoading(true);
+    setPreviewError('');
+    try {
+      const response = await previewWorkflowForEmployee(
+        configForm.workflowId,
+        selectedPreviewEmployeeId,
+      );
+      setPreviewResult(response.data || null);
+    } catch (error) {
+      setPreviewError(error.message || 'Failed to preview workflow approvers.');
+      setPreviewResult(null);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const workflowPreviewSentence = useMemo(() => {
+    const requestLabel = {
+      LEAVE: 'Leave request',
+      REIMBURSEMENT: 'Reimbursement request',
+      RESIGNATION: 'Resignation request',
+      OFFBOARDING: 'Offboarding request',
+    }[configForm.module] || 'Request';
+    const stepDescriptions = (configForm.approvalLevels || []).map((level, index) => {
+      const step = level.level || index + 1;
+      if (level.approverType === 'REPORTING_MANAGER') {
+        return `Step ${step}: their reporting manager (if none: branch head, then anyone with the module's approval permission, then Owner)`;
+      }
+      const role = roles.find((item) =>
+        String(item._id || item.id) === String(level.roleId || level.requiredRole || '')
+      );
+      const roleName = role?.roleName || role?.name || level.roleName || 'the chosen role';
+      return `Step ${step}: ${roleName} members with the module's approval permission`;
+    });
+    return `${requestLabel} from an employee -> ${stepDescriptions.join(' -> ')}`;
+  }, [configForm.approvalLevels, configForm.module, roles]);
 
   const workflowColumns = [
     {
@@ -415,7 +521,7 @@ function ApprovalWorkflows() {
     },
     {
       key: 'levels',
-      header: 'Approval Hierarchy',
+      header: 'Approval Steps',
       render: (row) => (
         <div>
           {row.approvalLevels?.map((l) => {
@@ -425,10 +531,10 @@ function ApprovalWorkflows() {
             const matchedRole = roleObj || roles.find((r) => String(r._id || r.id) === String(roleIdStr));
             const displayRole = isReportingManager
               ? 'Reporting Manager'
-              : roleObj?.roleName || matchedRole?.roleName || l.roleName || (l.minimumPriority ? `Priority ≤ ${l.minimumPriority}` : '');
+              : roleObj?.roleName || matchedRole?.roleName || l.roleName || 'Selected role';
             return (
               <span key={l.level} className="badge bg-light text-dark border me-1">
-                L{l.level}: {displayRole} (P≤{l.minimumPriority})
+                Step {l.level}: {displayRole}
               </span>
             );
           })}
@@ -459,6 +565,7 @@ function ApprovalWorkflows() {
           variant="outline"
           onClick={() => {
             setConfigForm({
+              workflowId: row._id,
               module: row.module,
               branchId: row.branchId?._id
                 ? String(row.branchId._id)
@@ -478,21 +585,23 @@ function ApprovalWorkflows() {
                       : lvl.roleId || '';
                     const matchedRole = roles.find((r) => String(r._id || r.id) === resolvedRoleId);
                     const roleTitle = lvl.requiredRole?.roleName || matchedRole?.roleName || lvl.roleName || '';
-                    const fallbackPriority = matchedRole?.priority ?? 3;
                     return {
                       ...lvl,
                       level: lvl.level || idx + 1,
-                      name: lvl.name || roleTitle || `Level ${lvl.level || idx + 1}`,
+                      name: lvl.name || roleTitle || `Step ${lvl.level || idx + 1}`,
                       approverType: lvl.approverType === 'REPORTING_MANAGER' ? 'REPORTING_MANAGER' : 'ROLE',
                       roleId: resolvedRoleId,
                       requiredRole: resolvedRoleId,
                       roleName: roleTitle,
-                      minimumPriority: lvl.minimumPriority ?? fallbackPriority,
+                      minimumPriority: lvl.minimumPriority ?? 4,
                       isMandatory: lvl.isMandatory !== undefined ? lvl.isMandatory : true,
                     };
                   })
-                : [createLevel(1)],
+                : [createLevel(1, { approverType: 'REPORTING_MANAGER' })],
             });
+            setSelectedPreviewEmployeeId('');
+            setPreviewResult(null);
+            setPreviewError('');
             setShowConfigModal(true);
           }}
         >
@@ -528,12 +637,12 @@ function ApprovalWorkflows() {
     },
     {
       key: 'currentLevel',
-      header: 'Pending Level',
+      header: 'Pending Step',
       render: (row) => {
         const routingLabel = formatRoutingLabel(row);
         return (
           <div>
-            <span className="badge bg-info text-white">Level {row.currentLevel}</span>
+            <span className="badge bg-info text-white">Step {row.currentLevel}</span>
             {routingLabel && (
               <div className="extra-small text-muted mt-1">{routingLabel}</div>
             )}
@@ -561,7 +670,13 @@ function ApprovalWorkflows() {
             variant="primary"
             onClick={() => {
               setSelectedRequest(row);
-              setActionForm({ action: 'APPROVED', comments: '' });
+              setActionForm({
+                action: 'APPROVED',
+                comments: '',
+                finalLastWorkingDate: row.module === 'RESIGNATION'
+                  ? toDateInputValue(row.referenceData?.requestedLastWorkingDate)
+                  : '',
+              });
               setShowActionModal(true);
             }}
           >
@@ -577,26 +692,35 @@ function ApprovalWorkflows() {
   return (
     <PageShell className="approval-workflows-page-shell">
         <PageHeader
-        title="Approval Workflows & Authorities"
-        subtitle="Configure multi-level approval hierarchies and process pending authority requests."
+        title={inboxMode ? inboxTitle || 'My Approvals' : "Approval Workflows"}
+        subtitle={inboxMode
+          ? inboxSubtitle || 'Requests from your team that are waiting for your decision.'
+          : 'Configure ordered approval steps and process requests routed to you.'}
         actions={
           <div className="d-flex gap-2">
             <Button variant="outline" onClick={loadData} className="d-flex align-items-center gap-1">
               <MdRefresh /> Refresh
             </Button>
-            {isAdmin && (
+            {canConfigure && (
               <Button
                 variant="primary"
                 onClick={() => {
                   setConfigForm({
+                    workflowId: null,
                     module: 'LEAVE',
                     branchId: defaultBranchId(),
                     title: '',
                     description: '',
                     allowSelfApproval: false,
                     isActive: true,
-                    approvalLevels: [createLevel(1)],
+                    approvalLevels: [createLevel(1, {
+                      name: 'Reporting Manager Approval',
+                      approverType: 'REPORTING_MANAGER',
+                    })],
                   });
+                  setSelectedPreviewEmployeeId('');
+                  setPreviewResult(null);
+                  setPreviewError('');
                   setShowConfigModal(true);
                 }}
                 className="d-flex align-items-center gap-1"
@@ -618,7 +742,7 @@ function ApprovalWorkflows() {
                   <MdPendingActions className="me-1" /> Pending Approvals ({pendingRequests.length})
                 </Nav.Link>
               </Nav.Item>
-              {isAdmin && (
+              {canConfigure && (
                 <Nav.Item>
                   <Nav.Link eventKey="workflows">
                     <MdAccountTree className="me-1" /> Configured Workflows ({workflows.length})
@@ -639,14 +763,19 @@ function ApprovalWorkflows() {
                 />
               </Tab.Pane>
 
-              {isAdmin && (
+              {canConfigure && (
                 <Tab.Pane eventKey="workflows">
+                  {!loading && workflows.length === 0 && (
+                    <Alert variant="info">
+                      Default: Step 1 = reporting manager (with fallback).
+                    </Alert>
+                  )}
                   <DataTable
                     columns={workflowColumns}
                     rows={workflows}
                     loading={loading}
                     loadingComponent={<LoadingSpinner variant="table" />}
-                    emptyComponent={<EmptyState message="No approval workflows configured yet." variant="table" />}
+                    emptyComponent={<EmptyState message="No custom approval workflows configured yet." variant="table" />}
                     className="align-middle"
                   />
                 </Tab.Pane>
@@ -694,7 +823,12 @@ function ApprovalWorkflows() {
                 <Form.Label>Branch Scope <span className="text-danger">*</span></Form.Label>
                 <Form.Select
                   value={configForm.branchId || ''}
-                  onChange={(e) => setConfigForm({ ...configForm, branchId: e.target.value })}
+                  onChange={(e) => {
+                    setConfigForm({ ...configForm, branchId: e.target.value });
+                    setSelectedPreviewEmployeeId('');
+                    setPreviewResult(null);
+                    setPreviewError('');
+                  }}
                 >
                   {isOwner && <option value="">All Branches (Organization Default)</option>}
                   {!isOwner && !configForm.branchId && <option value="">Select your branch...</option>}
@@ -722,11 +856,37 @@ function ApprovalWorkflows() {
               </Form.Group>
 
               <div className="d-flex justify-content-between align-items-center mb-2 mt-4">
-                <h6 className="mb-0 fw-bold"><MdLayers className="me-1" /> Sequential Approval Levels</h6>
-                <Button size="sm" variant="outline" onClick={addLevel}>
-                  + Add Next Level
+                <div>
+                  <h6 className="mb-0 fw-bold">
+                    <MdLayers className="me-1" /> Approval Steps{" "}
+                    <OverlayTrigger
+                      placement="top"
+                      overlay={
+                        <Tooltip id="approval-steps-help">
+                          Requests go through these steps in order. Each step
+                          can be the employee's reporting manager or anyone
+                          with a chosen role and the module's approval permission.
+                        </Tooltip>
+                      }
+                    >
+                      <span tabIndex={0} aria-label="About approval steps">
+                        <FaQuestionCircle aria-hidden="true" />
+                      </span>
+                    </OverlayTrigger>
+                  </h6>
+                  <small className="text-muted">
+                    Requests go through these steps in order. Each step uses the
+                    reporting manager route or a chosen role.
+                  </small>
+                </div>
+                <Button size="sm" variant="outline" onClick={addLevel} type="button">
+                  + Add Next Step
                 </Button>
               </div>
+
+              <Alert variant="light" className="small">
+                {workflowPreviewSentence}
+              </Alert>
 
               {configForm.approvalLevels.map((lvl, index) => {
                 const isReportingManager = lvl.approverType === 'REPORTING_MANAGER';
@@ -734,7 +894,7 @@ function ApprovalWorkflows() {
                 <div key={index} className="workflow-level-item">
                   <Row className="align-items-center g-2">
                     <Col md={2}>
-                      <strong>Level {lvl.level}</strong>
+                      <strong>Step {lvl.level}</strong>
                     </Col>
                     <Col md={3}>
                       <Form.Select
@@ -745,10 +905,7 @@ function ApprovalWorkflows() {
                           updated[index] = {
                             ...updated[index],
                             approverType: nextType,
-                            minimumPriority:
-                              nextType === 'REPORTING_MANAGER'
-                                ? Number(updated[index].minimumPriority) || 4
-                                : Number(updated[index].minimumPriority) || 3,
+                            minimumPriority: Number(updated[index].minimumPriority) || 4,
                           };
                           setConfigForm({ ...configForm, approvalLevels: updated });
                         }}
@@ -760,11 +917,28 @@ function ApprovalWorkflows() {
                     </Col>
                     <Col md={4}>
                       {isReportingManager ? (
-                        <Form.Control
-                          value="Requester's Reporting Manager (fallback: branch head, then approvers, then owner)"
-                          disabled
-                          readOnly
-                        />
+                        <div className="d-flex align-items-center gap-2">
+                          <Form.Control
+                            value="Reporting manager (with fallback)"
+                            disabled
+                            readOnly
+                          />
+                          <OverlayTrigger
+                            placement="top"
+                            overlay={
+                              <Tooltip id={`reporting-manager-fallback-${index}`}>
+                                If there is no reporting manager: branch head, then users with the module approval permission, then Owner.
+                              </Tooltip>
+                            }
+                          >
+                            <span
+                              className="text-muted flex-shrink-0"
+                              aria-label="Show reporting manager fallback order"
+                            >
+                              <FaQuestionCircle aria-hidden="true" />
+                            </span>
+                          </OverlayTrigger>
+                        </div>
                       ) : (
                         <Form.Select
                           value={lvl.roleId || (lvl.requiredRole?._id ? String(lvl.requiredRole._id) : (lvl.requiredRole ? String(lvl.requiredRole) : ''))}
@@ -773,53 +947,101 @@ function ApprovalWorkflows() {
                             const selected = roles.find((r) => String(r._id || r.id) === String(selectedVal));
                             const updated = [...configForm.approvalLevels];
                             const roleTitle = selected?.roleName || selected?.name || '';
-                            const rolePriority = selected?.priority !== undefined ? Number(selected.priority) : (updated[index].minimumPriority ?? 3);
                             updated[index] = {
                               ...updated[index],
                               roleId: selectedVal,
                               requiredRole: selectedVal,
                               roleName: roleTitle || 'Authority Role',
-                              name: roleTitle || updated[index].name || `Level ${updated[index].level || index + 1}`,
-                              minimumPriority: rolePriority,
+                              name: roleTitle || updated[index].name || `Step ${updated[index].level || index + 1}`,
+                              minimumPriority: Number(updated[index].minimumPriority) || 4,
                             };
                             setConfigForm({ ...configForm, approvalLevels: updated });
                           }}
                         >
-                          <option value="">Select Role / Authority...</option>
+                          <option value="">Select a role...</option>
                           {roles.map((r) => (
                             <option key={r._id || r.id} value={r._id || r.id}>
-                              {r.roleName || r.name} (Priority: {r.priority ?? 'N/A'})
+                              {r.roleName || r.name}
                             </option>
                           ))}
                         </Form.Select>
                       )}
                     </Col>
                     <Col md={3}>
-                      <div className="d-flex gap-2 align-items-center">
-                        <Form.Control
-                          type="number"
-                          min="1"
-                          max="10"
-                          placeholder="Min Priority"
-                          value={lvl.minimumPriority}
-                          onChange={(e) => {
-                            const updated = [...configForm.approvalLevels];
-                            updated[index] = { ...updated[index], minimumPriority: Number(e.target.value) };
-                            setConfigForm({ ...configForm, approvalLevels: updated });
-                          }}
-                        />
-                        {configForm.approvalLevels.length > 1 && (
-                          <Button size="sm" variant="danger" onClick={() => removeLevel(index)}>
-                            Remove
-                          </Button>
-                        )}
-                      </div>
-                      <small className="text-muted" style={{ fontSize: '0.75rem' }}>Max priority allowed</small>
+                      {configForm.approvalLevels.length > 1 && (
+                        <Button size="sm" variant="danger" onClick={() => removeLevel(index)} type="button">
+                          Remove
+                        </Button>
+                      )}
                     </Col>
                   </Row>
                 </div>
                 );
               })}
+
+              <section className="mt-4">
+                <h6 className="fw-bold">Test with an employee</h6>
+                <p className="small text-muted">
+                  Preview uses the saved workflow and current reporting, role,
+                  permission, and branch data.
+                </p>
+                <Row className="align-items-end g-2">
+                  <Col md={8}>
+                    <Form.Group>
+                      <Form.Label>Employee</Form.Label>
+                      <Form.Select
+                        value={selectedPreviewEmployeeId}
+                        onChange={(event) => {
+                          setSelectedPreviewEmployeeId(event.target.value);
+                          setPreviewResult(null);
+                          setPreviewError('');
+                        }}
+                        disabled={!configForm.workflowId || previewEmployees.length === 0}
+                      >
+                        <option value="">Choose an employee...</option>
+                        {previewEmployees.map((employee) => (
+                          <option key={employee._id} value={employee._id}>
+                            {[employee.firstName, employee.lastName].filter(Boolean).join(' ') || 'Employee'}
+                          </option>
+                        ))}
+                      </Form.Select>
+                    </Form.Group>
+                  </Col>
+                  <Col md={4}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handlePreviewEmployee}
+                      disabled={!configForm.workflowId || previewLoading || !selectedPreviewEmployeeId}
+                    >
+                      {previewLoading ? 'Checking...' : 'Preview approvers'}
+                    </Button>
+                  </Col>
+                </Row>
+                {!configForm.workflowId && (
+                  <div className="small text-muted mt-2">
+                    Save the workflow, then open it again to test approvers.
+                  </div>
+                )}
+                {previewError && (
+                  <div className="small text-danger mt-2" role="alert">{previewError}</div>
+                )}
+                {previewResult && (
+                  <div className="mt-3">
+                    <div className="small fw-semibold mb-2">
+                      Approvers for {[previewResult.employee?.firstName, previewResult.employee?.lastName].filter(Boolean).join(' ')}
+                    </div>
+                    {previewResult.steps?.map((step) => (
+                      <div className="small mb-1" key={step.level}>
+                        <strong>Step {step.level}:</strong>{' '}
+                        {step.approvers?.length
+                          ? step.approvers.map((approver) => `${approver.name} (${approver.routedVia})`).join(', ')
+                          : 'No eligible approver right now'}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
 
               <Row className="mt-3">
                 <Col md={6}>
@@ -862,7 +1084,7 @@ function ApprovalWorkflows() {
               <div className="mb-3">
                 <p className="mb-1"><strong>Module:</strong> {selectedRequest?.module}</p>
                 <p className="mb-1"><strong>Requester:</strong> {selectedRequest?.requester?.firstName} {selectedRequest?.requester?.lastName}</p>
-                <p className="mb-1"><strong>Current Level:</strong> Level {selectedRequest?.currentLevel}</p>
+                <p className="mb-1"><strong>Current Step:</strong> Step {selectedRequest?.currentLevel}</p>
                 {formatRoutingLabel(selectedRequest) && (
                   <p className="mb-1"><strong>Routing:</strong> {formatRoutingLabel(selectedRequest)}</p>
                 )}
@@ -874,11 +1096,32 @@ function ApprovalWorkflows() {
                   value={actionForm.action}
                   onChange={(e) => setActionForm({ ...actionForm, action: e.target.value })}
                 >
-                  <option value="APPROVED">APPROVE (Advance to next level / Finalize)</option>
+                  <option value="APPROVED">APPROVE (Advance to next step / Finalize)</option>
                   <option value="REJECTED">REJECT (Decline request)</option>
                   <option value="CANCELLED">CANCEL (Cancel processing)</option>
                 </Form.Select>
               </Form.Group>
+
+              {isResignationApproval && (
+                <Form.Group className="mb-3">
+                  <Form.Label>Final Last Working Day</Form.Label>
+                  <Form.Control
+                    type="date"
+                    value={actionForm.finalLastWorkingDate}
+                    min={toDateInputValue(new Date())}
+                    onChange={(e) => setActionForm({ ...actionForm, finalLastWorkingDate: e.target.value })}
+                  />
+                  <Form.Text className="text-muted">
+                    Defaults to the date requested by the employee. Offboarding starts on approval.
+                  </Form.Text>
+                  {isShortNotice && (
+                    <div className="mt-2 d-flex align-items-center gap-2 text-warning">
+                      <MdWarningAmber aria-hidden="true" />
+                      <StatusBadge status="SHORT_NOTICE" map={{ SHORT_NOTICE: { label: 'Short notice', variant: 'warning' } }} />
+                    </div>
+                  )}
+                </Form.Group>
+              )}
 
               <Form.Group className="mb-3">
                 <Form.Label>Decision Remarks / Comments</Form.Label>

@@ -399,19 +399,18 @@ export const createFamilyApi = async (payload) => {
     isEmergencyContact: payload.isEmergencyContact !== false,
   };
 
-  const endpoints = ["/family/create", "/family/createFamily", "/family/add", "/family"];
-  for (const ep of endpoints) {
-    try {
-      const res = await apiFetch(ep, {
-        method: "POST",
-        body: JSON.stringify(normalized),
-      });
-      if (res && res.ok) {
-        return res.data?.data || res.data?.family || res.data;
-      }
-    } catch (e) {
-      // try next
+  // One real route (FamilyRouter POST /create). Probing guessed routes produced
+  // 404s in the console and could send the same record twice.
+  try {
+    const res = await apiFetch("/family/create", {
+      method: "POST",
+      body: JSON.stringify(normalized),
+    });
+    if (res && res.ok) {
+      return res.data?.data || res.data?.family || res.data;
     }
+  } catch (e) {
+    // fall through: callers treat null as "not saved"
   }
   return null;
 };

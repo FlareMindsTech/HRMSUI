@@ -10,6 +10,7 @@ import {
   Table,
   Badge,
   Form,
+  Dropdown,
 } from "react-bootstrap";
 import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
@@ -31,7 +32,16 @@ import {
   FaCodeBranch,
   FaLock,
 } from "react-icons/fa";
-import { LuChevronRight, LuUsers, LuShield, LuKeyRound } from "react-icons/lu";
+import {
+  LuChevronRight,
+  LuUsers,
+  LuShield,
+  LuKeyRound,
+  LuEllipsis,
+  LuClock,
+  LuArrowRight,
+  LuUserX,
+} from "react-icons/lu";
 import {
   createCustomRole,
   updateCustomRole,
@@ -88,6 +98,8 @@ import {
   LOGIN_STATUS_LABEL,
   canEditMemberProfileAuthority,
   getMemberRowAction,
+  isEmployeeInOnboarding,
+  isDirectoryEmployee,
 } from "../../utils/memberAuthority";
 import "./UserManagement.css";
 
@@ -662,6 +674,8 @@ function UserManagement({ initialTab = "users" }) {
     provisioningUser,
     provisionForm,
     setProvisionForm,
+    provisionError,
+    provisionOnboardingId,
     handleOpenProvisionModal,
     handleGenerateProvisionPassword,
     handleCopyProvisionPassword,
@@ -695,24 +709,29 @@ function UserManagement({ initialTab = "users" }) {
     onError: (msg) => setErrorMessage(msg),
   });
 
-  // ── Derived Real-Data Metrics (Strictly Dynamic Real Data) ──
-  const totalEmployeesCount = users.length;
+  // ── Derived Real-Data Metrics (Strictly Directory vs Onboarding Separation) ──
+  const directoryUsers = useMemo(() => users.filter(isDirectoryEmployee), [users]);
+  const onboardingUsers = useMemo(() => users.filter(isEmployeeInOnboarding), [users]);
+  const onboardingCount = onboardingUsers.length;
+
+  const totalEmployeesCount = directoryUsers.length;
   const activeLoginsCount = useMemo(() => {
-    return users.filter((u) => u.hasLoginAccess && u.isActive && !u.isBlocked).length;
-  }, [users]);
+    return directoryUsers.filter((u) => u.hasLoginAccess && u.isActive && !u.isBlocked).length;
+  }, [directoryUsers]);
+  const loginDisabledCount = useMemo(() => {
+    return directoryUsers.filter((u) => u.hasLoginAccess && (!u.isActive || u.isBlocked)).length;
+  }, [directoryUsers]);
+  const onNoticeCount = useMemo(() => {
+    return directoryUsers.filter(
+      (u) => String(u.lifecycleStatus || "").toUpperCase() === "NOTICE_PERIOD"
+    ).length;
+  }, [directoryUsers]);
   const pendingProvisionCount = useMemo(() => {
-    return users.filter((u) => !u.hasLoginAccess).length;
-  }, [users]);
-  const inactiveOnlyCount = useMemo(() => {
-    return users.filter((u) => u.hasLoginAccess && !u.isActive && !u.isBlocked).length;
-  }, [users]);
-  const blockedUsersCount = useMemo(() => {
-    return users.filter((u) => u.hasLoginAccess && u.isBlocked).length;
-  }, [users]);
-  const inactiveOrSuspendedCount = inactiveOnlyCount + blockedUsersCount;
+    return directoryUsers.filter((u) => !u.hasLoginAccess).length;
+  }, [directoryUsers]);
   const protectedAccountsCount = useMemo(() => {
-    return users.filter((u) => u.hasLoginAccess && !u.isBlocked).length;
-  }, [users]);
+    return directoryUsers.filter((u) => u.hasLoginAccess && !u.isBlocked).length;
+  }, [directoryUsers]);
   const configuredRolesCount = roles.length;
   const systemRolesCount = useMemo(() => {
     return roles.filter((role) =>
@@ -736,7 +755,9 @@ function UserManagement({ initialTab = "users" }) {
   const getUserRoleCode = (u) => String(u?.role?.roleCode || u?.roleCode || "").toUpperCase();
   const filteredUsers = useMemo(() => {
     const search = norm(userSearch);
-    return users.filter((u) => {
+    const sourceUsers =
+      accountStatusFilter === "onboarding" ? onboardingUsers : directoryUsers;
+    return sourceUsers.filter((u) => {
       if (search) {
         const hay = [
           `${u.firstName || ""} ${u.lastName || ""}`,
@@ -750,6 +771,8 @@ function UserManagement({ initialTab = "users" }) {
 
       // Status filter
       if (accountStatusFilter === "active" && (!u.hasLoginAccess || !u.isActive || u.isBlocked)) return false;
+      if (accountStatusFilter === "disabled" && (!u.hasLoginAccess || (u.isActive && !u.isBlocked))) return false;
+      if (accountStatusFilter === "notice" && String(u.lifecycleStatus || "").toUpperCase() !== "NOTICE_PERIOD") return false;
       if (accountStatusFilter === "no-account" && u.hasLoginAccess) return false;
       if (accountStatusFilter === "blocked" && !u.isBlocked) return false;
       if (accountStatusFilter === "inactive" && (u.isActive || !u.hasLoginAccess)) return false;
@@ -786,7 +809,7 @@ function UserManagement({ initialTab = "users" }) {
 
       return true;
     });
-  }, [users, userSearch, accountStatusFilter, roleFilter, branchFilter, roles]);
+  }, [directoryUsers, onboardingUsers, userSearch, accountStatusFilter, roleFilter, branchFilter, roles]);
 
   // ── Dynamic Pagination for Users ──
   const totalFilteredUsers = filteredUsers.length;
@@ -1017,24 +1040,34 @@ function UserManagement({ initialTab = "users" }) {
             >
               <FaPlus size={11} /> Create Custom Role
             </Button>
-          ) : activeTab === "users" && (canCreateOnboarding || isOwnerOrSuperAdmin || currentUser?.priority === 1) ? (
+          ) : activeTab === "users" && (canCreateOnboarding || isOwnerOrSuperAdmin) ? (
             <div className="d-flex align-items-center gap-2 flex-wrap">
-              {(isOwnerOrSuperAdmin || currentUser?.priority === 1) && (
-                <Button
-                  variant="outline"
-                  className="d-inline-flex align-items-center gap-2"
-                  onClick={() => setShowFastTrackModal(true)}
-                >
-                  <FaUserShield size={12} /> Add Admin / HR
-                </Button>
+              {isOwnerOrSuperAdmin && (
+                <Dropdown align="end">
+                  <Dropdown.Toggle
+                    variant="outline-secondary"
+                    size="sm"
+                    id="members-more-actions"
+                    className="d-inline-flex align-items-center gap-1.5"
+                  >
+                    <LuEllipsis size={14} aria-hidden="true" />
+                    <span>More</span>
+                  </Dropdown.Toggle>
+                  <Dropdown.Menu>
+                    <Dropdown.Item onClick={() => setShowFastTrackModal(true)}>
+                      <FaUserShield size={12} className="me-2 text-primary" />
+                      Add Admin / HR
+                    </Dropdown.Item>
+                  </Dropdown.Menu>
+                </Dropdown>
               )}
               {canCreateOnboarding && (
                 <Button
                   variant="primary"
                   className="user-mgmt-header-onboard-btn"
-                  onClick={() => navigate("/hr-onboarding")}
+                  onClick={() => navigate("/hr-onboarding?start=1")}
                 >
-                  <FaPlus size={11} /> Onboard Member
+                  <FaPlus size={11} /> Add employee
                 </Button>
               )}
             </div>
@@ -1109,50 +1142,17 @@ function UserManagement({ initialTab = "users" }) {
 
           <Col xs={6} md={3}>
             <div
-              className={`user-mgmt-kpi-card user-mgmt-kpi-clickable ${accountStatusFilter === "no-account" ? "is-active" : ""}`}
+              className={`user-mgmt-kpi-card user-mgmt-kpi-clickable ${accountStatusFilter === "disabled" || accountStatusFilter === "inactive" || accountStatusFilter === "blocked" ? "is-active" : ""}`}
               role="button"
               tabIndex={0}
               onClick={() => {
-                setAccountStatusFilter("no-account");
+                setAccountStatusFilter("disabled");
                 setUserPage(1);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  setAccountStatusFilter("no-account");
-                  setUserPage(1);
-                }
-              }}
-            >
-              <div className="d-flex align-items-center gap-3">
-                <div className="user-mgmt-kpi-icon icon-provision">
-                  <FaUserPlus />
-                </div>
-                <div className="min-w-0">
-                  <div className="user-mgmt-kpi-val text-warning">{pendingProvisionCount}</div>
-                  <div className="user-mgmt-kpi-lbl">Need Provisioning</div>
-                </div>
-              </div>
-            </div>
-          </Col>
-
-          <Col xs={6} md={3}>
-            <div
-              className={`user-mgmt-kpi-card user-mgmt-kpi-clickable ${accountStatusFilter === "inactive" || accountStatusFilter === "blocked" ? "is-active" : ""}`}
-              role="button"
-              tabIndex={0}
-              onClick={() => {
-                setAccountStatusFilter(
-                  inactiveOnlyCount === 0 && blockedUsersCount > 0 ? "blocked" : "inactive"
-                );
-                setUserPage(1);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setAccountStatusFilter(
-                    inactiveOnlyCount === 0 && blockedUsersCount > 0 ? "blocked" : "inactive"
-                  );
+                  setAccountStatusFilter("disabled");
                   setUserPage(1);
                 }
               }}
@@ -1162,8 +1162,37 @@ function UserManagement({ initialTab = "users" }) {
                   <FaLock />
                 </div>
                 <div className="min-w-0">
-                  <div className="user-mgmt-kpi-val text-dark">{inactiveOrSuspendedCount}</div>
-                  <div className="user-mgmt-kpi-lbl">Inactive / Suspended</div>
+                  <div className="user-mgmt-kpi-val text-dark">{loginDisabledCount}</div>
+                  <div className="user-mgmt-kpi-lbl">Login disabled</div>
+                </div>
+              </div>
+            </div>
+          </Col>
+
+          <Col xs={6} md={3}>
+            <div
+              className={`user-mgmt-kpi-card user-mgmt-kpi-clickable ${accountStatusFilter === "notice" ? "is-active" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                setAccountStatusFilter("notice");
+                setUserPage(1);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setAccountStatusFilter("notice");
+                  setUserPage(1);
+                }
+              }}
+            >
+              <div className="d-flex align-items-center gap-3">
+                <div className="user-mgmt-kpi-icon icon-provision">
+                  <LuUserX size={16} aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="user-mgmt-kpi-val text-warning">{onNoticeCount}</div>
+                  <div className="user-mgmt-kpi-lbl">On notice</div>
                 </div>
               </div>
             </div>
@@ -1319,7 +1348,7 @@ function UserManagement({ initialTab = "users" }) {
                 </div>
                 <div className="min-w-0">
                   <div className="user-mgmt-kpi-val text-dark">{pendingProvisionCount}</div>
-                  <div className="user-mgmt-kpi-lbl">Need Provisioning</div>
+                  <div className="user-mgmt-kpi-lbl">Active Without Login</div>
                 </div>
               </div>
             </div>
@@ -1343,7 +1372,28 @@ function UserManagement({ initialTab = "users" }) {
 
       {/* ── Section 1: Employee Directory & Account Provisioning ── */}
       {activeTab === "users" && (
-        <Card className="user-mgmt-table-card border-0 shadow-sm overflow-hidden mb-4">
+        <>
+          {onboardingCount > 0 && (
+            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 px-3 py-2 mb-3 rounded-3 border bg-white">
+              <div className="d-flex align-items-center gap-2 small text-muted">
+                <LuClock size={14} className="text-warning flex-shrink-0" aria-hidden="true" />
+                <span>
+                  <strong className="text-dark">{onboardingCount}</strong>{" "}
+                  {onboardingCount === 1 ? "person is" : "people are"} still in onboarding
+                </span>
+                <span>·</span>
+                <button
+                  type="button"
+                  className="btn btn-link btn-sm p-0 fw-semibold text-decoration-none d-inline-flex align-items-center gap-1"
+                  onClick={() => navigate("/hr-onboarding")}
+                >
+                  <span>View in Onboarding</span>
+                  <LuArrowRight size={13} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+          <Card className="user-mgmt-table-card border-0 shadow-sm overflow-hidden mb-4">
           {/* Header & Filter Bar */}
           <div className="user-mgmt-filter-header">
             <div className="d-flex align-items-center flex-wrap gap-2">
@@ -1371,13 +1421,14 @@ function UserManagement({ initialTab = "users" }) {
                   setAccountStatusFilter(e.target.value);
                   setUserPage(1);
                 }}
-                placeholder="All Login Statuses"
+                placeholder="All Employees"
                 className="shadow-none user-mgmt-ctrl"
                 options={[
-                  { value: "active", label: "Active Logins Only" },
-                  { value: "no-account", label: "Need Provisioning (No Account)" },
-                  { value: "blocked", label: "Blocked / Locked" },
-                  { value: "inactive", label: "Inactive / Suspended" },
+                  { value: "active", label: "Active Logins" },
+                  { value: "disabled", label: "Login Disabled" },
+                  { value: "notice", label: "On Notice" },
+                  { value: "no-account", label: "No Login Yet" },
+                  { value: "onboarding", label: "In onboarding" },
                 ]}
               />
 
@@ -1504,17 +1555,25 @@ function UserManagement({ initialTab = "users" }) {
                     const branchBadgeLabel = pBranchCode ? `${pBranchName} · ${pBranchCode}` : pBranchName;
                     const fullName = `${u.firstName || ""} ${u.lastName || ""}`.trim() || "Employee";
                     const roleMeta = getEmployeeRoleMeta(u);
+                    const inOnboarding = isEmployeeInOnboarding(u);
+                    const handleRowOpen = () => {
+                      if (inOnboarding) {
+                        navigate(`/hr-onboarding/candidate/${encodeURIComponent(u._id || u.id)}`);
+                        return;
+                      }
+                      handleOpenMemberProfile(u);
+                    };
 
                     return (
                       <tr
                         key={u._id || u.id}
                         className="user-mgmt-row user-mgmt-row-clickable"
                         tabIndex={0}
-                        onClick={() => handleOpenMemberProfile(u)}
+                        onClick={handleRowOpen}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
-                            handleOpenMemberProfile(u);
+                            handleRowOpen();
                           }
                         }}
                       >
@@ -1593,38 +1652,61 @@ function UserManagement({ initialTab = "users" }) {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="user-mgmt-action-group">
-                            {canEditOnboardingOf(u) && (
+                            {inOnboarding ? (
                               <Button
+                                allowReadOnly
                                 size="sm"
                                 variant="outline"
-                                className="user-mgmt-action-btn user-mgmt-action-edit"
+                                className="user-mgmt-action-btn user-mgmt-action-manage"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  navigate(`/hr-onboarding?editId=${u._id || u.id}`);
+                                  navigate(`/hr-onboarding/candidate/${encodeURIComponent(u._id || u.id)}`);
                                 }}
                               >
-                                <FaEdit size={11} /> Edit
+                                Open onboarding
                               </Button>
-                            )}
-                            {action === "create" && (
-                              <Button size="sm" variant="primary" className="user-mgmt-action-btn user-mgmt-action-create"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenProvisionModal(u);
-                                }}
-                              >
-                                <FaUserPlus size={11} /> Create Account
-                              </Button>
-                            )}
-                            {action === "manage" && (
-                              <Button size="sm" variant="outline" className="user-mgmt-action-btn user-mgmt-action-manage"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenManageModal(u);
-                                }}
-                              >
-                                <FaCog size={11} /> Manage
-                              </Button>
+                            ) : (
+                              <>
+                                {canEditOnboardingOf(u) && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="user-mgmt-action-btn user-mgmt-action-edit"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      navigate(`/hr-onboarding?editId=${u._id || u.id}`);
+                                    }}
+                                  >
+                                    <FaEdit size={11} /> Edit
+                                  </Button>
+                                )}
+                                {action === "create" && (
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    className="user-mgmt-action-btn user-mgmt-action-create"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenProvisionModal(u);
+                                    }}
+                                  >
+                                    <FaUserPlus size={11} /> Give login
+                                  </Button>
+                                )}
+                                {action === "manage" && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="user-mgmt-action-btn user-mgmt-action-manage"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenManageModal(u);
+                                    }}
+                                  >
+                                    <FaCog size={11} /> Manage
+                                  </Button>
+                                )}
+                              </>
                             )}
                           </div>
                         </td>
@@ -1639,7 +1721,8 @@ function UserManagement({ initialTab = "users" }) {
 
           {/* Pagination */}
           {!loading && filteredUsers.length > 0 && renderUserPagination()}
-        </Card>
+          </Card>
+        </>
       )}
 
       {/* ── Section 2: Roles & Permissions Architecture ── */}
@@ -2057,6 +2140,16 @@ function UserManagement({ initialTab = "users" }) {
         setProvisionForm={setProvisionForm}
         assignableByPriority={assignableByPriority}
         modalLoading={accountModalLoading}
+        provisionError={provisionError}
+        provisionOnboardingId={provisionOnboardingId}
+        onOpenOnboarding={(onbId) => {
+          setShowProvisionModal(false);
+          navigate(
+            onbId
+              ? `/hr-onboarding/candidate/${encodeURIComponent(onbId)}`
+              : "/hr-onboarding"
+          );
+        }}
         onGeneratePassword={handleGenerateProvisionPassword}
         onCopyPassword={handleCopyProvisionPassword}
         onSubmit={handleProvisionSubmit}

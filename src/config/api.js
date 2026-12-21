@@ -349,6 +349,8 @@ export const apiError = (res, fallbackMessage = "Request failed") => {
   const err = new Error(message);
   err.status = res?.status;
   err.data = res?.data;
+  err.code = res?.data?.code;
+  err.onboardingId = res?.data?.onboardingId || null;
   err.mapped = mapped;
   err.blockers = res?.data?.blockers || null;
   err.requiredPermission = res?.data?.requiredPermission;

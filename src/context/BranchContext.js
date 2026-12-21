@@ -38,7 +38,7 @@ export const BranchProvider = ({ children }) => {
   const userId = user?._id || user?.id || user?.email || null;
   const orgLoadedForRef = useRef(null);
   const branchesLoadedForRef = useRef(null);
-  const isOwner = user?.roleCode === "OWNER" || user?.priority === 1;
+  const isOwner = user?.isOwner === true || String(user?.roleCode || "").toUpperCase() === "OWNER";
   // Authoritative scope from backend context
   const accessLevel = isOwner ? "ORGANIZATION" : (authAccessLevel || "BRANCH");
 

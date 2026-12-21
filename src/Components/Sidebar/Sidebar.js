@@ -41,17 +41,25 @@ import {
   MdApproval,
   MdHistory,
   MdVpnKey,
+  MdExitToApp,
+  MdHowToReg,
+  MdManageAccounts,
 } from 'react-icons/md';
 import { useSelector } from 'react-redux';
 import { selectAuthUser, selectAuthMenus, selectAuthPermissions } from '../../redux/slices/authSlice';
+import { selectPipelineList, selectPipelineStatus } from '../../redux/slices/onboardingSlice';
+import { resolveOnboardingStage } from '../../utils/onboardingStage';
 import {
   buildAccessContext,
   canSeeNavItem,
   canSeeSection,
+  canUseApprovalInbox,
   SECTION_NAV_ITEMS,
 } from '../../config/accessRules';
 import { useBranch } from '../../context/BranchContext';
 import { SAAS_NAME, resolveMediaUrl } from '../../config/brand';
+import { fetchPendingApprovalLeavesApi } from '../../Api/leave/leave';
+import { getPendingApprovals } from '../../services/approvalWorkflowService';
 import './Sidebar.css';
 
 /* ==========================================================================
@@ -89,8 +97,8 @@ const NAV_SECTIONS = {
         items: [
           { name: 'Dashboard Overview', path: '/dashboard', icon: MdDashboard, exact: true },
           { name: 'Daily Attendance', path: '/attendance', icon: MdAccessTime },
-          { name: 'Leave Requests', path: '/leave', icon: MdEventAvailable },
           { name: 'Projects & Tasks', path: '/projects', icon: MdWork },
+          { name: 'My Account', path: '/my-account', icon: MdManageAccounts },
         ],
       },
     ],
@@ -147,7 +155,7 @@ const NAV_SECTIONS = {
         header: 'WORKFORCE',
         items: [
           { name: 'Role Management', path: '/roles', icon: MdAdminPanelSettings },
-          { name: 'HR Onboarding', path: '/hr-onboarding', icon: MdPersonAdd },
+          { name: 'Onboarding', path: '/hr-onboarding', icon: MdPersonAdd },
           { name: 'Members & Staff', path: '/people', icon: MdPeople },
           { name: 'Teams', path: '/people/teams', icon: MdGroups },
           { name: 'Reporting Hierarchy', path: '/people/hierarchy', icon: MdAccountTree },
@@ -184,8 +192,18 @@ const NAV_SECTIONS = {
       {
         header: 'LEAVE & HOLIDAYS',
         items: [
-          { name: 'Leave Requests', path: '/leave', icon: MdEventAvailable },
+          { name: 'My Leave', path: '/leave', icon: MdEventAvailable },
+          { name: 'Leave Approvals', path: '/leave/approvals', icon: MdApproval },
+          { name: 'Leave Calendar', path: '/leave/calendar', icon: MdDateRange },
+          { name: 'Company Leaves', path: '/leave/all', icon: MdGroups },
           { name: 'Holiday List', path: '/attendance?tab=holiday_list', icon: MdEventNote },
+        ],
+      },
+      {
+        header: 'RESIGNATION',
+        items: [
+          { name: 'My Resignation', path: '/my-resignation', icon: MdExitToApp },
+          { name: 'Resignation Approvals', path: '/resignation-approvals', icon: MdHowToReg },
         ],
       },
     ],
@@ -295,7 +313,13 @@ const ROUTE_ICON_MAP = {
   '/attendance?tab=regularization': MdRule,
   '/attendance?tab=overtime': MdMoreTime,
   '/leave': MdEventAvailable,
+  '/leave/approvals': MdApproval,
+  '/leave/calendar': MdDateRange,
+  '/leave/all': MdGroups,
   '/attendance?tab=holiday_list': MdEventNote,
+  '/my-resignation': MdExitToApp,
+  '/my-account': MdManageAccounts,
+  '/resignation-approvals': MdHowToReg,
   '/projects': MdWork,
   '/projects/tasks': MdChecklist,
   '/tasks': MdChecklist,
@@ -354,7 +378,7 @@ const getSectionFromPath = (pathname) => {
   // 2. organization: /organisation (and /organisation/branches, /organisation/departments, etc.)
   if (pathname === '/organisation' || pathname.startsWith('/organisation/branches') || pathname.startsWith('/organisation/departments') || pathname.startsWith('/organisation/designations') || pathname.startsWith('/organisation/job-grades') || pathname.startsWith('/organisation/work-calendars') || pathname.startsWith('/organisation/shifts') || pathname.startsWith('/organisation/holidays') || pathname.startsWith('/organisation/holiday-calendars') || pathname.startsWith('/organisation/leave-settings') || pathname.startsWith('/organisation/cost-centers') || pathname.startsWith('/organisation/financial-years')) return 'organization';
   // 3. attendance: /attendance, /leave
-  if (pathname === '/attendance' || pathname === '/leave') return 'time';
+  if (pathname === '/attendance' || pathname.startsWith('/leave') || pathname === '/my-resignation' || pathname === '/resignation-approvals') return 'time';
   // 4. projects: /projects, /tasks
   if (pathname.startsWith('/projects') || pathname === '/tasks') return 'project';
   // 5. finance: /payslip, /epfo, /mis, /reimbursement, /finance
@@ -376,7 +400,85 @@ export default function Sidebar({
   const user = useSelector(selectAuthUser);
   const menus = useSelector(selectAuthMenus);
   const permissions = useSelector(selectAuthPermissions);
+  const pipelineList = useSelector(selectPipelineList);
+  const pipelineStatus = useSelector(selectPipelineStatus);
   const access = useMemo(() => buildAccessContext(user, menus, permissions), [user, menus, permissions]);
+  const [pendingLeaveCount, setPendingLeaveCount] = useState(0);
+  const [pendingResignationCount, setPendingResignationCount] = useState(0);
+
+  const openOnboardingCount = useMemo(() => {
+    if (pipelineStatus !== 'succeeded' || !Array.isArray(pipelineList)) return 0;
+    return pipelineList.reduce((count, item) => {
+      const emp = item?.employeeId && typeof item.employeeId === 'object' ? item.employeeId : {};
+      const stage = resolveOnboardingStage({
+        status: item?.status,
+        lifecycleStatus: emp?.lifecycleStatus,
+        mandatorySectionsPassed:
+          typeof item?.mandatorySectionsPassed === 'boolean'
+            ? item.mandatorySectionsPassed
+            : undefined,
+        mandatoryValidCount: item?.mandatoryValidCount ?? 0,
+        mandatoryTotalCount: item?.mandatoryTotalCount ?? 0,
+        validationPassed: Boolean(item?.validationPassed),
+        checklistCompletedCount: item?.checklistCompletedCount ?? 0,
+        checklistTotalCount: item?.checklistTotalCount ?? 0,
+        requireHrChecklistBeforeComplete: item?.requireHrChecklistBeforeComplete !== false,
+        hasLogin: Boolean(item?.hasLogin ?? emp?.hasLoginAccess),
+        isFastTrack: Boolean(item?.isFastTrack ?? emp?.isFastTrack),
+      });
+      return stage.stageKey !== 'COMPLETED' ? count + 1 : count;
+    }, 0);
+  }, [pipelineList, pipelineStatus]);
+
+  useEffect(() => {
+    const canViewPending =
+      access.isOwner ||
+      access.isPlatform ||
+      permissions.some((permission) =>
+        ['leave.approve', 'leave.reject'].includes(String(permission).toLowerCase())
+      );
+    if (!canViewPending) {
+      setPendingLeaveCount(0);
+      return undefined;
+    }
+
+    let active = true;
+    fetchPendingApprovalLeavesApi()
+      .then((response) => {
+        if (active) setPendingLeaveCount(Array.isArray(response?.data) ? response.data.length : 0);
+      })
+      .catch((error) => {
+        console.warn('Could not load pending leave count:', error.message);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [access.isOwner, access.isPlatform, permissions, user?.id]);
+
+  // Pending resignation decisions routed to this person (badge on the menu).
+  const canApproveResignations = canUseApprovalInbox(access) && !access.isPlatform;
+  useEffect(() => {
+    if (!canApproveResignations) {
+      setPendingResignationCount(0);
+      return undefined;
+    }
+    let active = true;
+    const load = () =>
+      getPendingApprovals()
+        .then((response) => {
+          const list = Array.isArray(response?.data) ? response.data : response?.data?.data || [];
+          const count = list.filter((r) => String(r?.module || '').toUpperCase() === 'RESIGNATION').length;
+          if (active) setPendingResignationCount(count);
+        })
+        .catch(() => {});
+    load();
+    window.addEventListener('teamhub:approvals-updated', load);
+    return () => {
+      active = false;
+      window.removeEventListener('teamhub:approvals-updated', load);
+    };
+  }, [canApproveResignations, user?.id, location.pathname]);
 
   // Active top-nav section
   const [activeSection, setActiveSection] = useState(() => getSectionFromPath(location.pathname));
@@ -572,12 +674,20 @@ export default function Sidebar({
             exact: item.exact,
             tabKey: item.tabKey,
             isPlatformOnly: item.isPlatformOnly,
+            badge:
+              item.path === '/hr-onboarding' && openOnboardingCount > 0
+                ? openOnboardingCount
+                : item.path === '/leave/approvals' && pendingLeaveCount > 0
+                  ? pendingLeaveCount
+                : item.path === '/resignation-approvals' && pendingResignationCount > 0
+                  ? pendingResignationCount
+                : item.badge || null,
           });
         }
       });
     });
     return links;
-  }, [visibleGroups]);
+  }, [visibleGroups, openOnboardingCount, pendingLeaveCount, pendingResignationCount]);
 
   const isLinkActive = (link) => {
     const [rawTargetPath, rawTargetSearch = ''] = String(link.path || '').split('?');
@@ -797,6 +907,9 @@ export default function Sidebar({
                   <IconComponent size={18} />
                 </span>
                 <span className="th-sb-link-text">{link.name}</span>
+                {link.badge ? (
+                  <span className="th-sb-link-badge">{link.badge}</span>
+                ) : null}
               </Link>
             </li>
           );

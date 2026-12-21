@@ -1,0 +1,19 @@
+/* My Account tabs: underline style matching the Lifecycle / Approvals tabs. */
+.my-account-tabs {
+  border-bottom: 1px solid var(--c-border, rgba(0, 0, 0, 0.08));
+}
+
+.my-account-tabs .nav-link {
+  color: var(--c-text-2, #77736b);
+  font-weight: 600;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 0.75rem 1.25rem;
+  background: transparent;
+}
+
+.my-account-tabs .nav-link.active {
+  color: var(--c-text, #1f2937);
+  border-bottom-color: currentColor;
+  background: transparent;
+}

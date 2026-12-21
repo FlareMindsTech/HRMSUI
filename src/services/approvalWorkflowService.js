@@ -22,6 +22,23 @@ export const getWorkflows = async (params = {}) => {
   return res.data;
 };
 
+export const getWorkflowPreviewEmployees = async (params = {}) => {
+  const res = await apiFetch(`/approval-workflow/employees${buildQuery(params)}`, {
+    method: "GET",
+  });
+  if (!res.ok) throw apiError(res, "Failed to fetch employees for workflow preview.");
+  return res.data;
+};
+
+export const previewWorkflowForEmployee = async (workflowId, employeeId) => {
+  const query = buildQuery({ employeeId });
+  const res = await apiFetch(`/approval-workflows/${encodeURIComponent(workflowId)}/preview${query}`, {
+    method: "GET",
+  });
+  if (!res.ok) throw apiError(res, "Failed to preview workflow approvers.");
+  return res.data;
+};
+
 export const deleteWorkflow = async (id) => {
   const res = await apiFetch(`/approval-workflow/workflows/${id}`, {
     method: "DELETE",
@@ -50,6 +67,8 @@ export const processApprovalAction = async (payload) => {
 const approvalWorkflowService = {
   configureWorkflow,
   getWorkflows,
+  getWorkflowPreviewEmployees,
+  previewWorkflowForEmployee,
   deleteWorkflow,
   getPendingApprovals,
   processApprovalAction,

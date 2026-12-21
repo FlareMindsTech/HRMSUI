@@ -16,6 +16,14 @@ export const fetchPendingApprovalLeavesApi = async () => {
   return result.data;
 };
 
+export const fetchLeavesDecidedByMeApi = async () => {
+  const result = await apiFetch("/leave/decided-by-me", { method: "GET" });
+  if (!result.ok) {
+    throw apiError(result, "Failed to load leave decisions.");
+  }
+  return result.data;
+};
+
 /**
  * Submit a new leave application.
  * @param {{ leaveTypeId: string, startDate: string, endDate: string, isHalfDay?: boolean, halfDayPeriod?: string, reason: string }} leaveData

@@ -15,7 +15,6 @@ import {
   FaCalendarAlt,
   FaUmbrellaBeach,
   FaCog,
-  FaCheckCircle,
   FaBolt,
   FaPlus,
   FaCrown,
@@ -24,7 +23,7 @@ import {
   FaUsers,
   FaNetworkWired,
 } from "react-icons/fa";
-import { LuPencil } from "react-icons/lu";
+import { LuPencil, LuCopy, LuCheck, LuMapPin, LuCalendar, LuGlobe, LuBriefcase } from "react-icons/lu";
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthUser, useHasPermission } from '../../redux/slices/authSlice';
 import { formatFinancialYearPeriod } from '../../utils/employeeDisplay';
@@ -330,9 +329,13 @@ function Organisation() {
     }
   };
 
+  const [copiedCode, setCopiedCode] = useState(false);
+
   const copyToClipboard = (text, fieldName) => {
     if (!text) return;
     navigator.clipboard.writeText(text);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 1800);
     if (fieldName) {
       toast.success("Copied to clipboard", `${fieldName} copied successfully.`);
     }
@@ -354,6 +357,21 @@ function Organisation() {
       .slice(0, 2)
       .join("")
       .toUpperCase();
+  }, [currentOrg]);
+
+  const overviewProfileReadiness = useMemo(() => {
+    if (!currentOrg) return 0;
+    const checks = [
+      Boolean(getStr(currentOrg.organizationName || currentOrg.displayName)),
+      Boolean(getStr(currentOrg.organizationCode)),
+      Boolean(getStr(currentOrg.email)),
+      Boolean(getStr(currentOrg.phone)),
+      Boolean(getStr(currentOrg.address) && getStr(currentOrg.city)),
+      Boolean(getStr(currentOrg.pan || currentOrg.panNumber || currentOrg.panNo)),
+      Boolean(getStr(currentOrg.gstin || currentOrg.gstNo || currentOrg.gstNumber || currentOrg.gst)),
+      Boolean(getStr(currentOrg.logo)),
+    ];
+    return Math.round((checks.filter(Boolean).length / checks.length) * 100);
   }, [currentOrg]);
 
   const renderActiveSection = () => {
@@ -525,98 +543,167 @@ function Organisation() {
     </Dropdown>
   );
 
-  const overviewMetaParts = orgData
-    ? [
-        getStr(orgData.organizationCode) ? `Code: ${getStr(orgData.organizationCode)}` : null,
-        getStr(orgData.industry) || null,
-        [getStr(orgData.city), getStr(orgData.country)].filter(Boolean).join(", ") || null,
-        `FY ${formatFinancialYearPeriod(getStr(orgData.financialYearStart, "04-01"))}`,
-        getStr(orgData.currency) || null,
-        getStr(orgData.timeZone, "Asia/Kolkata"),
-      ].filter(Boolean)
-    : [];
-
   return (
-    <PageShell className="org-dashboard-container">
-      {isMasterWorkspaceView ? null : (
+    <PageShell className={`org-dashboard-container ${isMasterWorkspaceView ? "" : "org-exec-shell"}`.trim()}>
+      {isMasterWorkspaceView ? null : activeTab === "subscription" ? (
         <PageHeader
           className="mb-4"
-          icon={
-            orgData && resolveMediaUrl(getStr(orgData.logo)) ? (
-              <img
-                key={resolveMediaUrl(getStr(orgData.logo))}
-                src={resolveMediaUrl(getStr(orgData.logo))}
-                alt="Organization logo"
-                style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 10 }}
-                onError={(e) => {
-                  e.currentTarget.style.display = "none";
-                }}
-              />
-            ) : (
-              <span className="fw-bold" style={{ fontSize: 15, color: "#0F172A" }}>{orgInitials}</span>
-            )
-          }
-          title={
-            activeTab === "subscription"
-              ? "Subscription & Plan"
-              : getStr(orgData?.displayName || orgData?.organizationName, "Enterprise Organization")
-          }
-          badge={
-            orgData && activeTab !== "subscription" ? (
-              <div className="d-inline-flex align-items-center gap-2 flex-wrap">
-                <span className="org-verified-badge" title="Active organization account">
-                  <FaCheckCircle className="org-hero-check-badge text-success" /> Active account
-                </span>
-                {getStr(orgData.organizationType) && (
-                  <span className="org-hero-pill-entity">
-                    {getStr(orgData.organizationType).replace(/_/g, " ")}
-                  </span>
-                )}
-                {!isOwnerUser && assignedBranchName ? (
-                  <span className="org-hero-pill-entity" title={assignedBranchCity || undefined}>
-                    {assignedBranchName}{assignedBranchCode ? ` (${assignedBranchCode})` : ""}
-                  </span>
-                ) : isOwnerUser ? (
-                  <span className="org-hero-pill-entity">All Branches</span>
-                ) : null}
-              </div>
-            ) : null
-          }
-          subtitle={
-            activeTab === "subscription"
-              ? "Manage active billing plan, seats, and workspace entitlements."
-              : overviewMetaParts.length > 0
-                ? overviewMetaParts.join(" · ")
-                : "Organization profile, corporate identity, compliance, and workforce metrics."
-          }
-          actions={
-            <div className="d-flex align-items-center gap-2 flex-wrap">
-              {canEdit && activeTab !== "subscription" && orgData && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="org-overview-edit-profile-btn"
-                  onClick={() => handleTabSelect("edit-profile")}
-                >
-                  <LuPencil size={14} aria-hidden="true" />
-                  <span>Edit Profile</span>
-                </Button>
-              )}
-              {orgData && getStr(orgData.organizationCode) && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-secondary"
-                  style={{ height: 36, borderRadius: 8, fontSize: 12.5, fontWeight: 600 }}
-                  onClick={() => copyToClipboard(getStr(orgData.organizationCode), "Organization Code")}
-                  title="Copy Organization Code"
-                >
-                  Copy Code
-                </button>
-              )}
-              {quickActionsMenu(false)}
-            </div>
-          }
+          icon={<FaCrown size={20} />}
+          title="Subscription & Plan"
+          subtitle="Manage active billing plan, seats, and workspace entitlements."
+          actions={quickActionsMenu(false)}
         />
+      ) : (
+        <section className="org-exec-hero mb-3" aria-label="Organization Headquarters Overview">
+          {/* Subtle architectural geometric pattern (theme-neutral slate) */}
+          <svg className="org-exec-hero-pattern" viewBox="0 0 600 220" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+            <defs>
+              <pattern id="org-exec-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+                <path d="M 28 0 L 0 0 0 28" fill="none" stroke="rgba(255, 255, 255, 0.06)" strokeWidth="1" />
+              </pattern>
+            </defs>
+            <rect width="600" height="220" fill="url(#org-exec-grid)" />
+            <circle cx="520" cy="40" r="140" fill="rgba(255, 255, 255, 0.035)" />
+            <circle cx="440" cy="180" r="95" fill="rgba(255, 255, 255, 0.025)" />
+          </svg>
+
+          <div className="org-exec-hero-inner">
+            <div className="org-exec-identity">
+              {/* Modern Architectural Organization Crest / Logo */}
+              <div className="org-exec-crest-wrap">
+                {orgData && resolveMediaUrl(getStr(orgData.logo)) ? (
+                  <img
+                    key={resolveMediaUrl(getStr(orgData.logo))}
+                    src={resolveMediaUrl(getStr(orgData.logo))}
+                    alt="Organization logo"
+                    className="org-exec-crest-img"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                      if (e.currentTarget.nextElementSibling) {
+                        e.currentTarget.nextElementSibling.style.display = "flex";
+                      }
+                    }}
+                  />
+                ) : null}
+                <div
+                  className="org-exec-crest-emblem"
+                  style={{ display: orgData && resolveMediaUrl(getStr(orgData.logo)) ? "none" : "flex" }}
+                >
+                  <svg className="org-exec-crest-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                    <path
+                      d="M32 4L56 17.5V46.5L32 60L8 46.5V17.5L32 4Z"
+                      fill="rgba(255, 255, 255, 0.08)"
+                      stroke="rgba(255, 255, 255, 0.45)"
+                      strokeWidth="1.6"
+                    />
+                    <path
+                      d="M32 10L50 20.5V43.5L32 54L14 43.5V20.5L32 10Z"
+                      stroke="rgba(255, 255, 255, 0.2)"
+                      strokeWidth="1"
+                    />
+                  </svg>
+                  <span className="org-exec-crest-initials">{orgInitials}</span>
+                </div>
+                <span className="org-exec-crest-pulse" title="Verified Organization Active" />
+              </div>
+
+              {/* Brand Headline & Architectural Metadata */}
+              <div className="min-w-0 flex-grow-1">
+                <div className="org-exec-eyebrow-row">
+                  <span className="org-exec-eyebrow">Organization HQ</span>
+                  {orgData && (
+                    <span className="org-exec-status-badge">
+                      <span className="org-exec-status-dot" />
+                      Active Account
+                    </span>
+                  )}
+                  {orgData && getStr(orgData.organizationType) && (
+                    <span className="org-exec-entity-chip">
+                      {getStr(orgData.organizationType).replace(/_/g, " ")}
+                    </span>
+                  )}
+                  {!isOwnerUser && assignedBranchName ? (
+                    <span className="org-exec-scope-chip" title={assignedBranchCity || undefined}>
+                      {assignedBranchName}{assignedBranchCode ? ` (${assignedBranchCode})` : ""}
+                    </span>
+                  ) : isOwnerUser && orgData ? (
+                    <span className="org-exec-scope-chip">All Branches</span>
+                  ) : null}
+                </div>
+
+                <h1 className="org-exec-title">
+                  {getStr(orgData?.displayName || orgData?.organizationName, "Enterprise Organization")}
+                </h1>
+
+                {orgData && (
+                  <div className="org-exec-meta-strip">
+                    {getStr(orgData.organizationCode) && (
+                      <button
+                        type="button"
+                        className="org-exec-meta-chip org-exec-copy-chip"
+                        onClick={() => copyToClipboard(getStr(orgData.organizationCode), "Organization Code")}
+                        title="Click to copy Organization Code"
+                      >
+                        <span className="font-monospace fw-bold">{getStr(orgData.organizationCode)}</span>
+                        {copiedCode ? <LuCheck size={12} /> : <LuCopy size={12} />}
+                      </button>
+                    )}
+                    {getStr(orgData.industry) && (
+                      <span className="org-exec-meta-chip">
+                        <LuBriefcase size={13} aria-hidden="true" />
+                        <span>{getStr(orgData.industry)}</span>
+                      </span>
+                    )}
+                    {[getStr(orgData.city), getStr(orgData.country)].filter(Boolean).join(", ") && (
+                      <span className="org-exec-meta-chip">
+                        <LuMapPin size={13} aria-hidden="true" />
+                        <span>{[getStr(orgData.city), getStr(orgData.country)].filter(Boolean).join(", ")}</span>
+                      </span>
+                    )}
+                    <span className="org-exec-meta-chip">
+                      <LuCalendar size={13} aria-hidden="true" />
+                      <span>FY {formatFinancialYearPeriod(getStr(orgData.financialYearStart, "04-01"))}</span>
+                    </span>
+                    <span className="org-exec-meta-chip">
+                      <LuGlobe size={13} aria-hidden="true" />
+                      <span>{[getStr(orgData.currency), getStr(orgData.timeZone, "Asia/Kolkata")].filter(Boolean).join(" · ")}</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right Executive Dock: Readiness + Primary CTAs */}
+            <div className="org-exec-actions-dock">
+              {orgData && (
+                <div className="org-exec-readiness-box" title="Company profile completeness">
+                  <div className="org-exec-readiness-meta">
+                    <span className="org-exec-readiness-label">Profile Readiness</span>
+                    <span className="org-exec-readiness-pct">{overviewProfileReadiness}%</span>
+                  </div>
+                  <div className="org-exec-readiness-track">
+                    <div className="org-exec-readiness-fill" style={{ width: `${overviewProfileReadiness}%` }} />
+                  </div>
+                </div>
+              )}
+
+              <div className="d-flex align-items-center gap-2 flex-wrap justify-content-end">
+                {canEdit && orgData && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="org-exec-edit-btn d-inline-flex align-items-center gap-2"
+                    onClick={() => handleTabSelect("edit-profile")}
+                  >
+                    <LuPencil size={14} className="me-1" aria-hidden="true" />
+                    <span>Edit Profile</span>
+                  </Button>
+                )}
+                {quickActionsMenu(false)}
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       {/* ── ACTIVE MODULE VIEWPORT ── */}

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { Form, InputGroup, Row, Col } from "react-bootstrap";
+import { Alert, Form, InputGroup, Row, Col } from "react-bootstrap";
 import {
   FaUserPlus,
   FaCog,
@@ -37,6 +37,9 @@ export function ProvisionAccountModal({
   setProvisionForm,
   assignableByPriority = [],
   modalLoading = false,
+  provisionError = "",
+  provisionOnboardingId = null,
+  onOpenOnboarding = null,
   onGeneratePassword,
   onCopyPassword,
   onSubmit,
@@ -60,6 +63,23 @@ export function ProvisionAccountModal({
       </Modal.Header>
       <Form onSubmit={onSubmit}>
         <Modal.Body className="rw-body">
+          {provisionError && (
+            <Alert variant="warning" className="py-2 px-3 small mb-3">
+              <div>{provisionError}</div>
+              {provisionOnboardingId && onOpenOnboarding && (
+                <div className="mt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onOpenOnboarding(provisionOnboardingId)}
+                  >
+                    Open onboarding
+                  </Button>
+                </div>
+              )}
+            </Alert>
+          )}
           <div className="rw-user-card">
             <div className="rw-user-avatar">
               {getInitials(provisioningUser?.firstName, provisioningUser?.lastName)}

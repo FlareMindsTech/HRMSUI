@@ -13,6 +13,13 @@ export const submitResignation = async (payload) => {
   return res.data;
 };
 
+/** The signed-in employee's own latest resignation (or null) + notice policy. */
+export const getMyResignation = async () => {
+  const res = await apiFetch("/resignation/my", { method: "GET" });
+  if (!res.ok) throw apiError(res, "Failed to load your resignation.");
+  return res.data;
+};
+
 export const withdrawResignation = async (id, reason = "") => {
   const res = await apiFetch(`/resignation/withdraw/${id}`, {
     method: "PUT",
@@ -41,6 +48,7 @@ export const updateExitDetails = async (id, payload) => {
 
 const resignationService = {
   submitResignation,
+  getMyResignation,
   withdrawResignation,
   getAllResignations,
   updateExitDetails,

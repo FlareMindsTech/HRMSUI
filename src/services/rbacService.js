@@ -248,7 +248,7 @@ export const minCreatablePriority = (actor) => {
 export const validateRolePayload = (actor, { roleName, priority, permissionCodes = [] }) => {
   if (!roleName?.trim()) return "Role name is required.";
   const min = minCreatablePriority(actor);
-  if ((priority ?? 99) < min) return `Your authority allows priority ${min} and above only.`;
+  if ((priority ?? 99) < min) return `Your seniority allows assigning roles ranked ${min} or higher only.`;
   if (isReservedRoleCode(roleName)) return "Role name contains a reserved word (ADMIN, OWNER, SAAS, PLATFORM, SUPER).";
   if (permissionCodes.includes("*") || permissionCodes.some((c) => String(c).startsWith("platform.")))
     return "Platform (*) permissions require platform admin.";

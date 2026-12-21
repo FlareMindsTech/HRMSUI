@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
-import { Button, Form, InputGroup } from "react-bootstrap";
+import {
+  Alert,
+  Button,
+  Form,
+  InputGroup,
+  OverlayTrigger,
+  Tooltip,
+} from "react-bootstrap";
 import {
   FaArrowLeft,
   FaBuilding,
@@ -10,6 +17,7 @@ import {
   FaCodeBranch,
   FaCog,
   FaKey,
+  FaQuestionCircle,
   FaSave,
   FaSearch,
   FaShieldAlt,
@@ -46,25 +54,36 @@ import "./RoleBuilder.css";
 const ACCESS_LEVEL_OPTIONS = [
   {
     value: "BRANCH",
-    label: "Assigned Branch Only",
-    helper: "Restricted strictly to the branch assigned to the user.",
+    label: "Own branch only",
+    helper: "Which branches' employees and records this role can see.",
   },
   {
     value: "ORGANIZATION",
-    label: "All Branches (Organization-Wide)",
-    helper: "Can view and manage records across every branch in the company.",
+    label: "All branches",
+    helper: "Which branches' employees and records this role can see.",
   },
 ];
 
-// ── Plain-English labels for authority levels ──────────────────────
+// ── Plain-English labels for seniority ranks ───────────────────────
 
 const PRIORITY_LABELS = {
-  0: "Level 0 — Platform",
-  1: "Level 1 — Owner / Super Admin",
-  2: "Level 2 — Branch / Department Manager",
-  3: "Level 3 — Team Lead / Supervisor",
-  4: "Level 4 — Standard Staff / Specialist",
+  0: "0 — Platform",
+  1: "1 — Owner",
+  2: "2 — Admin",
+  3: "3 — Manager / HR",
+  4: "4 — Staff",
 };
+
+const ConceptHelp = ({ id, label, children }) => (
+  <OverlayTrigger
+    placement="top"
+    overlay={<Tooltip id={id}>{children}</Tooltip>}
+  >
+    <span className="role-builder-help-icon" tabIndex={0} aria-label={label}>
+      <FaQuestionCircle aria-hidden="true" />
+    </span>
+  </OverlayTrigger>
+);
 
 // ── Plain-English titles for menu codes ────────────────────────────
 
@@ -164,8 +183,7 @@ const ACTION_META = {
     label: "Approve",
     title: "Approve requests",
     className: "is-approve",
-    description:
-      "Can review and approve requests raised by lower-level roles.",
+    description: "Can approve requests that are routed to them by an approval workflow.",
   },
   manage: {
     label: "Manage",
@@ -383,7 +401,8 @@ const RoleBuilder = ({ mode = "create" }) => {
   const [moduleSearch, setModuleSearch] = useState("");
   const [actionSearch, setActionSearch] = useState("");
 
-  const isPlatformCreator = (currentUser?.priority ?? 99) <= 0;
+  const isPlatformCreator =
+    currentUser?.isPlatformAdmin === true || currentUser?.scope === "PLATFORM";
 
   const scopedMenus = useMemo(
     () => scopeRoleMenus(menus || [], isPlatformCreator),
@@ -497,6 +516,14 @@ const RoleBuilder = ({ mode = "create" }) => {
 
   const selectedMenuIds = roleForm.selectedMenuIds;
   const selectedPermissionCodes = roleForm.selectedPermissionCodes;
+  const enabledModuleCount = scopedMenus.filter((menu) => {
+    const linkedPermissions = grantablePermissions(
+      menuModules[menuIdOf(menu)] || []
+    );
+    return linkedPermissions.some((permission) =>
+      selectedPermissionCodes.includes(permission.permissionCode)
+    );
+  }).length;
 
   // ── Derived module/action state ──────────────────────────────────
   const normalizedModuleSearch = moduleSearch.trim().toLowerCase();
@@ -587,7 +614,7 @@ const RoleBuilder = ({ mode = "create" }) => {
       .sort((a, b) => a - b)
       .map((level) => ({
         value: level,
-        label: PRIORITY_LABELS[level] || `Level ${level} — Custom Role`,
+        label: PRIORITY_LABELS[level] || `Custom rank ${level}`,
       }));
   }, [minPriority, mode, originalPriority, roleForm.priority]);
 
@@ -720,23 +747,23 @@ const RoleBuilder = ({ mode = "create" }) => {
 
     // In edit mode an existing role may keep its current priority even when
     // that priority sits above the editor's creatable range.
-    const authorityOnlyIssue = String(preflight || "").startsWith(
-      "Your authority allows priority"
+    const seniorityOnlyIssue = String(preflight || "").startsWith(
+      "Your seniority allows assigning roles ranked"
     );
     const keepingOriginalPriority =
       mode === "edit" &&
       originalPriority !== null &&
       roleForm.priority === originalPriority;
 
-    if (preflight && !(authorityOnlyIssue && keepingOriginalPriority)) {
+    if (preflight && !(seniorityOnlyIssue && keepingOriginalPriority)) {
       toast.warning("Role validation", preflight);
       return;
     }
 
     if (priorityBlocked) {
       toast.warning(
-        "Authority limit",
-        `Your authority allows priority ${minPriority} and above only.`
+        "Seniority limit",
+        `Your seniority allows assigning roles ranked ${minPriority} or higher only.`
       );
       return;
     }
@@ -847,8 +874,8 @@ const RoleBuilder = ({ mode = "create" }) => {
         </div>
 
         <span className="role-builder-summary-pill">
-          {selectedMenuIds.length} Modules · {selectedPermissionCodes.length}{" "}
-          Permissions Selected
+          {enabledModuleCount} Modules · {selectedPermissionCodes.length}{" "}
+          Permissions
         </span>
 
         <div className="role-builder-top-actions">
@@ -872,6 +899,11 @@ const RoleBuilder = ({ mode = "create" }) => {
           </Button>
         </div>
       </div>
+
+      <Alert variant="info" className="role-builder-info-panel">
+        A role = what someone can do (permissions) + which branches they can
+        see (data access). Seniority only controls who can assign this role.
+      </Alert>
 
       {/* Section 1 — role identity and data scope */}
       <section className="role-builder-card">
@@ -901,7 +933,13 @@ const RoleBuilder = ({ mode = "create" }) => {
 
           <Form.Group className="role-builder-field role-builder-field--scope">
             <Form.Label className="role-builder-label">
-              Data &amp; Branch Visibility
+              Data access{" "}
+              <ConceptHelp
+                id="role-builder-data-access-help"
+                label="About data access"
+              >
+                Which branches' employees and records this role can see.
+              </ConceptHelp>
             </Form.Label>
             <Form.Select
               className="role-builder-input"
@@ -922,7 +960,14 @@ const RoleBuilder = ({ mode = "create" }) => {
 
           <Form.Group className="role-builder-field role-builder-field--priority">
             <Form.Label className="role-builder-label">
-              Authority Level
+              Seniority{" "}
+              <ConceptHelp
+                id="role-builder-seniority-help"
+                label="About seniority"
+              >
+                Used only to decide who can give this role to others. Someone
+                can only assign roles with lower seniority than their own.
+              </ConceptHelp>
             </Form.Label>
             <Form.Select
               className="role-builder-input"
@@ -943,10 +988,9 @@ const RoleBuilder = ({ mode = "create" }) => {
                 priorityBlocked ? " is-warning" : ""
               }`}
             >
-              Higher-level roles can review and approve requests from
-              lower-level roles.
+              Used only to decide who can assign this role.
               {priorityBlocked
-                ? ` Your authority allows priority ${minPriority} and above only.`
+                ? ` Your seniority allows assigning roles ranked ${minPriority} or higher only.`
                 : ""}
             </div>
           </Form.Group>
@@ -1031,7 +1075,6 @@ const RoleBuilder = ({ mode = "create" }) => {
             >
               {visibleMenus.map((menu) => {
                 const menuId = menuIdOf(menu);
-                const isChecked = selectedMenuIds.includes(menuId);
                 const isFocused = activeFocusMenuId === menuId;
                 const linkedPermissions = grantablePermissions(
                   menuModules[menuId] || []
@@ -1040,6 +1083,7 @@ const RoleBuilder = ({ mode = "create" }) => {
                   selectedPermissionCodes.includes(permission.permissionCode)
                 ).length;
                 const totalCount = linkedPermissions.length;
+                const isChecked = enabledCount > 0;
 
                 return (
                   <div
@@ -1253,8 +1297,8 @@ const RoleBuilder = ({ mode = "create" }) => {
         <div className="role-builder-counts">
           <span className="role-builder-count">
             <FaCodeBranch aria-hidden="true" />
-            {selectedMenuIds.length} Module
-            {selectedMenuIds.length === 1 ? "" : "s"}
+            {enabledModuleCount} Module
+            {enabledModuleCount === 1 ? "" : "s"}
           </span>
           <span className="role-builder-count">
             <FaKey aria-hidden="true" />

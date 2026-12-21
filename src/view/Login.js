@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { isValidPassword } from '../utils/passwordPolicy';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
@@ -21,7 +22,7 @@ import './Login.css';
 const landingPathFor = (payload) => {
   const access = buildAccessContext(payload?.user, payload?.menus, payload?.permissions);
   if (access.isPlatform) return '/platform';
-  return getFirstAccessiblePath(access) || '/dashboard';
+  return getFirstAccessiblePath(access) || '/no-access';
 };
 
 /* ==========================================================================
@@ -246,9 +247,9 @@ const Login = ({ onLogin, initialMode }) => {
       errs.phoneNumber = 'Enter a valid 10-digit phone number (e.g. +91 9876543210)';
     }
     if (!signupForm.password) {
-      errs.password = 'Password is required (min 6 characters)';
-    } else if (signupForm.password.length < 6 || signupForm.password.length > 64) {
-      errs.password = 'Password must be between 6 and 64 characters';
+      errs.password = 'Password is required (min 8 characters)';
+    } else if (!isValidPassword(signupForm.password) || signupForm.password.length > 64) {
+      errs.password = 'Use 8-64 characters with at least one letter and one number';
     }
     if (!signupForm.confirmPassword) {
       errs.confirmPassword = 'Confirm password is required';
@@ -606,7 +607,7 @@ const Login = ({ onLogin, initialMode }) => {
                         id="auth-signup-pass"
                         type={showSignupPass ? 'text' : 'password'}
                         className="auth-input"
-                        minLength={6}
+                        minLength={8}
                         maxLength={64}
                         value={signupForm.password}
                         onChange={(e) => {
@@ -619,8 +620,8 @@ const Login = ({ onLogin, initialMode }) => {
                           setSignupTouched((p) => ({ ...p, password: true }));
                           if (!signupForm.password) {
                             setSignupErrors((p) => ({ ...p, password: 'Password is required' }));
-                          } else if (signupForm.password.length < 6 || signupForm.password.length > 64) {
-                            setSignupErrors((p) => ({ ...p, password: 'Password must be between 6 and 64 characters' }));
+                          } else if (!isValidPassword(signupForm.password) || signupForm.password.length > 64) {
+                            setSignupErrors((p) => ({ ...p, password: 'Use 8-64 characters with at least one letter and one number' }));
                           }
                         }}
                         autoComplete="new-password"
@@ -654,7 +655,7 @@ const Login = ({ onLogin, initialMode }) => {
                         id="auth-signup-confpass"
                         type={showSignupConfirmPass ? 'text' : 'password'}
                         className="auth-input"
-                        minLength={6}
+                        minLength={8}
                         maxLength={64}
                         value={signupForm.confirmPassword}
                         onChange={(e) => {

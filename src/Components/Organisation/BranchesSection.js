@@ -672,9 +672,7 @@ export default function BranchesSection({
       errs.branchName = "Branch Name is required.";
     }
     // Branch code is optional: the backend generates a unique readable code.
-    if (!formData.branchHeadId || !String(formData.branchHeadId).trim()) {
-      errs.branchHeadId = "Branch Manager / Head is required.";
-    }
+    // Branch head is optional ("Assign later"): approvals fall back to HR / owner.
     if (formData.email && formData.email.trim()) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(formData.email.trim())) {
@@ -1166,11 +1164,10 @@ export default function BranchesSection({
 
               <div className="branch-form-field">
                 <label className="branch-form-label" htmlFor="branch-head-select">
-                  Branch Manager / Head <span className="branch-form-req">*</span>
+                  Branch Manager / Head <span className="branch-form-optional">(Optional)</span>
                 </label>
                 <select
                   id="branch-head-select"
-                  required
                   className={`branch-form-control ${formErrors.branchHeadId ? "is-invalid" : ""}`}
                   value={formData.branchHeadId}
                   onChange={(e) => {
@@ -1178,7 +1175,7 @@ export default function BranchesSection({
                     if (formErrors.branchHeadId) setFormErrors((p) => ({ ...p, branchHeadId: "" }));
                   }}
                 >
-                  <option value="">Select Branch Manager / Head</option>
+                  <option value="">Assign later</option>
                   {employees.map((e) => (
                     <option key={String(e._id || e.id)} value={String(e._id || e.id)}>
                       {formatEmployeeOptionLabel(e)}

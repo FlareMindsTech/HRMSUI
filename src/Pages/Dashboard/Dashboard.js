@@ -13,7 +13,7 @@ import {
   useHasMenu,
   useHasPermission,
 } from '../../redux/slices/authSlice';
-import { buildAccessContext, canSeeNavItem } from '../../config/accessRules';
+import { buildAccessContext, canSeeNavItem, canUseApprovalInbox } from '../../config/accessRules';
 import { useBranch } from '../../context/BranchContext';
 import {
   fetchTodayAttendance,
@@ -21,6 +21,9 @@ import {
 } from '../../Api/Attendance/attendance';
 import { fetchOnboardings } from '../../Api/Hr/hr';
 import SetupChecklist from '../../Components/Organisation/SetupChecklist';
+import NoticePeriodCard from '../../Components/Common/NoticePeriodCard';
+import { toast } from '../../Components/Common/StateToast';
+import { useSelfPunch } from '../../hooks/useSelfPunch';
 import WelcomeTourModal from '../../Components/Common/WelcomeTourModal';
 import FastTrackAdminModal from '../../Components/Organisation/FastTrackAdminModal';
 import AttendanceSetupModal from '../../Components/Organisation/AttendanceSetupModal';
@@ -42,8 +45,10 @@ import {
   MdEventNote,
   MdArrowForward,
   MdCheckCircle,
+  MdManageAccounts,
 } from 'react-icons/md';
 import './Dashboard.css';
+import { buildDayTimeline } from '../../utils/dayTimeline';
 
 /**
  * High-Fidelity Executive Dashboard (Strictly Real Data, Zero Dummy Data)
@@ -67,11 +72,9 @@ function Dashboard() {
   const navigate = useNavigate();
   const { organization, branches } = useBranch();
 
-  // Real Data States
-  const [todayAttendance, setTodayAttendance] = useState(null);
+  // Real Data States (the self punch state comes from useSelfPunch)
   const [resolvedShift, setResolvedShift] = useState(null);
   const [teamAttendance, setTeamAttendance] = useState(null);
-  const [isPunchedIn, setIsPunchedIn] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [pendingApprovals, setPendingApprovals] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -123,16 +126,38 @@ function Dashboard() {
   const isOwner = priority === 1 || rawRole === 'OWNER' || user?.isOwner === true;
   const isSystemAdmin = rawRole === 'SYSTEM_ADMIN' || rawRole === 'ADMIN';
   const isOwnerOrAdmin = isOwner || isSystemAdmin;
-  const isProjectManager = rawRole === 'PROJECT_MANAGER';
 
   // Capability-driven UI flags. These reuse the centralized auth selectors and
   // accessRules so the dashboard never exposes a control (or a card that links
   // to a module) the role cannot actually reach. Role names are only used to
   // select the overall layout, never to grant an action.
-  const canPunch = !isOwnerOrAdmin && !isProjectManager &&
-    (hasPermission('attendance.punch_in') || hasPermission('attendance.punch_out'));
-  const canViewApprovals = isOwnerOrAdmin ||
+  // Self-punch is permission-based (Owner/platform always excluded). The same
+  // hook drives the drawer and My Attendance card so all views share state.
+  const {
+    today: selfAttendance,
+    status: selfPunchStatus,
+    workingMinutes,
+    canPunchIn,
+    canPunchOut,
+    message: punchMessage,
+  } = useSelfPunch();
+  const canPunch = canPunchIn || canPunchOut;
+  const canReadOwnAttendance = hasPermission('attendance.read.own');
+  // Approvers see what waits for them: admins via Approval Workflows, any
+  // reporting manager (any role) via Leave / Resignation Approvals.
+  const canOpenWorkflowAdmin = isOwnerOrAdmin ||
     canSeeNavItem(access, { path: '/approval-workflows' });
+  const canViewApprovals = canOpenWorkflowAdmin || canUseApprovalInbox(access);
+  const approvalLinkFor = (item) => {
+    if (canOpenWorkflowAdmin) return '/approval-workflows';
+    const module = String(item?.module || '').toUpperCase();
+    if (module === 'RESIGNATION') return '/resignation-approvals';
+    if (module === 'LEAVE') return '/leave/approvals';
+    return '/resignation-approvals';
+  };
+  // Anyone who works on projects (e.g. Project Manager) gets a "My projects"
+  // card on the common dashboard instead of a separate project-only layout.
+  const canReadProjects = !isOwnerOrAdmin && hasPermission('project.read');
   const canViewLeave = isOwnerOrAdmin || hasMenu('LEAVE_MGMT');
   const canApplyLeave = !isOwnerOrAdmin && canViewLeave &&
     (hasPermission('leave.create.own') || hasPermission('leave.apply'));
@@ -236,13 +261,11 @@ function Dashboard() {
   const loadAllRealData = useCallback(async () => {
     setLoadingRealData(true);
     try {
-      // Project Manager dashboard is project-scoped only: no attendance punch,
-      // onboarding, approval, leave or payroll calls are made for this role.
-      if (isProjectManager) {
+      // 0. Projects assigned to this person (project.read only).
+      if (canReadProjects) {
         const projectRes = await Promise.resolve(getMyProjectsApi()).catch(() => null);
         // apiFetch resolves to { ok, data }, and the project endpoint wraps
-        // its records again as { success, data }. Accept both shapes so the
-        // PM dashboard counts the projects actually assigned to the user.
+        // its records again as { success, data }. Accept both shapes.
         const list = Array.isArray(projectRes)
           ? projectRes
           : Array.isArray(projectRes?.data)
@@ -251,19 +274,12 @@ function Dashboard() {
           ? projectRes.data.data
           : [];
         setMyProjects(list);
-        return;
       }
 
-      // 1. Real today personal attendance record
+      // 1. Shift for the "Your day" card. The punch state itself comes from
+      // useSelfPunch so the drawer, dashboard and My Attendance stay in sync.
       const attRes = typeof fetchTodayAttendance === 'function' ? await Promise.resolve(fetchTodayAttendance()).catch(() => null) : null;
-      if (attRes) {
-        const record = attRes.data || attRes;
-        setTodayAttendance(record);
-        setResolvedShift(attRes.shift || null);
-        const hasPunchIn = Boolean(record?.punchIn || record?.loginTime);
-        const hasPunchOut = Boolean(record?.punchOut || record?.logoutTime);
-        setIsPunchedIn(hasPunchIn && !hasPunchOut);
-      }
+      if (attRes) setResolvedShift(attRes.shift || null);
 
       // 1b. Real organization-wide team attendance for Owner & Admin roles
       if (canReadTeamAttendance && typeof fetchTeamAttendanceToday === 'function') {
@@ -334,7 +350,7 @@ function Dashboard() {
       setLoadingRealData(false);
     }
   }, [
-    isProjectManager,
+    canReadProjects,
     canReadTeamAttendance,
     canViewApprovals,
     canReadOnboarding,
@@ -347,6 +363,25 @@ function Dashboard() {
     loadAllRealData();
   }, [loadAllRealData]);
 
+  // A punch from the drawer or My Attendance refreshes this card's shift data.
+  useEffect(() => {
+    const onPunch = () => loadAllRealData();
+    window.addEventListener('teamhub:attendance-updated', onPunch);
+    return () => window.removeEventListener('teamhub:attendance-updated', onPunch);
+  }, [loadAllRealData]);
+
+  useEffect(() => {
+    if (!punchMessage?.text) return;
+    const kind = punchMessage.type === 'danger' || punchMessage.type === 'error'
+      ? 'error'
+      : punchMessage.type === 'warning'
+        ? 'warning'
+        : punchMessage.type === 'success'
+          ? 'success'
+          : 'info';
+    toast[kind]('Attendance', punchMessage.text);
+  }, [punchMessage]);
+
   // Date and Time Calculations
   const dayName = currentTime.toLocaleDateString('en-US', { weekday: 'long' });
   const dateNum = currentTime.getDate();
@@ -355,29 +390,27 @@ function Dashboard() {
   const greeting = currentHours < 12 ? 'Good morning' : currentHours < 17 ? 'Good afternoon' : 'Good evening';
 
   // Calculate real elapsed working time today
-  const effectivePunchIn = todayAttendance?.punchIn || todayAttendance?.loginTime || null;
-  const effectivePunchOut = todayAttendance?.punchOut || todayAttendance?.logoutTime || null;
+  const effectivePunchIn = selfAttendance?.loginTime || selfAttendance?.punchIn || null;
+  const isCheckedIn = selfPunchStatus === 'checked_in';
   const workedTimeStr = useMemo(() => {
-    if (!effectivePunchIn) return '0h 00m';
-    if (todayAttendance?.totalHours) {
-      const h = Math.floor(todayAttendance.totalHours);
-      const m = Math.round((todayAttendance.totalHours - h) * 60);
-      return `${h}h ${m}m`;
-    }
-    const diffMs = currentTime - new Date(effectivePunchIn);
-    if (diffMs <= 0) return '0h 00m';
-    const totalMin = Math.floor(diffMs / 60000);
-    const h = Math.floor(totalMin / 60);
-    const m = totalMin % 60;
-    return `${h}h ${String(m).padStart(2, '0')}m`;
-  }, [effectivePunchIn, todayAttendance?.totalHours, currentTime]);
+    const minutes = Math.max(0, Math.round(workingMinutes || 0));
+    return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+  }, [workingMinutes]);
+
+  // "Your day" track follows the employee's shift (night shifts cross midnight);
+  // 08:00-20:00 when no shift is assigned. Labels sit at their real positions.
+  const dayTimeline = useMemo(
+    () => buildDayTimeline({ shift: resolvedShift, punchIn: effectivePunchIn, now: currentTime }),
+    [resolvedShift, effectivePunchIn, currentTime]
+  );
+  const timelinePercent = effectivePunchIn ? dayTimeline.percent : 0;
 
   const punchInFormatted = effectivePunchIn
     ? new Date(effectivePunchIn).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
     : 'Not In';
-  const punchStatusLabel = isPunchedIn
+  const punchStatusLabel = isCheckedIn
     ? 'Checked In'
-    : effectivePunchOut
+    : selfPunchStatus === 'checked_out'
     ? 'Checked Out'
     : 'Not Clocked In';
 
@@ -392,8 +425,8 @@ function Dashboard() {
     teamAttendance?.workingCount ??
     teamAttendance?.present ??
     teamAttendance?.working ??
-    (isPunchedIn ? 1 : 0);
-  const inTodayCount = isOwnerOrAdmin ? orgPresentCount : (isPunchedIn ? 1 : 0);
+    (isCheckedIn ? 1 : 0);
+  const inTodayCount = isOwnerOrAdmin ? orgPresentCount : (isCheckedIn ? 1 : 0);
   const notInYetCount = Math.max(totalEmployeesCount - inTodayCount, 0);
 
   // Real leaves today
@@ -469,80 +502,6 @@ function Dashboard() {
   const formatINR = (val) =>
     new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(val);
 
-  // Project Manager: project-only dashboard (no punch, leave, onboarding,
-  // approval or payroll widgets and no unauthorized data calls).
-  if (isProjectManager) {
-    const projectCount = Array.isArray(myProjects) ? myProjects.length : 0;
-    return (
-      <PageShell className="th-calm-dashboard">
-        <Container fluid className="px-4 py-3">
-          <div className="th-cd-topbar mb-3">
-            <div className="th-cd-breadcrumb">Dashboard / Projects</div>
-          </div>
-          <div className="th-cd-header mb-4">
-            <div className="th-cd-header-left">
-              <h1 className="th-cd-title">Project workspace, {employeeName}</h1>
-              <p className="th-cd-subtitle">
-                {dayName}, {dateNum} {monthName}. Project-scoped overview of your assigned work.
-              </p>
-            </div>
-            <div className="th-cd-header-actions">
-              <Button variant="primary" icon={MdAdd} onClick={() => navigate('/projects')}>
-                Open projects
-              </Button>
-            </div>
-          </div>
-          <Row className="g-3 mb-4">
-            <Col md={4}>
-              <div className="th-kpi-card h-100">
-                <div className="th-kpi-title">My projects</div>
-                <div className="th-kpi-num">{loadingRealData ? '—' : projectCount}</div>
-                <div className="th-kpi-denom">Assigned to you</div>
-              </div>
-            </Col>
-            <Col md={4}>
-              <div className="th-kpi-card h-100">
-                <div className="th-kpi-title">In progress</div>
-                <div className="th-kpi-num">
-                  {loadingRealData ? '—' : myProjects.filter((p) =>
-                    String(p.status || '').toUpperCase().replace(/[\s_]+/g, '') === 'INPROGRESS'
-                  ).length}
-                </div>
-                <div className="th-kpi-denom">Active delivery</div>
-              </div>
-            </Col>
-            <Col md={4}>
-              <div className="th-kpi-card h-100">
-                <div className="th-kpi-title">Team attendance</div>
-                <div className="th-kpi-num">View</div>
-                <div className="th-kpi-denom">Assigned project teams only</div>
-                <Button variant="link" size="sm" onClick={() => navigate('/attendance')}>Open attendance</Button>
-              </div>
-            </Col>
-          </Row>
-          <div className="th-kpi-card">
-            <h5 className="mb-3">Assigned projects</h5>
-            {loadingRealData ? (
-              <p className="text-muted small mb-0">Loading projects…</p>
-            ) : projectCount === 0 ? (
-              <p className="text-muted small mb-0">No projects are currently assigned to you.</p>
-            ) : (
-              <ul className="mb-0 small">
-                {myProjects.map((p) => (
-                  <li key={p._id || p.id}>
-                    <button type="button" className="btn btn-link p-0" onClick={() => navigate('/projects')}>
-                      {p.projectName || p.name || 'Untitled project'}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </Container>
-      </PageShell>
-    );
-  }
-
   return (
     <PageShell className="th-calm-dashboard">
       <Container fluid className="px-4 py-3">
@@ -581,6 +540,13 @@ function Dashboard() {
             </p>
           </div>
           <div className="th-cd-header-actions">
+            <Button
+              variant="outline"
+              icon={MdManageAccounts}
+              onClick={() => navigate('/my-account')}
+            >
+              My Account
+            </Button>
             {canApplyLeave && (
               <Button
                 variant="outline"
@@ -607,6 +573,9 @@ function Dashboard() {
           onOpenAttendanceSetup={() => setShowAttendanceSetupModal(true)}
         />
 
+        {/* Separation notice card (own data only, hidden when no active notice) */}
+        <NoticePeriodCard />
+
         {/* ── 3. Hero Card: "Your day" (only for roles allowed to punch) ── */}
         {canPunch && (
           <div className="th-cd-hero mb-4">
@@ -617,8 +586,8 @@ function Dashboard() {
               <div className="th-cd-hero-meta">
                 <div className="th-cd-hero-heading-row">
                   <span className="th-cd-hero-heading">Your day</span>
-                  <span className={`th-cd-hero-badge ${isPunchedIn ? 'is-active' : 'is-inactive'}`}>
-                    <span className={`th-cd-status-dot ${isPunchedIn ? 'is-active' : ''}`} />{' '}
+                  <span className={`th-cd-hero-badge ${isCheckedIn ? 'is-active' : 'is-inactive'}`}>
+                    <span className={`th-cd-status-dot ${isCheckedIn ? 'is-active' : ''}`} />{' '}
                     <span className="th-cd-badge-label">{punchStatusLabel}</span>
                   </span>
                 </div>
@@ -637,16 +606,20 @@ function Dashboard() {
                   <span className="th-cd-hero-hours">{workedTimeStr}</span>
                   <span className="th-cd-hero-hours-label">worked today</span>
                 </div>
-                <button
-                  type="button"
-                  className="th-cd-punch-btn is-punched-out"
-                  onClick={() => navigate('/attendance?tab=my-attendance')}
-                >
-                  <span className="th-cd-punch-inner">
-                    <span>Go to My Attendance</span>
-                    <MdArrowForward size={16} aria-hidden="true" />
-                  </span>
-                </button>
+                <div className="d-flex flex-column align-items-end gap-2">
+                  {canReadOwnAttendance ? (
+                    <button
+                      type="button"
+                      className="th-cd-punch-btn is-punched-out"
+                      onClick={() => navigate('/attendance?tab=my-attendance')}
+                    >
+                      <span className="th-cd-punch-inner">
+                        <span>Go to My Attendance</span>
+                        <MdArrowForward size={16} aria-hidden="true" />
+                      </span>
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </div>
 
@@ -656,16 +629,16 @@ function Dashboard() {
                 <div
                   className="th-cd-seg th-cd-seg-worked-1"
                   style={{
-                    width: isPunchedIn ? '45%' : '0%',
-                    opacity: isPunchedIn ? 1 : 0,
+                    width: `${timelinePercent}%`,
+                    opacity: isCheckedIn ? 1 : 0,
                   }}
                 />
                 <div
                   className="th-cd-timeline-needle"
                   style={{
-                    left: isPunchedIn ? '45%' : '0%',
-                    opacity: isPunchedIn ? 1 : 0,
-                    transform: isPunchedIn ? 'scale(1)' : 'scale(0.5)',
+                    left: `${timelinePercent}%`,
+                    opacity: isCheckedIn ? 1 : 0,
+                    transform: isCheckedIn ? 'scale(1)' : 'scale(0.5)',
                   }}
                 >
                   <div className="th-cd-needle-bar" />
@@ -673,28 +646,36 @@ function Dashboard() {
                 <div
                   className="th-cd-seg th-cd-seg-remaining"
                   style={{
-                    width: isPunchedIn ? '55%' : '100%',
+                    width: `${100 - timelinePercent}%`,
                   }}
                 />
               </div>
 
               <div className="th-cd-timeline-labels">
-                <span>08:00</span>
-                <span>10:00</span>
-                <span>12:00</span>
+                {dayTimeline.labels.map(({ pct, text }) => {
+                  // Hide a label that would sit under the "Now" label.
+                  const hidden = isCheckedIn && Math.abs(pct - timelinePercent) < 9;
+                  const edge = pct <= 0 ? 'is-start' : pct >= 100 ? 'is-end' : '';
+                  return (
+                    <span
+                      key={`${pct}-${text}`}
+                      className={`th-cd-label-hour ${edge}`}
+                      style={{ left: `${pct}%`, opacity: hidden ? 0 : 1 }}
+                    >
+                      {text}
+                    </span>
+                  );
+                })}
                 <span
                   className="th-cd-label-now"
                   style={{
-                    left: isPunchedIn ? '45%' : '0%',
-                    opacity: isPunchedIn ? 1 : 0,
-                    pointerEvents: isPunchedIn ? 'auto' : 'none',
+                    left: `${Math.min(92, Math.max(8, timelinePercent))}%`,
+                    opacity: isCheckedIn ? 1 : 0,
+                    pointerEvents: isCheckedIn ? 'auto' : 'none',
                   }}
                 >
                   Now {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
-                <span>16:00</span>
-                <span>18:00</span>
-                <span>20:00</span>
               </div>
             </div>
 
@@ -707,7 +688,7 @@ function Dashboard() {
               <div className="th-cd-h-stat-col">
                 <span className="th-cd-h-stat-lbl">Break</span>
                 <span className="th-cd-h-stat-val">
-                  {todayAttendance?.breakMinutes ? `${todayAttendance.breakMinutes} min` : '0 min'}
+                  {selfAttendance?.breakMinutes ? `${selfAttendance.breakMinutes} min` : '0 min'}
                 </span>
               </div>
               <div className="th-cd-h-stat-col">
@@ -717,7 +698,7 @@ function Dashboard() {
               <div className="th-cd-h-stat-col">
                 <span className="th-cd-h-stat-lbl">This week</span>
                 <span className="th-cd-h-stat-val">
-                  {todayAttendance?.totalHours ? `${todayAttendance.totalHours}h logged` : 'Active Roster'}
+                  {selfAttendance?.totalHours ? `${selfAttendance.totalHours}h logged` : 'Active Roster'}
                 </span>
               </div>
             </div>
@@ -765,13 +746,13 @@ function Dashboard() {
           <Col xs={12} sm={6} lg={3}>
             <div
               className="th-kpi-card th-kpi-amber"
-              onClick={() => navigate('/approval-workflows')}
+              onClick={() => navigate(approvalLinkFor(pendingApprovals[0]))}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  navigate('/approval-workflows');
+                  navigate(approvalLinkFor(pendingApprovals[0]));
                 }
               }}
             >
@@ -861,6 +842,34 @@ function Dashboard() {
           )}
         </Row>
 
+        {/* ── 3b. My projects (anyone with project.read, e.g. Project Manager) ── */}
+        {canReadProjects && (
+          <div className="th-kpi-card mb-4">
+            <div className="d-flex justify-content-between align-items-center mb-3">
+              <h5 className="mb-0">My projects</h5>
+              <Button variant="outline" size="sm" onClick={() => navigate('/projects')}>
+                Open projects
+              </Button>
+            </div>
+            {loadingRealData ? (
+              <p className="text-muted small mb-0">Loading projects…</p>
+            ) : myProjects.length === 0 ? (
+              <p className="text-muted small mb-0">No projects are currently assigned to you.</p>
+            ) : (
+              <ul className="mb-0 small">
+                {myProjects.map((p) => (
+                  <li key={p._id || p.id}>
+                    <button type="button" className="btn btn-link p-0" onClick={() => navigate('/projects')}>
+                      {p.projectName || p.name || 'Untitled project'}
+                    </button>
+                    {p.status ? <span className="text-muted ms-2">{p.status}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* ── 4. Middle Section: Real Attention List + Attendance Trend ── */}
         <Row className="g-3 mb-4">
           {/* Left Panel: Needs your attention (approval reviewers only) */}
@@ -874,7 +883,7 @@ function Dashboard() {
                     variant="outline"
                     size="sm"
                     className="th-dashboard-neutral-action"
-                    onClick={() => navigate('/approval-workflows')}
+                    onClick={() => navigate(approvalLinkFor(pendingApprovals[0]))}
                   >
                     View all
                   </Button>
@@ -918,7 +927,7 @@ function Dashboard() {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => navigate('/approval-workflows')}
+                              onClick={() => navigate(approvalLinkFor(item))}
                             >
                               Review
                             </Button>

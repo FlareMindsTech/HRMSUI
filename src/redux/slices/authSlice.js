@@ -601,16 +601,9 @@ export const selectIsAuthenticated = createSelector(
   (user, tokenPresent) => Boolean(user) && tokenPresent === true
 );
 export const selectIsSystemAdmin = createSelector(
-  [(state) => state.auth?.user, (state) => state.auth?.permissions],
-  (user, permissions) => {
-    const perms = permissions || [];
-    return (
-      user?.priority === 1 ||
-      user?.priority === 2 ||
-      user?.roleCode === 'OWNER' ||
-      user?.roleCode === 'ADMIN' ||
-      perms.includes('*')
-    );
+  [(state) => state.auth?.user],
+  (user) => {
+    return user?.isOwner === true || user?.isPlatformAdmin === true || user?.scope === 'PLATFORM';
   }
 );
 // Permission codes are matched case-insensitively: the backend catalog
@@ -626,14 +619,14 @@ const hasPermCode = (permissions, permCode) =>
 export const selectHasPermission = (state, permCode) => {
   const s = state.auth;
   if (!s?.user) return false;
-  if (s.user.priority === 1 || s.user.roleCode === 'OWNER' || (s.permissions || []).includes('*'))
+  if (s.user.isOwner === true || s.user.isPlatformAdmin === true || s.user.scope === 'PLATFORM')
     return true;
   return hasPermCode(s.permissions, permCode);
 };
 export const selectHasMenu = (state, menuCode) => {
   const s = state.auth;
   if (!s?.user) return false;
-  if (s.user.priority === 1 || s.user.roleCode === 'OWNER' || (s.permissions || []).includes('*'))
+  if (s.user.isOwner === true || s.user.isPlatformAdmin === true || s.user.scope === 'PLATFORM')
     return true;
   return (s.menus || []).includes(menuCode);
 };
@@ -650,7 +643,7 @@ export const useHasPermission = () => {
   return useCallback(
     (permCode) => {
       if (!user) return false;
-      if (user.priority === 1 || user.roleCode === 'OWNER' || (permissions || []).includes('*'))
+      if (user.isOwner === true || user.isPlatformAdmin === true || user.scope === 'PLATFORM')
         return true;
       return hasPermCode(permissions, permCode);
     },
@@ -660,25 +653,27 @@ export const useHasPermission = () => {
 
 export const useHasMenu = () => {
   const user = useSelector(selectAuthUser);
-  const permissions = useSelector(selectAuthPermissions);
   const menus = useSelector(selectAuthMenus);
   return useCallback(
     (menuCode) => {
       if (!user) return false;
-      if (user.priority === 1 || user.roleCode === 'OWNER' || (permissions || []).includes('*'))
+      if (user.isOwner === true || user.isPlatformAdmin === true || user.scope === 'PLATFORM')
         return true;
       return (menus || []).includes(menuCode);
     },
-    [user, permissions, menus]
+    [user, menus]
   );
 };
 
 export const selectAuthTenant = (state) => state.auth?.tenant;
-export const selectAuthScope = (state) => state.auth?.scope || (state.auth?.user?.priority === 1 || state.auth?.user?.roleCode === 'OWNER' ? 'ORGANIZATION' : 'BRANCH');
+export const selectAuthScope = (state) =>
+  state.auth?.scope || (state.auth?.user?.isOwner === true ? 'ORGANIZATION' : 'BRANCH');
 export const selectCurrentTab = (state) => state.auth?.currentTab || 'users';
 
 export const selectAuthAccessLevel = (state) =>
-  state.auth?.tenant?.accessLevel || state.auth?.user?.scope || (state.auth?.user?.priority === 1 || state.auth?.user?.roleCode === 'OWNER' ? 'ORGANIZATION' : 'BRANCH');
+  state.auth?.tenant?.accessLevel ||
+  state.auth?.user?.scope ||
+  (state.auth?.user?.isOwner === true ? 'ORGANIZATION' : 'BRANCH');
 const EMPTY_NAV = [];
 const selectRawAuthNavigation = (state) =>
   state.auth?.navigation || state.auth?.user?.navigation || null;

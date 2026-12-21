@@ -24,6 +24,7 @@ import FeedbackAlert from '../../Components/Common/FeedbackAlert';
 import ConfirmModal from '../../Components/Common/ConfirmModal';
 import PaginationBar from '../../Components/Common/PaginationBar';
 import SearchInput from '../../Components/Common/SearchInput';
+import NoticePeriodCard from '../../Components/Common/NoticePeriodCard';
 import {
   submitResignation,
   withdrawResignation,
@@ -39,6 +40,38 @@ import {
 import './LifecycleManagement.css';
 
 const DEPARTMENTS = ['IT', 'FINANCE', 'HR', 'DEPARTMENT'];
+
+const PREVIOUS_STATUS_LABELS = {
+  CANCELLED: 'Cancelled',
+  COMPLETED: 'Completed',
+  REJECTED: 'Rejected',
+};
+
+const reopenedLabel = (row) => {
+  if (!row?.reopenedAt) return null;
+  const history = Array.isArray(row.history) ? row.history : [];
+  const previous = history[history.length - 1];
+  if (!previous) return 'Reopened';
+  const status = PREVIOUS_STATUS_LABELS[previous.status] || String(previous.status || '').toLowerCase();
+  const closedAt = previous.closedAt
+    ? new Date(previous.closedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    : '';
+  return `Reopened (previous: ${status}${closedAt ? ` on ${closedAt}` : ''})`;
+};
+
+const daysLeftLabel = (value) => {
+  if (!value) return 'N/A';
+  const lastDay = new Date(value);
+  if (Number.isNaN(lastDay.getTime())) return 'N/A';
+  const today = new Date();
+  const days = Math.round(
+    (Date.UTC(lastDay.getUTCFullYear(), lastDay.getUTCMonth(), lastDay.getUTCDate()) -
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())) /
+      86400000
+  );
+  if (days < 0) return `${Math.abs(days)} day(s) ago`;
+  return `${days} day(s) left`;
+};
 
 function LifecycleManagement() {
   const currentUser = useSelector(selectAuthUser);
@@ -287,7 +320,22 @@ function LifecycleManagement() {
     {
       key: 'status',
       header: 'Status',
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => (
+        <div className="d-flex flex-wrap gap-1 align-items-center">
+          <StatusBadge
+            status={row.status}
+            map={{ PENDING: { label: 'Pending approval', variant: 'warning' } }}
+          />
+          {row.shortNotice && (
+            <StatusBadge status="SHORT_NOTICE" map={{ SHORT_NOTICE: { label: 'Short notice', variant: 'warning' } }} />
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'daysLeft',
+      header: 'Days Left',
+      render: (row) => daysLeftLabel(row.approvedLastWorkingDate || row.requestedLastWorkingDate || row.proposedLastWorkingDate),
     },
     {
       key: 'actions',
@@ -314,7 +362,7 @@ function LifecycleManagement() {
               Review Exit
             </Button>
           )}
-          {row.status === 'SUBMITTED' && (
+          {['PENDING', 'APPROVED', 'SUBMITTED'].includes(row.status) && (
             <Button
               size="sm"
               variant="outline-danger"
@@ -376,9 +424,51 @@ function LifecycleManagement() {
       },
     },
     {
+      key: 'source',
+      header: 'Source',
+      render: (row) => {
+        const reopened = reopenedLabel(row);
+        return (
+          <div className="d-flex flex-column gap-1">
+            {row.source === 'FROM_RESIGNATION' || row.resignationRef ? (
+              <StatusBadge
+                status="FROM_RESIGNATION"
+                map={{ FROM_RESIGNATION: { label: 'From resignation', variant: 'gold' } }}
+              />
+            ) : (
+              <StatusBadge status="MANUAL" map={{ MANUAL: { label: 'Manual', variant: 'neutral' } }} />
+            )}
+            {reopened && <small className="text-muted extra-small">{reopened}</small>}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'daysLeft',
+      header: 'Days Left',
+      render: (row) => daysLeftLabel(row.lastWorkingDay),
+    },
+    {
+      key: 'clearanceProgress',
+      header: 'Clearance Progress',
+      render: (row) => {
+        const clearances = Array.isArray(row.clearances) ? row.clearances : [];
+        const cleared = clearances.filter((clearance) => clearance.isCleared).length;
+        return `${cleared}/${clearances.length} cleared`;
+      },
+    },
+    {
       key: 'status',
       header: 'Status',
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => (
+        <StatusBadge
+          status={row.status}
+          map={{
+            NOTICE_PERIOD: { label: 'Notice period', variant: 'warning' },
+            EXIT_FORMALITIES: { label: 'Exit formalities', variant: 'gold' },
+          }}
+        />
+      ),
     },
     {
       key: 'actions',
@@ -567,6 +657,7 @@ function LifecycleManagement() {
 
               {/* Tab 3: My Resignations (Employee View) */}
               <Tab.Pane eventKey="my-resignation">
+                <NoticePeriodCard />
                 <DataTable
                   columns={resignationColumns.filter((c) => c.key !== 'employee')}
                   rows={myResignations}

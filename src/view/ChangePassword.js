@@ -12,7 +12,7 @@ import "./Signup.css";
 const landingPathFor = (payload) => {
   const access = buildAccessContext(payload?.user, payload?.menus, payload?.permissions);
   if (access.isPlatform) return "/platform";
-  return getFirstAccessiblePath(access) || "/dashboard";
+  return getFirstAccessiblePath(access) || "/no-access";
 };
 
 const getPasswordStrengthScore = (value = "") => {

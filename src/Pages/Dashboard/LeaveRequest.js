@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import Button from "../../Components/Common/Button";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
 import {
-  Container,
   Row,
   Col,
   Card,
@@ -15,7 +15,7 @@ import {
 import { AppModal as Modal } from "../../Components/Common/AppModal";
 import {
   FaCalendarAlt, FaClock, FaCheckCircle,
-  FaTimesCircle, FaPlus, FaBan, FaHistory, FaUserCheck, FaExclamationTriangle, FaUsers, FaUndo, FaSitemap
+  FaTimesCircle, FaPlus, FaBan, FaHistory, FaUserCheck, FaExclamationTriangle, FaUsers, FaUndo
 } from "react-icons/fa";
 import { LuArrowRight } from "react-icons/lu";
 import { useSelector } from 'react-redux';
@@ -27,8 +27,8 @@ import SearchInput from '../../Components/Common/SearchInput';
 import PaginationBar from '../../Components/Common/PaginationBar';
 import ConfirmModal from '../../Components/Common/ConfirmModal';
 import FeedbackAlert from '../../Components/Common/FeedbackAlert';
+import NoticePeriodCard from '../../Components/Common/NoticePeriodCard';
 import { toast } from '../../Components/Common/StateToast';
-import LeaveWorkflowBuilder from './LeaveWorkflowBuilder';
 import {
   applyLeaveApi,
   fetchLeaveBalanceApi,
@@ -36,6 +36,7 @@ import {
   fetchTeamLeavesApi,
   fetchAllLeavesApi,
   fetchPendingApprovalLeavesApi,
+  fetchLeavesDecidedByMeApi,
   cancelLeaveApi,
   approveLeaveApi,
   rejectLeaveApi,
@@ -46,39 +47,60 @@ import {
 } from "../../Api/leave/leave";
 import "./LeaveRequest.css";
 
-function LeaveRequest() {
+const entitlementHelperText = (balance) => {
+  const basis = balance?.entitlementBasis || {};
+  if (basis.fallback) return "Joining date unavailable — full entitlement applied";
+  const formatDate = (value) => (value
+    ? new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+    : "");
+  if (basis.frequency === "Monthly" || basis.frequency === "Quarterly") {
+    const per = Number(basis.perPeriodDays || 0);
+    const period = basis.frequency === "Monthly" ? "month" : "quarter";
+    const next = basis.nextCreditAt
+      ? new Date(basis.nextCreditAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
+      : null;
+    return `Accrues ${per} day${per === 1 ? "" : "s"} per ${period}${next ? ` (next credit ${next})` : ""}`;
+  }
+  if (basis.frequency === "None") return "No automatic accrual — HR adjustments only";
+  if (basis.joiningDate && basis.prorated) {
+    return `Prorated from joining date ${formatDate(basis.joiningDate)}`;
+  }
+  return null;
+};
+
+function LeaveRequest({ page = "my-leave" }) {
   const user = useSelector(selectAuthUser);
   const hasPermission = useHasPermission();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const isOwner = user?.priority === 1 || user?.roleCode === "OWNER";
-  const canReadOwn = !isOwner && (hasPermission("leave.read.own") || hasPermission("leave.create.own"));
-  const canCreateOwn = !isOwner && hasPermission("leave.create.own");
-  const canCancelOwn = !isOwner && (hasPermission("leave.cancel.own") || hasPermission("leave.cancel"));
+  const canReadOwn = hasPermission("leave.read.own");
+  const canCreateOwn = hasPermission("leave.create.own") || hasPermission("leave.apply");
+  const canCancelOwn = hasPermission("leave.cancel.own") || hasPermission("leave.cancel");
   const canReadTeam = hasPermission("leave.read.team");
-  const canReadAll = isOwner || hasPermission("leave.read.all") || hasPermission("*");
+  const canReadAll = hasPermission("leave.read.all");
   const canApprove = hasPermission("leave.approve");
   const canReject = hasPermission("leave.reject");
   const canAudit = hasPermission("leave.audit");
-
-  const userRole = (user?.roleCode || user?.role?.roleCode || "").toUpperCase();
-  const isEmployee = userRole === "EMPLOYEE";
-  const hasWorkflowPermission =
-    hasPermission("approval.configure") ||
-    hasPermission("approval.manage") ||
-    hasPermission("workflow.manage") ||
-    hasPermission("workflow.configure") ||
-    hasPermission("leave.policy.manage");
-
-  // Owner may configure workflows; Admin, HR, Branch Head when explicitly authorized; Employees must not access
-  const canManageWorkflow = isOwner || (!isEmployee && hasWorkflowPermission);
+  const canConfigureApproval = hasPermission("approval.configure");
 
   // Configurable Role-Based View Configuration State
   const [effectiveViewConfig, setEffectiveViewConfig] = useState(null);
   const [viewConfigLoading, setViewConfigLoading] = useState(true);
 
-  // Active Tab State
-  const defaultTab = canReadOwn ? "my-leave" : (canApprove || canReject) ? "approvals" : canReadTeam ? "team" : canReadAll ? "all" : canManageWorkflow ? "workflow" : "my-leave";
-  const [activeTab, setActiveTab] = useState(defaultTab);
+  const routeFilter = searchParams.get("filter");
+  const canActOnLeave = canApprove || canReject;
+  const initialApprovalFilter =
+    routeFilter === "team" && canReadTeam
+      ? "team"
+      : routeFilter === "decided" && canActOnLeave
+        ? "decided"
+        : canActOnLeave
+          ? "pending"
+          : "team";
+  const [approvalFilter, setApprovalFilter] = useState(initialApprovalFilter);
+  const activeTab = page === "approvals"
+    ? approvalFilter === "team" ? "team" : "approvals"
+    : page;
 
   // Load Effective Role-Based View Config
   const loadEffectiveViewConfig = useCallback(async () => {
@@ -96,34 +118,28 @@ function LeaveRequest() {
     return null;
   }, []);
 
-  // Determine Tab Visibility (Defense in Depth: explicit permission AND configured visible tab)
+  // Each route exposes one permission-checked view; team requests are a filter
+  // within the approvals workspace rather than a separate page.
   const isTabVisible = useCallback((tabKey) => {
+    if (tabKey !== activeTab) return false;
     if (tabKey === "my-leave") {
-      if (!canReadOwn) return false;
-      return effectiveViewConfig?.visibleTabs ? effectiveViewConfig.visibleTabs.includes("my-leave") : true;
+      return canReadOwn;
     }
     if (tabKey === "approvals") {
-      if (!(canApprove || canReject)) return false;
-      return effectiveViewConfig?.visibleTabs ? effectiveViewConfig.visibleTabs.includes("approvals") : true;
+      return canActOnLeave;
     }
     if (tabKey === "team") {
       if (!canReadTeam) return false;
-      return effectiveViewConfig?.visibleTabs ? effectiveViewConfig.visibleTabs.includes("team") : true;
+      return true;
     }
     if (tabKey === "all") {
-      if (!canReadAll) return false;
-      return effectiveViewConfig?.visibleTabs ? effectiveViewConfig.visibleTabs.includes("all") : true;
+      return canReadAll;
     }
     if (tabKey === "calendar") {
-      if (!(canReadTeam || canReadAll)) return false;
-      return effectiveViewConfig?.visibleTabs ? effectiveViewConfig.visibleTabs.includes("calendar") : true;
-    }
-    if (tabKey === "workflow") {
-      if (!canManageWorkflow) return false;
-      return effectiveViewConfig?.visibleTabs ? effectiveViewConfig.visibleTabs.includes("workflow") : true;
+      return canReadTeam || canReadAll;
     }
     return false;
-  }, [canReadOwn, canApprove, canReject, canReadTeam, canReadAll, canManageWorkflow, effectiveViewConfig]);
+  }, [activeTab, canReadOwn, canActOnLeave, canReadTeam, canReadAll]);
 
   // Determine Action Permission (Defense in Depth: explicit permission AND configured permitted action)
   const isActionPermitted = useCallback((actionKey) => {
@@ -148,30 +164,16 @@ function LeaveRequest() {
       return effectiveViewConfig?.permittedActions ? effectiveViewConfig.permittedActions.includes("view_audit") : true;
     }
     if (actionKey === "manage_workflow") {
-      if (!canManageWorkflow) return false;
+      if (!canConfigureApproval) return false;
       return effectiveViewConfig?.permittedActions ? effectiveViewConfig.permittedActions.includes("manage_workflow") : true;
     }
     return false;
-  }, [canCreateOwn, canCancelOwn, canApprove, canReject, canAudit, canManageWorkflow, effectiveViewConfig]);
+  }, [canCreateOwn, canCancelOwn, canApprove, canReject, canAudit, canConfigureApproval, effectiveViewConfig]);
 
-  // Synchronize initial landing tab when effective view config resolves
+  // Load optional action customization without changing the route's selected view.
   useEffect(() => {
-    let isMounted = true;
-    loadEffectiveViewConfig().then((cfg) => {
-      if (!isMounted || !cfg) return;
-      const targetDefault = cfg.defaultTab;
-      if (targetDefault && isTabVisible(targetDefault)) {
-        setActiveTab(targetDefault);
-      } else {
-        const order = ["my-leave", "approvals", "team", "all", "calendar", "workflow"];
-        const first = order.find((t) => isTabVisible(t));
-        if (first) setActiveTab(first);
-      }
-    });
-    return () => {
-      isMounted = false;
-    };
-  }, [loadEffectiveViewConfig, isTabVisible]);
+    loadEffectiveViewConfig();
+  }, [loadEffectiveViewConfig]);
 
   // Data States
   const [balance, setBalance] = useState(null);
@@ -180,6 +182,7 @@ function LeaveRequest() {
   const [teamLeaves, setTeamLeaves] = useState([]);
   const [allLeaves, setAllLeaves] = useState([]);
   const [pendingApprovalLeaves, setPendingApprovalLeaves] = useState([]);
+  const [decidedByMeLeaves, setDecidedByMeLeaves] = useState([]);
   const [loading, setLoading] = useState(false);
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -248,11 +251,13 @@ function LeaveRequest() {
     setCurrentPage(1);
   };
 
-  const handleTabChange = (k) => {
-    if (!isTabVisible(k)) return;
-    setActiveTab(k);
+  const handleApprovalFilterChange = (filter) => {
+    if (filter === "team" && !canReadTeam) return;
+    if (filter !== "team" && !canActOnLeave) return;
+    setApprovalFilter(filter);
+    setSearchParams(filter === "pending" ? {} : { filter }, { replace: true });
     setCurrentPage(1);
-    setErrorMsg(""); // Ensure workflow and configuration pages load independently of individual leave request errors
+    setErrorMsg("");
   };
 
   const handleResetFilters = () => {
@@ -398,7 +403,7 @@ function LeaveRequest() {
 
   // Approvals queue for users with approval rights but restricted leave reads.
   const loadPendingApprovalLeaves = useCallback(async () => {
-    if (!(canApprove || canReject) || canReadAll || canReadTeam) return;
+    if (!canActOnLeave) return;
     try {
       setLoading(true);
       const res = await fetchPendingApprovalLeavesApi();
@@ -408,26 +413,47 @@ function LeaveRequest() {
     } finally {
       setLoading(false);
     }
-  }, [canApprove, canReject, canReadAll, canReadTeam]);
+  }, [canActOnLeave]);
+
+  const loadDecidedByMeLeaves = useCallback(async () => {
+    if (!canActOnLeave) return;
+    try {
+      setLoading(true);
+      const res = await fetchLeavesDecidedByMeApi();
+      setDecidedByMeLeaves(Array.isArray(res?.data) ? res.data : []);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [canActOnLeave]);
 
   useEffect(() => {
-    // Workflow and view customizers load independently of individual leave requests
-    if (activeTab === "workflow") {
-      return;
-    }
-    loadBalance();
     if (activeTab === "my-leave") {
+      loadBalance();
       loadMyLeaves();
+    } else if (activeTab === "approvals") {
+      if (approvalFilter === "decided") loadDecidedByMeLeaves();
+      else loadPendingApprovalLeaves();
     } else if (activeTab === "team") {
       loadTeamLeaves();
     } else if (activeTab === "all") {
+      loadAllLeaves();
+    } else if (activeTab === "calendar") {
       if (canReadAll) loadAllLeaves();
-    } else if (activeTab === "approvals" || activeTab === "calendar") {
-      if (canReadAll) loadAllLeaves();
-      else if (canReadTeam) loadTeamLeaves();
-      else loadPendingApprovalLeaves();
+      else loadTeamLeaves();
     }
-  }, [activeTab, loadBalance, loadMyLeaves, loadTeamLeaves, loadAllLeaves, loadPendingApprovalLeaves, canReadAll, canReadTeam]);
+  }, [
+    activeTab,
+    approvalFilter,
+    loadBalance,
+    loadMyLeaves,
+    loadTeamLeaves,
+    loadAllLeaves,
+    loadPendingApprovalLeaves,
+    loadDecidedByMeLeaves,
+    canReadAll,
+  ]);
 
   // Resolve Effective Policy for currently selected leave type
   const activeEffectivePolicy = React.useMemo(() => {
@@ -453,7 +479,7 @@ function LeaveRequest() {
 
   // Live Working Days Calculation Preview & Policy Feedback
   useEffect(() => {
-    if (!formData.startDate) return;
+    if (!canCreateOwn || !formData.startDate) return;
 
     let isMounted = true;
     const timer = setTimeout(async () => {
@@ -502,7 +528,7 @@ function LeaveRequest() {
       isMounted = false;
       clearTimeout(timer);
     };
-  }, [formData.startDate, formData.endDate, formData.isHalfDay, formData.halfDayPeriod, formData.leaveTypeId]);
+  }, [canCreateOwn, formData.startDate, formData.endDate, formData.isHalfDay, formData.halfDayPeriod, formData.leaveTypeId]);
 
   // Form Input Change Handler
   const handleInputChange = (e) => {
@@ -720,7 +746,8 @@ function LeaveRequest() {
       setActionLoading(true);
       await approveLeaveApi(cleanId);
       setSuccessMsg("Leave request approved successfully.");
-      loadAllLeaves();
+      loadPendingApprovalLeaves();
+      loadDecidedByMeLeaves();
       if (canReadTeam) loadTeamLeaves();
     } catch (err) {
       setErrorMsg(err.message);
@@ -755,7 +782,8 @@ function LeaveRequest() {
       await rejectLeaveApi(selectedLeaveId, rejectionReasonInput);
       setSuccessMsg("Leave request rejected.");
       setShowRejectModal(false);
-      loadAllLeaves();
+      loadPendingApprovalLeaves();
+      loadDecidedByMeLeaves();
       if (canReadTeam) loadTeamLeaves();
     } catch (err) {
       setErrorMsg(err.message);
@@ -802,12 +830,9 @@ function LeaveRequest() {
   };
 
   // Pending Approvals List (Filtered for Approvers according to scope)
-  const approvalSourceList = canReadAll
-    ? allLeaves
-    : canReadTeam
-      ? teamLeaves
-      : pendingApprovalLeaves;
-  const pendingApprovalsList = (approvalSourceList || []).filter((l) => l.status === "Pending");
+  const pendingApprovalsList = (pendingApprovalLeaves || []).filter((leave) => leave.status === "Pending");
+  const activeApprovalList =
+    approvalFilter === "decided" ? decidedByMeLeaves : pendingApprovalsList;
 
   // Filtered List Helper (Status, Type & Multi-field text search)
   const filterList = (list) => {
@@ -865,11 +890,32 @@ function LeaveRequest() {
   // Data sets for the active tabs
   const filteredAllLeaves = filterList(allLeaves);
   const paginatedAllLeaves = filteredAllLeaves.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const handleExportCompanyLeaves = () => {
+    const escapeCsv = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const rows = filteredAllLeaves.map((item) => [
+      `${item.employeeId?.firstName || ""} ${item.employeeId?.lastName || ""}`.trim(),
+      getLeaveTypeName(item),
+      formatLeaveDateRange(item),
+      formatLeaveDuration(item),
+      item.status,
+      item.reason,
+    ]);
+    const csv = [
+      ["Employee", "Leave Type", "Dates", "Duration", "Status", "Reason"],
+      ...rows,
+    ].map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+    const fileUrl = window.URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const downloadLink = document.createElement("a");
+    downloadLink.href = fileUrl;
+    downloadLink.download = "company-leaves.csv";
+    downloadLink.click();
+    window.URL.revokeObjectURL(fileUrl);
+  };
 
   const filteredTeamLeaves = filterList(teamLeaves);
   const paginatedTeamLeaves = filteredTeamLeaves.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  const filteredApprovals = filterList(pendingApprovalsList);
+  const filteredApprovals = filterList(activeApprovalList);
   const paginatedApprovals = filteredApprovals.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const filteredMyLeaves = filterList(myLeaves);
@@ -879,13 +925,25 @@ function LeaveRequest() {
     <PageShell className="leave-page-shell">
       {/* Header Section */}
       <PageHeader
-        title="Leave Management"
+        title={{
+          "my-leave": "My Leave",
+          approvals: "Leave Approvals",
+          calendar: "Leave Calendar",
+          all: "Company Leaves",
+        }[page] || "My Leave"}
         subtitle={
-          isOwner
-            ? "View company leave requests, monitor approvals, and inspect workflow history."
-            : "Apply for leaves, view balances, and manage team requests."
+          page === "my-leave"
+            ? "View your leave balance, apply for leave, and review your history."
+            : page === "approvals"
+              ? "Review requests routed to you and track decisions you have made."
+              : page === "calendar"
+                ? "See who is away and when."
+                : "Review and export company-wide leave requests."
         }
       />
+
+      {/* Separation notice card on My Leave */}
+      {page === "my-leave" && <NoticePeriodCard />}
 
       {/* Balance Summary Header Cards (Hidden for Owner or if my-leave hidden) */}
       {isTabVisible("my-leave") && (
@@ -899,6 +957,7 @@ function LeaveRequest() {
               const used = item.balance?.used ?? 0;
               const color = item.leaveType?.color || "#3B82F6";
               const pct = allocated > 0 ? Math.min(100, Math.max(0, (remaining / allocated) * 100)) : 0;
+              const helper = entitlementHelperText(item.balance);
               return (
                 <Col md={4} sm={6} xs={12} key={item.leaveType?._id || code}>
                   <Card className="leave-balance-card shadow-xs">
@@ -915,6 +974,9 @@ function LeaveRequest() {
                           )}
                         </h5>
                         <span className="extra-small text-muted">{used} day(s) used</span>
+                        {helper && (
+                          <div className="extra-small text-muted mt-1">{helper}</div>
+                        )}
                       </div>
                       <div
                         className="leave-balance-tag"
@@ -949,6 +1011,7 @@ function LeaveRequest() {
               const remaining = val?.remaining ?? 0;
               const used = val?.used ?? 0;
               const pct = allocated > 0 ? Math.min(100, Math.max(0, (remaining / allocated) * 100)) : 0;
+              const helper = entitlementHelperText(val);
               return (
                 <Col md={4} sm={6} xs={12} key={code}>
                   <Card className="leave-balance-card shadow-xs">
@@ -965,6 +1028,9 @@ function LeaveRequest() {
                           )}
                         </h5>
                         <span className="extra-small text-muted">{used} day(s) used</span>
+                        {helper && (
+                          <div className="extra-small text-muted mt-1">{helper}</div>
+                        )}
                       </div>
                       <div
                         className="leave-balance-tag"
@@ -1000,72 +1066,36 @@ function LeaveRequest() {
         </Row>
       )}
 
-      {/* Main Tabbed Layout */}
-      <Tab.Container activeKey={activeTab} onSelect={(k) => handleTabChange(k)}>
-        {/* Segmented Compact Pill Navigation */}
-        <div className="leave-nav-pills">
-          {isTabVisible("my-leave") && (
-            <button
-              type="button"
-              className={`leave-nav-btn ${activeTab === "my-leave" ? "active" : ""}`}
-              onClick={() => handleTabChange("my-leave")}
+      {page === "approvals" && (
+        <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3">
+          <div className="d-flex align-items-center gap-2">
+            <Form.Select
+              size="sm"
+              value={approvalFilter}
+              onChange={(event) => handleApprovalFilterChange(event.target.value)}
+              aria-label="Leave approvals filter"
+              className="leave-status-select shadow-none"
             >
-              <FaCalendarAlt className="me-2" /> My Leave Requests
-            </button>
-          )}
-          {isTabVisible("approvals") && (
-            <button
-              type="button"
-              className={`leave-nav-btn ${activeTab === "approvals" ? "active" : ""}`}
-              onClick={() => handleTabChange("approvals")}
-            >
-              <FaUserCheck className="me-2" /> Pending Approvals
-              {pendingApprovalsList.length > 0 && (
-                <span className="leave-nav-badge">{pendingApprovalsList.length}</span>
-              )}
-            </button>
-          )}
-          {isTabVisible("team") && (
-            <button
-              type="button"
-              className={`leave-nav-btn ${activeTab === "team" ? "active" : ""}`}
-              onClick={() => handleTabChange("team")}
-            >
-              <FaUsers className="me-2" /> Team Requests
-            </button>
-          )}
-          {isTabVisible("all") && (
-            <button
-              type="button"
-              className={`leave-nav-btn ${activeTab === "all" ? "active" : ""}`}
-              onClick={() => handleTabChange("all")}
-            >
-              <FaUsers className="me-2" /> All Company Leaves
-            </button>
-          )}
-          {isTabVisible("calendar") && (
-            <button
-              type="button"
-              className={`leave-nav-btn ${activeTab === "calendar" ? "active" : ""}`}
-              onClick={() => handleTabChange("calendar")}
-            >
-              <FaCalendarAlt className="me-2" /> Leave Schedule
-            </button>
-          )}
-          {isTabVisible("workflow") && (
-            <button
-              type="button"
-              className={`leave-nav-btn ${activeTab === "workflow" ? "active" : ""}`}
-              onClick={() => handleTabChange("workflow")}
-            >
-              <FaSitemap className="me-2" /> Workflow & Approvals
-            </button>
+              {canActOnLeave && <option value="pending">Pending</option>}
+              {canActOnLeave && <option value="decided">Decided by me</option>}
+              {canReadTeam && <option value="team">My team</option>}
+            </Form.Select>
+            {approvalFilter === "pending" && (
+              <span className="leave-count-badge">{pendingApprovalsList.length} Pending</span>
+            )}
+          </div>
+          {canConfigureApproval && (
+            <Link className="small text-decoration-none" to="/approval-workflows">
+              Configure approval steps
+            </Link>
           )}
         </div>
+      )}
 
+      <Tab.Container activeKey={activeTab}>
         <Card className="leave-main-card">
           <Card.Body className="p-3">
-            {!["my-leave", "approvals", "team", "all", "calendar", "workflow"].some(isTabVisible) && !viewConfigLoading ? (
+            {!["my-leave", "approvals", "team", "all", "calendar"].some(isTabVisible) && !viewConfigLoading ? (
               <div className="text-center p-5 bg-white rounded-4 border shadow-xs my-3">
                 <FaBan size={36} className="text-muted mb-3" />
                 <h6 className="fw-bold text-dark">No Leave Tabs Visible</h6>
@@ -1382,14 +1412,15 @@ function LeaveRequest() {
                   <div className="leave-toolbar d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                     <div className="d-flex align-items-center gap-2">
                       <h6 className="fw-bold mb-0 text-dark d-flex align-items-center gap-2">
-                        <FaUserCheck className="text-success" /> Pending Leave Approvals
+                        <FaUserCheck className="text-success" />
+                        {approvalFilter === "decided" ? "Decided by me" : "Pending Leave Approvals"}
                       </h6>
                       <span className="leave-count-badge">
-                        {filteredApprovals.length} Action Required
+                        {filteredApprovals.length} {approvalFilter === "decided" ? "Decisions" : "Action Required"}
                       </span>
                     </div>
 
-                    {pendingApprovalsList.length > 0 && (
+                    {activeApprovalList.length > 0 && (
                       <div className="d-flex align-items-center gap-2 flex-wrap">
                         <SearchInput
                           size="sm"
@@ -1398,7 +1429,7 @@ function LeaveRequest() {
                           inputGroupTextClassName="bg-white border-end-0 text-muted"
                           inputClassName="border-start-0 shadow-none leave-search-input"
                           type="text"
-                          placeholder="Search pending..."
+                          placeholder={approvalFilter === "decided" ? "Search decisions..." : "Search pending..."}
                           value={searchQuery}
                           onChange={(e) => handleSearchChange(e.target.value)}
                         />
@@ -1432,11 +1463,17 @@ function LeaveRequest() {
                     )}
                   </div>
 
-                  {pendingApprovalsList.length === 0 ? (
+                  {activeApprovalList.length === 0 ? (
                     <div className="text-center py-4 bg-light rounded-3">
                       <FaCheckCircle size={30} className="text-success mb-2" />
-                      <h6 className="fw-bold text-dark mb-1">Queue is clear!</h6>
-                      <p className="text-muted extra-small mb-0">No pending leave requests requiring your review at this time.</p>
+                      <h6 className="fw-bold text-dark mb-1">
+                        {approvalFilter === "decided" ? "No decisions found" : "Queue is clear!"}
+                      </h6>
+                      <p className="text-muted extra-small mb-0">
+                        {approvalFilter === "decided"
+                          ? "You have not decided any leave requests."
+                          : "No pending leave requests are routed to you."}
+                      </p>
                     </div>
                   ) : (
                     <>
@@ -1449,7 +1486,9 @@ function LeaveRequest() {
                               <th className="py-2 px-3">Requested Date</th>
                               <th className="py-2 px-3">Duration</th>
                               <th className="py-2 px-3">Reason</th>
-                              <th className="py-2 px-3 text-end">Actions</th>
+                              <th className="py-2 px-3 text-end">
+                                {approvalFilter === "decided" ? "Status" : "Actions"}
+                              </th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1468,6 +1507,17 @@ function LeaveRequest() {
                                         <div className="leave-emp-info">
                                           <div className="fw-bold text-dark leave-emp-name">{item.employeeId?.firstName} {item.employeeId?.lastName}</div>
                                           <span className="leave-emp-code">{item.employeeId?.employeeCode || item.employeeId?.email || "Employee"}</span>
+                                          {item.routedVia && (
+                                            <Badge bg="light" text="dark" className="mt-1 border fw-normal" title={item.routedToName || undefined}>
+                                              {item.routedVia === "MANAGER"
+                                                ? "Your direct report"
+                                                : item.routedVia === "OWNER_OVERRIDE"
+                                                  ? "Owner override"
+                                                  : item.routedVia === "ROLE"
+                                                    ? `Role approver: ${item.routedToName || "you"}`
+                                                    : "Routed to you: no reporting manager"}
+                                            </Badge>
+                                          )}
                                         </div>
                                       </div>
                                     </td>
@@ -1484,7 +1534,9 @@ function LeaveRequest() {
                                       <span className="leave-reason-text" title={item.reason}>{item.reason}</span>
                                     </td>
                                     <td className="py-2 px-3 text-end">
-                                      {isSelf ? (
+                                      {approvalFilter === "decided" ? (
+                                        getStatusBadge(item.status)
+                                      ) : isSelf ? (
                                         <span className="badge bg-light text-muted border px-2 py-1 rounded-pill extra-small">Self-approval Disabled</span>
                                       ) : (
                                         <div className="d-flex justify-content-end align-items-center gap-1">
@@ -1725,6 +1777,14 @@ function LeaveRequest() {
                           <FaUndo size={11} /> Reset
                         </Button>
                       )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleExportCompanyLeaves}
+                        className="d-flex align-items-center gap-1"
+                      >
+                        Export
+                      </Button>
                     </div>
                   </div>
 
@@ -1819,12 +1879,6 @@ function LeaveRequest() {
                         ))}
                     </div>
                   </div>
-                </Tab.Pane>
-              )}
-              {/* TAB 6: WORKFLOW & APPROVAL FLOW BUILDER */}
-              {isTabVisible("workflow") && (
-                <Tab.Pane eventKey="workflow">
-                  <LeaveWorkflowBuilder currentUser={user} isOwner={isOwner} />
                 </Tab.Pane>
               )}
             </Tab.Content>

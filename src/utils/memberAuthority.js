@@ -20,6 +20,20 @@ export const LOGIN_STATUS_LABEL = {
   INACTIVE: "Inactive",
 };
 
+export const isEmployeeInOnboarding = (u = {}) => {
+  if (!u || typeof u !== "object") return false;
+  if (u.isFastTrack === true) return false;
+  return String(u.lifecycleStatus || "").toUpperCase() === "ONBOARDING";
+};
+
+export const isDirectoryEmployee = (u = {}) => {
+  if (!u || typeof u !== "object") return false;
+  if (u.isFastTrack === true) return true;
+  const lifecycle = String(u.lifecycleStatus || "").toUpperCase();
+  if (!lifecycle) return true;
+  return lifecycle === "ACTIVE" || lifecycle === "NOTICE_PERIOD";
+};
+
 export const canEditMemberProfileAuthority = (
   currentUser,
   targetUser,
@@ -54,6 +68,7 @@ export const getMemberRowAction = (
   { isSystemAdmin = false, hasPermission = () => false } = {}
 ) => {
   if (!targetUser) return null;
+  if (isEmployeeInOnboarding(targetUser)) return "open_onboarding";
   const hasAccount = targetUser.hasLoginAccess === true;
   const isOwnerUser =
     targetUser.role?.priority === 1 ||

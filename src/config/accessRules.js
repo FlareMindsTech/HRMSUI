@@ -14,16 +14,7 @@ export const buildAccessContext = (user, menus = [], permissions = []) => {
   const roleCode = normalizeRoleCode(user);
   const perms = Array.isArray(permissions) ? permissions : [];
   const menuCodes = Array.isArray(menus) ? menus : [];
-  const isOwner =
-    user?.priority === 1 ||
-    user?.isOwner === true ||
-    roleCode === 'OWNER' ||
-    perms.includes('*');
-
-  // isAdminLevel is purely permission-derived (no hardcoded role-name fallback).
-  const isAdminLevel =
-    isOwner ||
-    perms.some((p) => p.includes('admin') || p.includes('manage'));
+  const isOwner = user?.isOwner === true;
 
   return {
     user,
@@ -31,13 +22,11 @@ export const buildAccessContext = (user, menus = [], permissions = []) => {
     priority: user?.priority,
     menus: menuCodes,
     permissions: perms,
+    navigation: user?.navigation || null,
     isOwner,
     isPlatform:
-      roleCode === 'SAAS_SUPER_ADMIN' ||
       user?.scope === 'PLATFORM' ||
-      user?.isPlatformAdmin === true ||
-      perms.includes('platform.admin'),
-    isAdminLevel,
+      user?.isPlatformAdmin === true,
   };
 };
 
@@ -64,17 +53,59 @@ export const hasPermission = (access, code) => {
   return (access.permissions || []).some((p) => permEquals(p, code));
 };
 
+/**
+ * Identity-only part of self-service. Owner and platform identities never see
+ * "my" views, even though the seed grants them every permission. Everyone else
+ * is eligible, independent of whether they can punch (leave is its own module).
+ */
+export const isSelfServiceIdentity = (access) => {
+  if (!access?.user) return false;
+  const roleCode = normalizeRoleCode(access.user);
+  return !(
+    access.isOwner ||
+    access.isPlatform ||
+    roleCode === 'OWNER' ||
+    roleCode === 'SAAS_SUPER_ADMIN'
+  );
+};
+
+/** Can open the shared "My Approvals" inbox (Owner/platform always can). */
+export const canUseApprovalInbox = (access) => {
+  if (!access?.user) return false;
+  if (access.isOwner || access.isPlatform) return true;
+  return isRuleAllowed(access, MY_APPROVALS_RULE);
+};
+
+/**
+ * Separation notifications link to /lifecycle for HR, the approving manager
+ * and the employee alike. For someone who cannot open the HR lifecycle page,
+ * this is the page they can use instead (or null: show "Access denied").
+ */
+export const lifecycleFallbackPath = (access) => {
+  if (!access?.user || access.isPlatform) return null;
+  if (canUseApprovalInbox(access)) return '/resignation-approvals';
+  if (isSelfServiceIdentity(access)) return '/my-resignation';
+  return null;
+};
+
+/** Self-punch is permission-based: identity eligibility AND a punch permission. */
+export const canSelfPunch = (access) => {
+  if (!isSelfServiceIdentity(access)) return false;
+  const perms = Array.isArray(access.permissions) ? access.permissions : [];
+  return perms.some((p) => permEquals(p, 'attendance.punch_in') || permEquals(p, 'attendance.punch_out'));
+};
+
 export const hasMenu = (access, code) => {
   if (!access?.user) return false;
   if (access.isOwner) return true;
   return Boolean(code) && (access.menus || []).includes(code);
 };
 
-/** Evaluate a rule object: { menu, permission, anyPermissions, adminOnly, platformOnly }. */
+/** Evaluate a rule object: { menu, permission, anyPermissions, platformOnly }. */
 export const isRuleAllowed = (access, rule = {}) => {
   if (!access?.user) return false;
   if (rule.platformOnly && !access.isPlatform) return false;
-  if (rule.adminOnly && !access.isAdminLevel) return false;
+  if (rule.selfService && !isSelfServiceIdentity(access)) return false;
   if (rule.menu && !hasMenu(access, rule.menu)) return false;
   if (rule.permission && !hasPermission(access, rule.permission)) return false;
   if (
@@ -135,7 +166,6 @@ const ORG_FINANCIAL_YEARS_RULE = {
 };
 const SETTINGS_RULE = {
   anyPermissions: ['control.settings.view', 'organizationSettings.view', 'orgSettings.view'],
-  adminOnly: true,
 };
 const APPROVAL_RULE = {
   anyPermissions: [
@@ -146,6 +176,17 @@ const APPROVAL_RULE = {
   ],
 };
 const LIFECYCLE_RULE = { anyPermissions: ['user.manage_status'] };
+// Approvers act on requests routed to them (resignation, reimbursement, ...).
+// Mirrors the server's approval queue guard; the server still checks routing.
+// approval.read alone is not an approver: employees hold it to follow their
+// own requests. Only decision permissions open the approver pages.
+const MY_APPROVALS_RULE = {
+  anyPermissions: [
+    'approval.process',
+    'leave.approve',
+    'leave.reject',
+  ],
+};
 const ROLE_MANAGEMENT_RULE = {
   anyPermissions: ['control.roles.view', 'people.roles.view', 'role.read'],
 };
@@ -165,20 +206,22 @@ const ONBOARDING_RULE = {
 
 const ROUTE_RULES = [
   { test: /^\/platform(?:\/|$)/, platformOnly: true },
-  { test: /^\/(?:audit-logs|audit)(?:\/|$)/, adminOnly: true },
+  { test: /^\/(?:audit-logs|audit)(?:\/|$)/, permission: 'control.audit_logs.view' },
   { test: /^\/settings(?:\/|$)/, ...SETTINGS_RULE },
   { test: /^\/(?:approval-workflows|approvals)(?:\/|$)/, ...APPROVAL_RULE },
   { test: /^\/(?:lifecycle|resignation|offboarding)(?:\/|$)/, ...LIFECYCLE_RULE },
+  { test: /^\/(?:my-approvals|resignation-approvals)(?:\/|$)/, ...MY_APPROVALS_RULE },
+  { test: /^\/my-resignation(?:\/|$)/, selfService: true },
   { test: /^\/people\/teams(?:\/|$)/, anyPermissions: ['team.view'] },
   { test: /^\/people\/hierarchy(?:\/|$)/, anyPermissions: ['people.hierarchy.view', 'reportingHierarchy.view'] },
   { test: /^\/people\/[^/]+(?:\/|$)/, anyPermissions: ['people.members.view', 'user.read', 'user.read_own', 'onboarding.read'] },
   { test: /^\/people\/?$/, anyPermissions: ['people.members.view', 'user.read', 'onboarding.read'] },
-  { test: /^\/users(?:\/|$)/, menu: 'ROLE_MANAGEMENT' },
-  { test: /^\/roles(?:\/|$)/, ...ROLE_MANAGEMENT_RULE },
+  { test: /^\/users(?:\/|$)/, anyPermissions: ['user.read', 'user.manage_roles'] },
   { test: /^\/roles\/create(?:\/|$)/, anyPermissions: ['role.create'] },
   { test: /^\/roles\/edit\/([^/]+)?(?:\/|$)/, anyPermissions: ['role.update'] },
+  { test: /^\/roles(?:\/|$)/, ...ROLE_MANAGEMENT_RULE },
   { test: /^\/password-governance(?:\/|$)/, ...PASSWORD_GOVERNANCE_RULE },
-  { test: /^\/dashboard(?:\/|$)/, menu: 'DASHBOARD' },
+  { test: /^\/dashboard(?:\/|$)/, permission: 'dashboard.overview.view' },
   { test: /^\/hr-onboarding(?:\/|$)/, ...ONBOARDING_RULE },
   { test: /^\/onboarding(?:\/|$)/, ...ONBOARDING_RULE },
   { test: /^\/organisation\/branches(?:\/|$)/, ...BRANCHES_RULE },
@@ -193,15 +236,19 @@ const ROUTE_RULES = [
   { test: /^\/organisation\/cost-centers(?:\/|$)/, ...ORG_COST_CENTERS_RULE },
   { test: /^\/organisation\/financial-years(?:\/|$)/, ...ORG_FINANCIAL_YEARS_RULE },
   { test: /^\/organisation\/?$/, ...COMPANY_PROFILE_RULE },
-  { test: /^\/organisation(?:\/|$)/, menu: 'ORGANISATION' },
-  { test: /^\/attendance(?:\/|$)/, menu: 'ATTENDANCE' },
-  { test: /^\/(?:projects|tasks)(?:\/|$)/, menu: 'PROJECTS' },
-  { test: /^\/leave(?:\/|$)/, menu: 'LEAVE_MGMT' },
-  { test: /^\/payslip(?:\/|$)/, menu: 'PAYSLIP' },
-  { test: /^\/epfo(?:\/|$)/, menu: 'EPFO' },
-  { test: /^\/mis(?:\/|$)/, menu: 'MIS' },
-  { test: /^\/assets(?:\/|$)/, menu: 'ASSETS' },
-  { test: /^\/reimbursements?(?:\/|$)/, menu: 'REIMBURSEMENT' },
+  { test: /^\/organisation(?:\/|$)/, anyPermissions: ['organization.view', 'branch.view', 'department.view', 'designation.view', 'jobGrade.view', 'costCenter.view', 'workCalendar.view', 'shift.view', 'holidayCalendar.view', 'holiday.view', 'financialYear.view', 'leave.policy.read', 'leave.policy.manage'] },
+  { test: /^\/attendance(?:\/|$)/, anyPermissions: ['attendance.read.own', 'attendance.read.team', 'attendance.read.all', 'attendance.overview.view', 'attendance.analytics'] },
+  { test: /^\/(?:projects|tasks)(?:\/|$)/, permission: 'project.read' },
+  { test: /^\/leave\/approvals(?:\/|$)/, anyPermissions: ['leave.approve', 'leave.reject', 'leave.read.team'] },
+  { test: /^\/leave\/calendar(?:\/|$)/, anyPermissions: ['leave.read.team', 'leave.read.all'] },
+  { test: /^\/leave\/all(?:\/|$)/, permission: 'leave.read.all' },
+  { test: /^\/leave\/?$/, anyPermissions: ['leave.read.own', 'leave.approve', 'leave.reject', 'leave.read.team', 'leave.read.all'] },
+  { test: /^\/leave(?:\/|$)/, anyPermissions: [] },
+  { test: /^\/payslip(?:\/|$)/, permission: 'finance.payslips.view' },
+  { test: /^\/epfo(?:\/|$)/, permission: 'finance.epfo.view' },
+  { test: /^\/mis(?:\/|$)/, permission: 'finance.mis.view' },
+  { test: /^\/assets(?:\/|$)/, permission: 'asset.read' },
+  { test: /^\/reimbursements?(?:\/|$)/, anyPermissions: ['reimbursement.read', 'reimbursement.submit', 'finance.reimbursements.view', 'finance.reimbursements.create'] },
 ];
 
 /** Decide whether a pathname may render for this access context. */
@@ -225,39 +272,73 @@ export const getRouteAccess = (pathname, access) => {
 
 /** Ordered fallback paths used when a user requests a forbidden URL. */
 export const LANDING_CANDIDATES = [
-  { path: '/dashboard', menu: 'DASHBOARD' },
-  { path: '/attendance', menu: 'ATTENDANCE' },
-  { path: '/projects', menu: 'PROJECTS' },
+  { path: '/dashboard', permission: 'dashboard.overview.view' },
+  { path: '/attendance', anyPermissions: ['attendance.read.own', 'attendance.read.team', 'attendance.read.all', 'attendance.overview.view', 'attendance.analytics'] },
+  { path: '/projects', permission: 'project.read' },
   { path: '/hr-onboarding', ...ONBOARDING_RULE },
   { path: '/onboarding', ...ONBOARDING_RULE },
-  { path: '/leave', menu: 'LEAVE_MGMT' },
-  { path: '/payslip', menu: 'PAYSLIP' },
-  { path: '/epfo', menu: 'EPFO' },
-  { path: '/mis', menu: 'MIS' },
-  { path: '/assets', menu: 'ASSETS' },
-  { path: '/reimbursement', menu: 'REIMBURSEMENT' },
+  { path: '/leave', permission: 'leave.read.own' },
+  { path: '/leave/approvals', anyPermissions: ['leave.approve', 'leave.reject'] },
+  { path: '/leave/calendar', anyPermissions: ['leave.read.team', 'leave.read.all'] },
+  { path: '/leave/all', permission: 'leave.read.all' },
+  { path: '/payslip', permission: 'finance.payslips.view' },
+  { path: '/epfo', permission: 'finance.epfo.view' },
+  { path: '/mis', permission: 'finance.mis.view' },
+  { path: '/assets', permission: 'asset.read' },
+  { path: '/reimbursement', anyPermissions: ['reimbursement.read', 'reimbursement.submit', 'finance.reimbursements.view', 'finance.reimbursements.create'] },
   { path: '/roles', ...ROLE_MANAGEMENT_RULE },
   { path: '/password-governance', ...PASSWORD_GOVERNANCE_RULE },
   { path: '/organisation', ...COMPANY_PROFILE_RULE },
-  { path: '/organisation/departments', menu: 'ORGANISATION' },
+  { path: '/organisation/departments', anyPermissions: ['organization.departments.view', 'department.view', 'org.departments.view'] },
   { path: '/approval-workflows', ...APPROVAL_RULE },
   { path: '/lifecycle', ...LIFECYCLE_RULE },
-  { path: '/audit-logs', adminOnly: true },
+  { path: '/audit-logs', permission: 'control.audit_logs.view' },
   { path: '/settings/organization', ...SETTINGS_RULE },
   { path: '/platform', platformOnly: true },
 ];
 
 export const getFirstAccessiblePath = (access) => {
   if (access?.isPlatform) return '/platform';
+  const navigation = access?.navigation;
+  const navigationItems = Array.isArray(navigation)
+    ? navigation
+    : Array.isArray(navigation?.items)
+      ? navigation.items
+      : Object.values(navigation?.modules || {});
+  const navigationPaths = navigationItems.flatMap((module) => [
+    module?.defaultRoute,
+    module?.path,
+    ...(Array.isArray(module?.sections)
+      ? module.sections.flatMap((section) =>
+          (section?.items || []).map((item) => item?.route)
+        )
+      : []),
+  ]).filter(Boolean).map((path) => String(path).split('?')[0]);
   const candidate = LANDING_CANDIDATES.find((item) =>
-    isRuleAllowed(access, item)
+    isRuleAllowed(access, item) &&
+    (navigationPaths.length === 0 || navigationPaths.includes(item.path))
   );
   return candidate?.path || null;
 };
 
+// "My" views are hidden only for Owner/platform identities. Viewing own
+// attendance or leave is decided by read permissions, not by punch permission.
+const SELF_SERVICE_NAV_PATHS = new Set([
+  '/attendance?tab=my-attendance',
+  '/attendance?tab=my-today',
+  '/leave',
+  '/my-resignation',
+]);
+const SELF_SERVICE_ATTENDANCE_TABS = new Set([
+  'my-today',
+  'my-attendance',
+  'my-calendar',
+  'my-history',
+]);
+
 // Sidebar / top-nav item rules keyed by pathname (query strings stripped).
 const NAV_RULES = {
-  '/dashboard': { menu: 'DASHBOARD' },
+  '/dashboard': { permission: 'dashboard.overview.view' },
   '/people/teams': { anyPermissions: ['team.view'] },
   '/people/hierarchy': { anyPermissions: ['people.hierarchy.view', 'reportingHierarchy.view'] },
   '/organisation': COMPANY_PROFILE_RULE,
@@ -278,7 +359,7 @@ const NAV_RULES = {
   '/people': { anyPermissions: ['people.members.view', 'user.read', 'onboarding.read'] },
   '/roles': ROLE_MANAGEMENT_RULE,
   '/password-governance': PASSWORD_GOVERNANCE_RULE,
-  '/attendance': { menu: 'ATTENDANCE' },
+  '/attendance': { anyPermissions: ['attendance.read.own', 'attendance.read.team', 'attendance.read.all', 'attendance.overview.view', 'attendance.analytics'] },
   '/attendance?tab=overview': {
     anyPermissions: ['attendance.overview.view', 'attendance.analytics', 'attendance.read.all', 'attendance.read.team'],
   },
@@ -306,20 +387,27 @@ const NAV_RULES = {
   '/attendance?tab=optional-holidays': {
     anyPermissions: ['attendance.holiday_list.view', 'holiday.view', 'attendance.read.own', 'attendance.read.team', 'attendance.read.all'],
   },
-  '/leave': { menu: 'LEAVE_MGMT' },
-  '/projects': { menu: 'PROJECTS' },
-  '/tasks': { menu: 'PROJECTS' },
-  '/payslip': { menu: 'PAYSLIP' },
-  '/epfo': { menu: 'EPFO' },
-  '/mis': { menu: 'MIS' },
-  '/assets': { menu: 'ASSETS' },
-  '/reimbursement': { menu: 'REIMBURSEMENT' },
+  '/my-resignation': { selfService: true },
+  // Every signed-in workspace user has their own account page.
+  '/my-account': { anyUser: true },
+  '/resignation-approvals': MY_APPROVALS_RULE,
+  '/leave': { permission: 'leave.read.own' },
+  '/leave/approvals': { anyPermissions: ['leave.approve', 'leave.reject', 'leave.read.team'] },
+  '/leave/calendar': { anyPermissions: ['leave.read.team', 'leave.read.all'] },
+  '/leave/all': { permission: 'leave.read.all' },
+  '/projects': { permission: 'project.read' },
+  '/tasks': { permission: 'project.read' },
+  '/payslip': { permission: 'finance.payslips.view' },
+  '/epfo': { permission: 'finance.epfo.view' },
+  '/mis': { permission: 'finance.mis.view' },
+  '/assets': { permission: 'asset.read' },
+  '/reimbursement': { anyPermissions: ['reimbursement.read', 'reimbursement.submit', 'finance.reimbursements.view', 'finance.reimbursements.create'] },
   '/reimbursement?tab=advances': {
     anyPermissions: ['finance.advances.view', 'finance.advances.create', 'finance.advances.update'],
     fallbackMenu: 'REIMBURSEMENT',
   },
   '/approval-workflows': APPROVAL_RULE,
-  '/audit-logs': { adminOnly: true },
+  '/audit-logs': { permission: 'control.audit_logs.view' },
   '/lifecycle': LIFECYCLE_RULE,
   '/settings': SETTINGS_RULE,
   '/platform': { platformOnly: true },
@@ -346,8 +434,14 @@ export const canSeeNavItem = (access, item = {}) => {
   // permissions inherited from their platform role.
   if (access.isPlatform && !String(item.path || '').startsWith('/platform')) return false;
   if (item.isPlatformOnly) return Boolean(access.isPlatform);
-  if (item.explicitRule) return isRuleAllowed(access, item.explicitRule);
-  return isRuleAllowed(access, getNavItemRule(item.path));
+  if (!isSelfServiceIdentity(access) && SELF_SERVICE_NAV_PATHS.has(String(item.path || ''))) return false;
+  if (item.path === '/leave/approvals') {
+    return isRuleAllowed(access, {
+      anyPermissions: ['leave.approve', 'leave.reject'],
+    });
+  }
+  const rule = item.explicitRule || getNavItemRule(item.path);
+  return Object.keys(rule).length > 0 && isRuleAllowed(access, rule);
 };
 
 export const ATTENDANCE_TAB_RULES = {
@@ -383,6 +477,7 @@ export const ATTENDANCE_TAB_RULES = {
 
 export const canSeeAttendanceTab = (access, tabKey = 'overview') => {
   if (!access?.user || !hasMenu(access, 'ATTENDANCE')) return false;
+  if (SELF_SERVICE_ATTENDANCE_TABS.has(tabKey) && !isSelfServiceIdentity(access)) return false;
   const rule = ATTENDANCE_TAB_RULES[tabKey];
   // Unknown tabs default to hidden rather than silently exposing a page.
   return rule ? isRuleAllowed(access, rule) : false;
@@ -392,7 +487,7 @@ export const canSeeAttendanceTab = (access, tabKey = 'overview') => {
 // only when at least one of its navigation items is visible.
 export const SECTION_NAV_ITEMS = {
   platform: ['/platform', '/platform/organizations', '/platform/plans', '/platform/audit-logs'],
-  home: ['/dashboard', '/attendance', '/leave', '/projects'],
+  home: ['/dashboard', '/attendance', '/projects', '/my-account'],
   dashboard: ['/dashboard'],
   organization: [
     '/organisation',
@@ -427,7 +522,12 @@ export const SECTION_NAV_ITEMS = {
     '/attendance?tab=regularization',
     '/attendance?tab=overtime',
     '/leave',
+    '/leave/approvals',
+    '/leave/calendar',
+    '/leave/all',
     '/attendance?tab=holiday_list',
+    '/my-resignation',
+    '/resignation-approvals',
   ],
   time: [
     '/attendance?tab=overview',
@@ -436,6 +536,9 @@ export const SECTION_NAV_ITEMS = {
     '/attendance?tab=regularization',
     '/attendance?tab=overtime',
     '/leave',
+    '/leave/approvals',
+    '/leave/calendar',
+    '/leave/all',
     '/attendance?tab=holiday_list',
   ],
   projects: ['/projects', '/tasks'],
@@ -447,25 +550,19 @@ export const SECTION_NAV_ITEMS = {
 export const canAccessPath = (access, path = '') => {
   if (!access?.user || !path) return false;
   const cleanPath = String(path).split('?')[0] || '/';
-  return getRouteAccess(cleanPath, access).allowed && isRuleAllowed(access, getNavItemRule(path));
+  const navRule = getNavItemRule(path);
+  return (
+    Object.keys(navRule).length > 0 &&
+    getRouteAccess(cleanPath, access).allowed &&
+    isRuleAllowed(access, navRule)
+  );
 };
 
 export const canSeeSection = (access, sectionKey, dynamicNav = null) => {
   if (!access?.user) return false;
-  // Platform identities only operate the platform workspace. "control" stays
-  // visible for backwards-compatible platform checks, but the sidebar/topbar
-  // render the dedicated platform workspace for these users.
-  if (access.isPlatform) return sectionKey === 'platform' || sectionKey === 'control';
+  if (access.isPlatform) return sectionKey === 'platform';
   const paths = SECTION_NAV_ITEMS[sectionKey] || [];
   if (access.isOwner) return !paths.includes('/platform');
-  if (sectionKey === 'control') {
-    return (
-      paths.some((path) => canAccessPath(access, path)) ||
-      hasPermission(access, 'control.audit_logs.view') ||
-      hasPermission(access, 'control.approval_workflows.view') ||
-      hasPermission(access, 'control.settings.view')
-    );
-  }
   if (paths.some((path) => canAccessPath(access, path))) {
     return true;
   }
@@ -474,8 +571,11 @@ export const canSeeSection = (access, sectionKey, dynamicNav = null) => {
     dynamicNav.some(
       (d) =>
         String(d?.key || '').toLowerCase() === String(sectionKey).toLowerCase() &&
-        (!Array.isArray(d.sections) ||
-          d.sections.some((s) => Array.isArray(s.items) && s.items.length > 0))
+        Array.isArray(d.sections) &&
+        d.sections.some((s) =>
+          Array.isArray(s.items) &&
+          s.items.some((item) => canAccessPath(access, item.route))
+        )
     )
   ) {
     return true;
@@ -497,6 +597,10 @@ const accessRules = {
   getFirstAccessiblePath,
   getNavItemRule,
   canAccessPath,
+  canSelfPunch,
+  isSelfServiceIdentity,
+  canUseApprovalInbox,
+  lifecycleFallbackPath,
   canSeeNavItem,
   canSeeAttendanceTab,
   canSeeSection,

@@ -347,7 +347,7 @@
 /* Punched In (Active Shift: Click to Punch Out): Clean Semantic Amber */
 .th-cd-punch-btn.is-punched-in {
   background-color: var(--status-warning, #D97706);
-  color: #FFFFFF;
+  color: var(--brand-contrast-text, #FFFFFF);
   box-shadow: 0 4px 14px rgba(217, 119, 6, 0.35);
 }
 
@@ -446,8 +446,8 @@
 }
 
 .th-cd-timeline-labels {
-  display: flex;
-  justify-content: space-between;
+  display: block;
+  height: 16px;
   font-family: var(--font-sans);
   font-size: 11px;
   color: rgba(255, 255, 255, 0.55);
@@ -456,8 +456,26 @@
   user-select: none;
 }
 
+.th-cd-label-hour {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  transition: opacity 0.3s ease;
+}
+
+.th-cd-label-hour.is-start {
+  transform: none;
+}
+
+.th-cd-label-hour.is-end {
+  transform: translateX(-100%);
+}
+
 .th-cd-label-now {
   position: absolute;
+  top: 0;
+  white-space: nowrap;
   transform: translateX(-50%);
   color: #34D399;
   font-family: var(--font-mono, monospace);

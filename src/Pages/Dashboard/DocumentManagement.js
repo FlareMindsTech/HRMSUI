@@ -64,6 +64,7 @@ const DocumentManagement = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [identityErrors, setIdentityErrors] = useState({});
   const [successMsg, setSuccessMsg] = useState("");
 
   // Modals
@@ -212,6 +213,11 @@ const DocumentManagement = () => {
 
       await loadDocumentData(selectedUserId);
     } catch (err) {
+      if (err?.code === "DUPLICATE_IDENTITY" && err.field) {
+        const fieldMap = { panNo: "panNo", aadhaarNo: "aadhaarNo", accountNumber: "accountNo" };
+        const field = fieldMap[err.field] || err.field;
+        setIdentityErrors((prev) => ({ ...prev, [field]: err.message }));
+      }
       setErrorMsg(err.message || "Failed to save document information.");
     } finally {
       setSaving(false);
@@ -424,6 +430,7 @@ const DocumentManagement = () => {
                             onChange={handleFieldChange}
                             onSave={handleSaveDocument}
                             saving={saving}
+                            errors={identityErrors}
                           />
 
                           <StatutoryDetailsCard
@@ -433,6 +440,7 @@ const DocumentManagement = () => {
                             onChange={handleFieldChange}
                       onSave={handleSaveDocument}
                       saving={saving}
+                      errors={identityErrors}
                     />
                   </Col>
 
@@ -445,6 +453,7 @@ const DocumentManagement = () => {
                       onChange={handleFieldChange}
                       onSave={handleSaveDocument}
                       saving={saving}
+                      errors={identityErrors}
                     />
 
                     <EmployeeAttachments

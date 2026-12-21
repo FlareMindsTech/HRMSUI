@@ -12,23 +12,15 @@ import {
 import {
   FaBuilding,
   FaEnvelope,
-  FaPhoneAlt,
   FaMapMarkerAlt,
-  FaClock,
-  FaUsers,
-  FaSitemap,
+  FaShieldAlt,
   FaCog,
   FaPlus,
-  FaUserFriends,
   FaUserTie,
-  FaRegBuilding,
   FaChevronRight,
-  FaGlobe,
   FaRocket,
-  FaShieldAlt,
-  FaCopy,
-  FaExternalLinkAlt,
 } from "react-icons/fa";
+import { LuBuilding2, LuGitFork, LuUsers, LuLayers, LuMapPin, LuClock, LuShield, LuArrowUpRight, LuCalendar, LuGlobe, LuCheck, LuCopy } from "react-icons/lu";
 import {
   createOrganization,
   updateMyOrganization,
@@ -451,7 +443,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
   }
 
   return (
-    <div className="org-overview-wrapper">
+    <div className="org-overview-wrapper org-exec-overview">
       <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
       <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
 
@@ -509,15 +501,14 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
       ) : (
         /* ── CASE 2: ORGANISATION DATA EXISTS (KPI & DETAILED SECTIONS) ── */
         <>
-          {/* ── EXECUTIVE KPI METRIC CARDS ── */}
-          <div className="org-kpi-row mb-4">
-            {/* Branches */}
+          {/* ── 2. EXECUTIVE METRIC STRIP ── */}
+          <div className="org-kpi-row org-exec-kpi-row mb-3">
             <div className="org-kpi-card" onClick={() => onNavigateTab("branches")} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onNavigateTab("branches"); } }} title="View all branches">
               <div className="org-kpi-top">
-                <div className="org-kpi-icon-wrap navy">
-                  <FaRegBuilding />
+                <div className="org-kpi-icon-wrap slate">
+                  <LuBuilding2 size={16} />
                 </div>
-                <div className="org-kpi-badge navy">Active Offices</div>
+                <LuArrowUpRight size={13} className="org-kpi-arrow-hint" />
               </div>
               <div className="org-kpi-info">
                 <div className="org-kpi-val">{stats.branches}</div>
@@ -525,17 +516,16 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
               </div>
               <div className="org-kpi-footer">
                 <span>Manage Hub</span>
-                <FaChevronRight size={10} />
+                <FaChevronRight size={9} />
               </div>
             </div>
 
-            {/* Departments */}
             <div className="org-kpi-card" onClick={() => onNavigateTab("departments")} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onNavigateTab("departments"); } }} title="View departments">
               <div className="org-kpi-top">
-                <div className="org-kpi-icon-wrap blue">
-                  <FaUsers />
+                <div className="org-kpi-icon-wrap slate">
+                  <LuGitFork size={16} />
                 </div>
-                <div className="org-kpi-badge blue">Functional Units</div>
+                <LuArrowUpRight size={13} className="org-kpi-arrow-hint" />
               </div>
               <div className="org-kpi-info">
                 <div className="org-kpi-val">{stats.departments}</div>
@@ -543,17 +533,16 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
               </div>
               <div className="org-kpi-footer">
                 <span>Configure</span>
-                <FaChevronRight size={10} />
+                <FaChevronRight size={9} />
               </div>
             </div>
 
-            {/* Employees */}
             <div className="org-kpi-card" onClick={() => onNavigateTab("reporting-hierarchy")} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onNavigateTab("reporting-hierarchy"); } }} title="View reporting hierarchy">
               <div className="org-kpi-top">
-                <div className="org-kpi-icon-wrap pink">
-                  <FaUserFriends />
+                <div className="org-kpi-icon-wrap slate">
+                  <LuUsers size={16} />
                 </div>
-                <div className="org-kpi-badge pink">Workforce</div>
+                <LuArrowUpRight size={13} className="org-kpi-arrow-hint" />
               </div>
               <div className="org-kpi-info">
                 <div className="org-kpi-val">{stats.employees}</div>
@@ -561,17 +550,16 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
               </div>
               <div className="org-kpi-footer">
                 <span>Directory</span>
-                <FaChevronRight size={10} />
+                <FaChevronRight size={9} />
               </div>
             </div>
 
-            {/* Teams */}
             <div className="org-kpi-card" onClick={() => onNavigateTab("teams")} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onNavigateTab("teams"); } }} title="View teams">
               <div className="org-kpi-top">
-                <div className="org-kpi-icon-wrap purple">
-                  <FaUsers />
+                <div className="org-kpi-icon-wrap slate">
+                  <LuLayers size={16} />
                 </div>
-                <div className="org-kpi-badge purple">Squads</div>
+                <LuArrowUpRight size={13} className="org-kpi-arrow-hint" />
               </div>
               <div className="org-kpi-info">
                 <div className="org-kpi-val">{stats.teams}</div>
@@ -579,35 +567,33 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
               </div>
               <div className="org-kpi-footer">
                 <span>View Squads</span>
-                <FaChevronRight size={10} />
+                <FaChevronRight size={9} />
               </div>
             </div>
 
-            {/* Locations */}
             <div className="org-kpi-card" onClick={() => onNavigateTab("locations")} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onNavigateTab("locations"); } }} title="View locations">
               <div className="org-kpi-top">
-                <div className="org-kpi-icon-wrap orange">
-                  <FaMapMarkerAlt />
+                <div className="org-kpi-icon-wrap slate">
+                  <LuMapPin size={16} />
                 </div>
-                <div className="org-kpi-badge orange">Geofenced</div>
+                <LuArrowUpRight size={13} className="org-kpi-arrow-hint" />
               </div>
               <div className="org-kpi-info">
                 <div className="org-kpi-val">{stats.locations}</div>
-                <div className="org-kpi-label">Locations</div>
+                <div className="org-kpi-label">Work Locations</div>
               </div>
               <div className="org-kpi-footer">
                 <span>Perimeters</span>
-                <FaChevronRight size={10} />
+                <FaChevronRight size={9} />
               </div>
             </div>
 
-            {/* Active Shifts */}
             <div className="org-kpi-card" onClick={() => onNavigateTab("shifts")} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onNavigateTab("shifts"); } }} title="View shifts">
               <div className="org-kpi-top">
-                <div className="org-kpi-icon-wrap teal">
-                  <FaClock />
+                <div className="org-kpi-icon-wrap slate">
+                  <LuClock size={16} />
                 </div>
-                <div className="org-kpi-badge teal">Rosters</div>
+                <LuArrowUpRight size={13} className="org-kpi-arrow-hint" />
               </div>
               <div className="org-kpi-info">
                 <div className="org-kpi-val">{stats.shifts}</div>
@@ -615,293 +601,264 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
               </div>
               <div className="org-kpi-footer">
                 <span>Schedules</span>
-                <FaChevronRight size={10} />
+                <FaChevronRight size={9} />
               </div>
             </div>
           </div>
 
-          {/* ── 3. COMPREHENSIVE BENTO GRID: 4 MODERN PILLARS ── */}
-          <Row className="g-4 mb-4">
-            {/* Card 1: Corporate & Entity Identification */}
-            <Col lg={6}>
-              <div className="org-bento-card h-100">
+          {/* ── 3. EXECUTIVE ASYMMETRIC BENTO GRID (5 + 7) ── */}
+          <Row className="g-3 mb-3">
+            {/* Card 1: Corporate & Legal Identity (5 cols) */}
+            <Col lg={5}>
+              <div className="org-bento-card org-exec-bento-card h-100">
                 <div className="org-bento-header">
                   <div className="d-flex align-items-center gap-2">
-                    <div className="org-bento-icon green">
-                      <FaBuilding />
+                    <div className="org-bento-icon slate">
+                      <LuBuilding2 size={16} />
                     </div>
                     <div>
                       <h4 className="org-bento-title">Corporate & Legal Identity</h4>
-                      <div className="org-bento-sub">Registration, branding & corporate type</div>
+                      <div className="org-bento-sub">Entity charter, code & industry classification</div>
                     </div>
                   </div>
                 </div>
 
-                <div className="org-data-grid">
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">Organization Name</span>
-                    <span className="org-tile-val fw-bold">{getStr(activeOrg.organizationName || activeOrg.name || activeOrg.displayName || activeOrg.legalName, "—")}</span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">Organization Code</span>
-                    <div className="d-flex align-items-center gap-1">
-                      <span className="org-code-pill font-monospace">{getStr(activeOrg.organizationCode || activeOrg.code || activeOrg.orgCode, "—")}</span>
+                {/* Highlighted Identity Banner */}
+                <div className="org-exec-identity-strip mb-3">
+                  <div>
+                    <div className="org-tile-label">Tenant Code</div>
+                    <div className="d-flex align-items-center gap-2 mt-1">
+                      <span className="org-exec-code-badge font-monospace">
+                        {getStr(activeOrg.organizationCode || activeOrg.code || activeOrg.orgCode, "—")}
+                      </span>
                       {getStr(activeOrg.organizationCode || activeOrg.code || activeOrg.orgCode) && (
                         <button
                           type="button"
                           className="org-copy-icon-btn"
                           onClick={() => copyToClipboard(getStr(activeOrg.organizationCode || activeOrg.code || activeOrg.orgCode), "orgCode")}
-                          title="Copy Code"
+                          title="Copy Organization Code"
                         >
-                          <FaCopy size={11} />
+                          <LuCopy size={13} />
                         </button>
                       )}
-                      {copiedField === "orgCode" && <span className="badge bg-dark ms-1" style={{ fontSize: "0.65rem" }}>Copied!</span>}
+                      {copiedField === "orgCode" && <span className="badge bg-dark" style={{ fontSize: "0.65rem" }}>Copied!</span>}
                     </div>
                   </div>
+                  <div className="text-end">
+                    <div className="org-tile-label">Account Status</div>
+                    <div className="mt-1">
+                      {getStr(activeOrg.status) ? (
+                        <span className="org-hero-pill-status">
+                          <span className="org-hero-green-circle" /> {getStr(activeOrg.status)}
+                        </span>
+                      ) : "—"}
+                    </div>
+                  </div>
+                </div>
 
-                  <div className="org-data-tile">
+                <div className="org-exec-kv-list">
+                  <div className="org-exec-kv-row">
+                    <span className="org-tile-label">Organization Name</span>
+                    <span className="org-tile-val fw-bold">{getStr(activeOrg.organizationName || activeOrg.name || activeOrg.displayName || activeOrg.legalName, "—")}</span>
+                  </div>
+                  <div className="org-exec-kv-row">
                     <span className="org-tile-label">Legal Registered Name</span>
                     <span className="org-tile-val">{getStr(activeOrg.legalName || activeOrg.registeredName || activeOrg.organizationName, "—")}</span>
                   </div>
-
-                  <div className="org-data-tile">
+                  <div className="org-exec-kv-row">
                     <span className="org-tile-label">Display / Brand Name</span>
                     <span className="org-tile-val">{getStr(activeOrg.displayName || activeOrg.brandName || activeOrg.organizationName, "—")}</span>
                   </div>
-
-                  <div className="org-data-tile">
+                  <div className="org-exec-kv-row">
                     <span className="org-tile-label">Entity Classification</span>
                     <span className="org-badge-entity">{getOrganizationTypeLabel(activeOrg.organizationType || activeOrg.entityType || activeOrg.type)}</span>
                   </div>
-
-                  <div className="org-data-tile">
+                  <div className="org-exec-kv-row">
                     <span className="org-tile-label">Industry Domain</span>
                     <span className="org-tile-val">{getStr(activeOrg.industry || activeOrg.industryType || activeOrg.domain, "—")}</span>
                   </div>
-
-                  <div className="org-data-tile col-span-2">
-                    <span className="org-tile-label">Tenant Status</span>
-                    {getStr(activeOrg.status) ? (
-                      <span className="org-hero-pill-status">
-                        <span className="org-hero-green-circle" /> {getStr(activeOrg.status)} &middot; Active account
-                      </span>
-                    ) : (
-                      "—"
-                    )}
-                  </div>
                 </div>
               </div>
             </Col>
 
-            {/* Card 2: Statutory, Tax & Compliance */}
-            <Col lg={6}>
-              <div className="org-bento-card h-100">
-                <div className="org-bento-header">
-                  <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap w-100">
-                    <div className="d-flex align-items-center gap-2">
-                      <div className="org-bento-icon purple">
-                        <FaShieldAlt />
+            {/* Card 2: Statutory, Tax & Compliance Vault (7 cols) */}
+            <Col lg={7}>
+              {(() => {
+                const statEntries = [
+                  { key: "cin", label: "Registration / CIN", val: getStr(activeOrg.registrationNumber || activeOrg.registrationNo || activeOrg.cin || activeOrg.regNo) },
+                  { key: "pan", label: "PAN (Income Tax)", val: getStr(activeOrg.pan || activeOrg.panNumber || activeOrg.panNo), copyLabel: "PAN" },
+                  { key: "tan", label: "TAN (Tax Deduction)", val: getStr(activeOrg.tan || activeOrg.tanNumber || activeOrg.tanNo), copyLabel: "TAN" },
+                  { key: "gstin", label: "GSTIN / Tax ID", val: getStr(activeOrg.gstin || activeOrg.gstNo || activeOrg.gstNumber || activeOrg.gst), copyLabel: "GSTIN" },
+                  { key: "pf", label: "EPFO / PF Registration", val: getStr(activeOrg.pfNumber || activeOrg.epfoNumber || activeOrg.pfRegistrationNumber) },
+                  { key: "esi", label: "ESIC Registration", val: getStr(activeOrg.esiNumber || activeOrg.esicNumber || activeOrg.esiRegistrationNumber) },
+                  { key: "msme", label: "MSME / Udyam No", val: getStr(activeOrg.msmeNumber || activeOrg.udyamNumber || activeOrg.msmeRegistrationNumber) },
+                  { key: "lin", label: "Labour ID (LIN)", val: getStr(activeOrg.lin || activeOrg.labourIdentificationNumber) },
+                  { key: "pt", label: "Professional Tax No", val: getStr(activeOrg.professionalTaxNumber || activeOrg.ptNumber) },
+                ];
+                const filledCount = statEntries.filter((x) => Boolean(x.val)).length;
+                const hasPan = Boolean(statEntries.find((x) => x.key === "pan")?.val);
+                const incDateLabel = activeOrg.incorporationDate
+                  ? (() => {
+                      try {
+                        const d = new Date(activeOrg.incorporationDate);
+                        return !isNaN(d.getTime())
+                          ? d.toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" })
+                          : String(activeOrg.incorporationDate);
+                      } catch (e) {
+                        return String(activeOrg.incorporationDate);
+                      }
+                    })()
+                  : "—";
+
+                return (
+                  <div className="org-bento-card org-exec-bento-card h-100">
+                    <div className="org-bento-header">
+                      <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap w-100">
+                        <div className="d-flex align-items-center gap-2">
+                          <div className="org-bento-icon slate">
+                            <LuShield size={16} />
+                          </div>
+                          <div>
+                            <h4 className="org-bento-title">Tax & Regulatory Compliance Vault</h4>
+                            <div className="org-bento-sub">{filledCount} of {statEntries.length} statutory filings recorded</div>
+                          </div>
+                        </div>
+                        <div className="d-flex align-items-center gap-2 flex-wrap">
+                          {!hasPan ? (
+                            <>
+                              <span className="org-exec-pending-pill">Company compliance details pending</span>
+                              <button
+                                type="button"
+                                className="org-link-btn"
+                                onClick={() => onNavigateTab("edit-profile")}
+                              >
+                                Complete now &rarr;
+                              </button>
+                            </>
+                          ) : (
+                            <span className="org-exec-verified-pill">
+                              <LuCheck size={13} /> PAN Verified
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div>
-                        <h4 className="org-bento-title">Tax & Regulatory Compliance</h4>
-                        <div className="org-bento-sub">CIN, PAN, TAN, GSTIN & incorporation</div>
+                    </div>
+
+                    {/* Key Fiscal Highlights */}
+                    <div className="org-exec-fiscal-strip mb-3">
+                      <div className="org-exec-fiscal-item">
+                        <LuCalendar size={14} className="text-muted" />
+                        <div>
+                          <div className="org-tile-label">Incorporation Date</div>
+                          <div className="org-tile-val">{incDateLabel}</div>
+                        </div>
+                      </div>
+                      <div className="org-exec-fiscal-item">
+                        <LuClock size={14} className="text-muted" />
+                        <div>
+                          <div className="org-tile-label">Financial Year Period</div>
+                          <div className="org-tile-val">{formatFinancialYearPeriod(getStr(activeOrg.financialYearStart, "04-01"))}</div>
+                        </div>
+                      </div>
+                      <div className="org-exec-fiscal-item">
+                        <LuGlobe size={14} className="text-muted" />
+                        <div>
+                          <div className="org-tile-label">Currency & Timezone</div>
+                          <div className="org-tile-val">{[getStr(activeOrg.currency, "INR"), getStr(activeOrg.timeZone, "Asia/Kolkata")].filter(Boolean).join(" · ")}</div>
+                        </div>
                       </div>
                     </div>
-                    {!(activeOrg.pan || activeOrg.panNumber || activeOrg.panNo || "").trim() && (
-                      <span
-                        className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2.5 py-1"
-                        style={{ fontSize: "11px" }}
-                      >
-                        Company compliance details pending
-                      </span>
-                    )}
-                  </div>
-                </div>
 
-                <div className="org-data-grid">
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">Registration / CIN No</span>
-                    <span className="org-tile-val font-monospace">{getStr(activeOrg.registrationNumber || activeOrg.registrationNo || activeOrg.cin || activeOrg.regNo, "—")}</span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">PAN (Income Tax)</span>
-                    <div className="d-flex align-items-center gap-1">
-                      <span className="org-tax-pill">{getStr(activeOrg.pan || activeOrg.panNumber || activeOrg.panNo, "—")}</span>
-                      {getStr(activeOrg.pan || activeOrg.panNumber || activeOrg.panNo) && (
-                        <button
-                          type="button"
-                          className="org-copy-icon-btn"
-                          onClick={() => copyToClipboard(getStr(activeOrg.pan || activeOrg.panNumber || activeOrg.panNo), "pan")}
-                          title="Copy PAN"
-                        >
-                          <FaCopy size={11} />
-                        </button>
-                      )}
-                      {copiedField === "pan" && <span className="badge bg-dark ms-1" style={{ fontSize: "0.65rem" }}>Copied!</span>}
+                    {/* 3-Column Clean Statutory Vault */}
+                    <div className="org-exec-vault-grid">
+                      {statEntries.map((item) => (
+                        <div key={item.key} className={`org-exec-vault-cell ${item.val ? "is-filled" : "is-empty"}`}>
+                          <span className="org-tile-label">{item.label}</span>
+                          <div className="d-flex align-items-center gap-1 mt-1">
+                            <span className={`font-monospace ${item.val ? "org-tile-val fw-bold" : "text-muted small"}`}>
+                              {item.val || "Not added"}
+                            </span>
+                            {item.val && item.copyLabel && (
+                              <button
+                                type="button"
+                                className="org-copy-icon-btn"
+                                onClick={() => copyToClipboard(item.val, item.key)}
+                                title={`Copy ${item.copyLabel}`}
+                              >
+                                <LuCopy size={11} />
+                              </button>
+                            )}
+                            {copiedField === item.key && <span className="badge bg-dark ms-1" style={{ fontSize: "0.62rem" }}>Copied</span>}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">TAN (Tax Deduction)</span>
-                    <div className="d-flex align-items-center gap-1">
-                      <span className="org-tax-pill">{getStr(activeOrg.tan || activeOrg.tanNumber || activeOrg.tanNo, "—")}</span>
-                      {getStr(activeOrg.tan || activeOrg.tanNumber || activeOrg.tanNo) && (
-                        <button
-                          type="button"
-                          className="org-copy-icon-btn"
-                          onClick={() => copyToClipboard(getStr(activeOrg.tan || activeOrg.tanNumber || activeOrg.tanNo), "tan")}
-                          title="Copy TAN"
-                        >
-                          <FaCopy size={11} />
-                        </button>
-                      )}
-                      {copiedField === "tan" && <span className="badge bg-dark ms-1" style={{ fontSize: "0.65rem" }}>Copied!</span>}
-                    </div>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">GSTIN / Tax Identifier</span>
-                    <div className="d-flex align-items-center gap-1">
-                      <span className="org-tax-pill font-monospace">{getStr(activeOrg.gstin || activeOrg.gstNo || activeOrg.gstNumber || activeOrg.gst, "—")}</span>
-                      {getStr(activeOrg.gstin || activeOrg.gstNo || activeOrg.gstNumber || activeOrg.gst) && (
-                        <button
-                          type="button"
-                          className="org-copy-icon-btn"
-                          onClick={() => copyToClipboard(getStr(activeOrg.gstin || activeOrg.gstNo || activeOrg.gstNumber || activeOrg.gst), "gstin")}
-                          title="Copy GSTIN"
-                        >
-                          <FaCopy size={11} />
-                        </button>
-                      )}
-                      {copiedField === "gstin" && <span className="badge bg-dark ms-1" style={{ fontSize: "0.65rem" }}>Copied!</span>}
-                    </div>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">EPFO / PF Registration</span>
-                    <span className="org-tile-val font-monospace">{getStr(activeOrg.pfNumber || activeOrg.epfoNumber || activeOrg.pfRegistrationNumber, "—")}</span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">ESIC Registration</span>
-                    <span className="org-tile-val font-monospace">{getStr(activeOrg.esiNumber || activeOrg.esicNumber || activeOrg.esiRegistrationNumber, "—")}</span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">MSME / Udyam Number</span>
-                    <span className="org-tile-val font-monospace">{getStr(activeOrg.msmeNumber || activeOrg.udyamNumber || activeOrg.msmeRegistrationNumber, "—")}</span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">Labour Identification (LIN)</span>
-                    <span className="org-tile-val font-monospace">{getStr(activeOrg.lin || activeOrg.labourIdentificationNumber, "—")}</span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">Professional Tax No</span>
-                    <span className="org-tile-val font-monospace">{getStr(activeOrg.professionalTaxNumber || activeOrg.ptNumber, "—")}</span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">Incorporation Date</span>
-                    <span className="org-tile-val">
-                      {activeOrg.incorporationDate
-                        ? (() => {
-                            try {
-                              const d = new Date(activeOrg.incorporationDate);
-                              return !isNaN(d.getTime())
-                                ? d.toLocaleDateString("en-IN", {
-                                    year: "numeric",
-                                    month: "short",
-                                    day: "numeric",
-                                  })
-                                : String(activeOrg.incorporationDate);
-                            } catch (e) {
-                              return String(activeOrg.incorporationDate);
-                            }
-                          })()
-                        : "—"}
-                    </span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">Financial Year Period</span>
-                    <span className="org-tile-val fw-semibold">
-                      {formatFinancialYearPeriod(getStr(activeOrg.financialYearStart, "04-01"))}
-                    </span>
-                  </div>
-
-                  <div className="org-data-tile col-span-2">
-                    <span className="org-tile-label">Currency & Timezone</span>
-                    <span className="org-tile-val">
-                      {[getStr(activeOrg.currency, "INR"), getStr(activeOrg.timeZone, "Asia/Kolkata")].filter(Boolean).join(" • ") || "—"}
-                    </span>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
             </Col>
           </Row>
 
-          <Row className="g-4 mb-4">
-            {/* Card 3: Contact & Headquarters Location */}
-            <Col lg={6}>
-              <div className="org-bento-card h-100">
+          <Row className="g-3 mb-3">
+            {/* Card 3: Contact & Headquarters Location (5 cols) */}
+            <Col lg={5}>
+              <div className="org-bento-card org-exec-bento-card h-100">
                 <div className="org-bento-header">
                   <div className="d-flex align-items-center gap-2">
-                    <div className="org-bento-icon orange">
-                      <FaMapMarkerAlt />
+                    <div className="org-bento-icon slate">
+                      <LuMapPin size={16} />
                     </div>
                     <div>
                       <h4 className="org-bento-title">Headquarters & Contact</h4>
-                      <div className="org-bento-sub">Official communications, signatory & physical location</div>
+                      <div className="org-bento-sub">Registered physical HQ & official channels</div>
                     </div>
                   </div>
                 </div>
 
-                <div className="org-data-grid">
+                {/* Physical Address Highlight Card */}
+                <div className="org-exec-hq-banner mb-3">
+                  <div className="org-exec-hq-pin">
+                    <LuMapPin size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="org-tile-label">Registered HQ Address</div>
+                    <div className="org-tile-val mt-1">
+                      {[getStr(activeOrg.address), getStr(activeOrg.addressLine2), getStr(activeOrg.landmark)].filter(Boolean).join(", ") || "Address not provided"}
+                    </div>
+                    <div className="small text-muted mt-1">
+                      {[getStr(activeOrg.city), getStr(activeOrg.state), [getStr(activeOrg.country || "India"), getStr(activeOrg.pincode)].filter(Boolean).join(" - ")].filter(Boolean).join(", ")}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="org-exec-kv-list">
                   {getStr(activeOrg.contactPersonName) && (
-                    <div className="org-data-tile col-span-2">
-                      <span className="org-tile-label d-flex align-items-center gap-1">
-                        <FaUserTie className="text-secondary" size={12} /> Authorized Signatory
-                      </span>
+                    <div className="org-exec-kv-row">
+                      <span className="org-tile-label">Authorized Signatory</span>
                       <span className="org-tile-val fw-semibold">
                         {getStr(activeOrg.contactPersonName)}
                         {getStr(activeOrg.contactPersonDesignation) ? ` (${getStr(activeOrg.contactPersonDesignation)})` : ""}
                       </span>
                     </div>
                   )}
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label d-flex align-items-center gap-1">
-                      <FaEnvelope className="text-muted" size={12} /> Official Email
-                    </span>
-                    <span className="org-tile-val text-truncate" style={{ maxWidth: "220px" }}>
+                  <div className="org-exec-kv-row">
+                    <span className="org-tile-label">Official Email</span>
+                    <span className="org-tile-val text-truncate">
                       {getStr(activeOrg.email || activeOrg.officialEmail || activeOrg.contactEmail) ? (
                         <a href={`mailto:${getStr(activeOrg.email || activeOrg.officialEmail || activeOrg.contactEmail)}`} className="org-contact-link text-decoration-none">
                           {getStr(activeOrg.email || activeOrg.officialEmail || activeOrg.contactEmail)}
                         </a>
-                      ) : (
-                        "—"
-                      )}
+                      ) : "—"}
                     </span>
                   </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label d-flex align-items-center gap-1">
-                      <FaPhoneAlt className="text-muted" size={12} /> Contact Phone
-                    </span>
+                  <div className="org-exec-kv-row">
+                    <span className="org-tile-label">Contact Phone</span>
                     <span className="org-tile-val">
                       {[getStr(activeOrg.phone || activeOrg.phoneNumber || activeOrg.contactPhone), getStr(activeOrg.altPhone)].filter(Boolean).join(" / ") || "—"}
                     </span>
                   </div>
-
-                  <div className="org-data-tile col-span-2">
-                    <span className="org-tile-label d-flex align-items-center gap-1">
-                      <FaGlobe className="text-muted" size={12} /> Official Website
-                    </span>
+                  <div className="org-exec-kv-row">
+                    <span className="org-tile-label">Official Website</span>
                     <span className="org-tile-val text-truncate">
                       {getStr(activeOrg.website || activeOrg.websiteUrl || activeOrg.url) ? (
                         <a
@@ -910,50 +867,27 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                           rel="noreferrer"
                           className="org-contact-link text-decoration-none d-inline-flex align-items-center gap-1"
                         >
-                          {getStr(activeOrg.website || activeOrg.websiteUrl || activeOrg.url)}
-                          <FaExternalLinkAlt size={10} />
+                          <span>{getStr(activeOrg.website || activeOrg.websiteUrl || activeOrg.url)}</span>
+                          <LuArrowUpRight size={13} />
                         </a>
-                      ) : (
-                        "—"
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="org-data-tile col-span-2">
-                    <span className="org-tile-label">Street Address</span>
-                    <span className="org-tile-val">
-                      {[getStr(activeOrg.address), getStr(activeOrg.addressLine2), getStr(activeOrg.landmark)].filter(Boolean).join(", ") || "—"}
-                    </span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">City / State</span>
-                    <span className="org-tile-val">
-                      {[getStr(activeOrg.city), getStr(activeOrg.state)].filter(Boolean).join(", ") || "—"}
-                    </span>
-                  </div>
-
-                  <div className="org-data-tile">
-                    <span className="org-tile-label">Country & PIN</span>
-                    <span className="org-tile-val">
-                      {[getStr(activeOrg.country || "India"), getStr(activeOrg.pincode)].filter(Boolean).join(" - ") || "—"}
+                      ) : "—"}
                     </span>
                   </div>
                 </div>
               </div>
             </Col>
 
-            {/* Card 4: Structure Hierarchy Visual */}
-            <Col lg={6}>
-              <div className="org-bento-card h-100">
+            {/* Card 4: Structure Hierarchy Visual (7 cols) */}
+            <Col lg={7}>
+              <div className="org-bento-card org-exec-bento-card h-100">
                 <div className="org-bento-header">
                   <div className="d-flex align-items-center gap-2">
-                    <div className="org-bento-icon blue">
-                      <FaSitemap />
+                    <div className="org-bento-icon slate">
+                      <LuGitFork size={16} />
                     </div>
                     <div>
-                      <h4 className="org-bento-title">Organization Structure</h4>
-                      <div className="org-bento-sub">Hierarchy tree & department distribution</div>
+                      <h4 className="org-bento-title">Organization Architecture</h4>
+                      <div className="org-bento-sub">Structural distribution across branches, units & teams</div>
                     </div>
                   </div>
                   <button
@@ -967,7 +901,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
 
                 <div className="org-mini-tree-container">
                   <div className="org-mini-tree-root">
-                    <div className="org-mini-tree-root-box">
+                    <div className="org-mini-tree-root-box org-exec-tree-root">
                       <div className="org-mini-tree-root-avatar">
                         <FaUserTie />
                       </div>
@@ -985,13 +919,13 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                   <div className="org-mini-tree-line-v"></div>
                   <div className="org-mini-tree-line-h"></div>
 
-                  <div className="org-mini-tree-children">
+                  <div className="org-mini-tree-children org-exec-tree-children">
                     <div
                       className="org-mini-tree-child-box"
                       onClick={() => onNavigateTab("branches")}
                       role="button"
                     >
-                      <div className="org-mini-child-icon text-secondary"><FaBuilding /></div>
+                      <div className="org-mini-child-icon" style={{ color: "#334155" }}><LuBuilding2 size={16} /></div>
                       <div className="org-mini-child-title">Branches</div>
                       <div className="org-mini-child-count">{stats.branches} offices</div>
                     </div>
@@ -1001,7 +935,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                       onClick={() => onNavigateTab("departments")}
                       role="button"
                     >
-                      <div className="org-mini-child-icon text-success"><FaSitemap /></div>
+                      <div className="org-mini-child-icon" style={{ color: "#334155" }}><LuGitFork size={16} /></div>
                       <div className="org-mini-child-title">Departments</div>
                       <div className="org-mini-child-count">{stats.departments} depts</div>
                     </div>
@@ -1011,9 +945,19 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                       onClick={() => onNavigateTab("teams")}
                       role="button"
                     >
-                      <div className="org-mini-child-icon" style={{ color: "#8b5cf6" }}><FaUsers /></div>
+                      <div className="org-mini-child-icon" style={{ color: "#334155" }}><LuLayers size={16} /></div>
                       <div className="org-mini-child-title">Teams</div>
                       <div className="org-mini-child-count">{stats.teams} squads</div>
+                    </div>
+
+                    <div
+                      className="org-mini-tree-child-box"
+                      onClick={() => onNavigateTab("locations")}
+                      role="button"
+                    >
+                      <div className="org-mini-child-icon" style={{ color: "#334155" }}><LuMapPin size={16} /></div>
+                      <div className="org-mini-child-title">Locations</div>
+                      <div className="org-mini-child-count">{stats.locations} sites</div>
                     </div>
 
                     <div
@@ -1021,7 +965,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                       onClick={() => onNavigateTab("reporting-hierarchy")}
                       role="button"
                     >
-                      <div className="org-mini-child-icon" style={{ color: "#ec4899" }}><FaUserFriends /></div>
+                      <div className="org-mini-child-icon" style={{ color: "#334155" }}><LuUsers size={16} /></div>
                       <div className="org-mini-child-title">Employees</div>
                       <div className="org-mini-child-count">{stats.employees} users</div>
                     </div>

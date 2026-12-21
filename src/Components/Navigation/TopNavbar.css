@@ -599,6 +599,139 @@
   pointer-events: none;
 }
 
+.th-notification-wrapper {
+  position: relative;
+}
+
+.th-notification-panel {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  width: min(380px, 94vw);
+  background: #FFFFFF;
+  color: var(--ink-primary, #0F172A);
+  border: 1px solid var(--ink-border, #E2E8F0);
+  border-radius: 10px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.2);
+  z-index: 1300;
+  overflow: hidden;
+}
+
+.th-notification-panel-header,
+.th-notification-view-all {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px;
+  background: #FFFFFF;
+}
+
+.th-notification-panel-header {
+  border-bottom: 1px solid var(--ink-border-subtle, #F1F5F9);
+  font-size: 13px;
+}
+
+.th-notification-text-button,
+.th-notification-view-all {
+  border: 0;
+  color: var(--color-brand-dark, #047857);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.th-notification-text-button {
+  background: transparent;
+}
+
+.th-notification-text-button:disabled {
+  color: #94A3B8;
+  cursor: default;
+}
+
+.th-notification-list {
+  max-height: 390px;
+  overflow-y: auto;
+}
+
+.th-notification-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--ink-border-subtle, #F1F5F9);
+  background: #FFFFFF;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.th-notification-item:hover,
+.th-notification-item.is-unread {
+  background: #F8FAFC;
+}
+
+.th-notification-module-icon {
+  flex: 0 0 22px;
+  margin-top: 2px;
+  color: var(--color-brand-dark, #047857);
+  font-size: 18px;
+}
+
+.th-notification-item-content {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.th-notification-item-title {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.th-notification-item-message {
+  color: var(--ink-secondary, #475569);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.th-notification-item-time {
+  color: var(--ink-tertiary, #64748B);
+  font-size: 10px;
+}
+
+.th-notification-unread-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: #2563EB;
+}
+
+.th-notification-empty {
+  padding: 24px 12px;
+  color: var(--ink-tertiary, #64748B);
+  font-size: 12px;
+  text-align: center;
+}
+
+.th-notification-view-all {
+  width: 100%;
+  justify-content: center;
+  border-top: 1px solid var(--ink-border-subtle, #F1F5F9);
+}
+
+.th-notification-view-all:hover,
+.th-notification-text-button:not(:disabled):hover {
+  text-decoration: underline;
+}
+
 /* User Profile Badge */
 .th-topnav-user-profile {
   display: flex;

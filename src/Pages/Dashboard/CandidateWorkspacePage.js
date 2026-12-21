@@ -529,12 +529,19 @@ function CandidateWorkspacePage() {
     [candidate?.hrChecklist]
   );
 
+  const isChecklistItemReq = (item) =>
+    Boolean(item?.isCustom || item?.required !== false);
+  const requiredChecklistItems = checklist.filter(isChecklistItemReq);
+  const optionalChecklistItems = checklist.filter((i) => !isChecklistItemReq(i));
+
   const requireChecklistGate =
     candidate?.policy?.requireHrChecklistBeforeComplete ??
     validation.policy?.requireHrChecklistBeforeComplete ??
     validation.checklistStatus?.required ??
     true;
-  const checklistPendingCount = checklist.filter((i) => !i.completed && !i.notApplicable).length;
+  const checklistPendingCount = requiredChecklistItems.filter(
+    (i) => !i.completed && !i.notApplicable
+  ).length;
   const checklistReady = !requireChecklistGate || checklistPendingCount === 0;
   const canProceedToCompleteAndActivate = Boolean(
     validation.mandatorySectionsPassed &&
@@ -551,7 +558,7 @@ function CandidateWorkspacePage() {
       : !validation.mandatorySectionsPassed
         ? `Complete required profile sections (${validation.mandatoryValidCount}/${validation.mandatoryTotalCount} passed)`
         : !checklistReady
-          ? `Verify ${checklistPendingCount} pending HR check(s) in Verification`
+          ? `Verify ${checklistPendingCount} pending required HR check(s) in Verification`
           : "";
 
   const allDocuments = useMemo(() => {
@@ -1249,11 +1256,17 @@ function CandidateWorkspacePage() {
     emp.isUnpaid === true ||
     emp.salary === "UNPAID";
 
-  const checklistCompletedCount = checklist.filter((i) => i.completed || i.notApplicable).length;
+  const checklistTotalCount = requiredChecklistItems.length;
+  const checklistCompletedCount = requiredChecklistItems.filter(
+    (i) => i.completed || i.notApplicable
+  ).length;
+  const anyChecklistCheckedCount = checklist.filter(
+    (i) => i.completed || i.notApplicable
+  ).length;
   const readyPendingItemsCount = checklist.filter(
     (i) => !i.completed && !i.notApplicable && i.evidenceStatus === "ready"
   ).length;
-  const missingChecklistItemsCount = checklist.filter(
+  const missingChecklistItemsCount = requiredChecklistItems.filter(
     (i) => !i.completed && !i.notApplicable && i.evidenceStatus === "missing"
   ).length;
 
@@ -1273,7 +1286,7 @@ function CandidateWorkspacePage() {
     mandatoryTotalCount: validation.mandatoryTotalCount,
     validationPassed: validation.canComplete,
     checklistCompletedCount,
-    checklistTotalCount: checklist.length,
+    checklistTotalCount,
     requireHrChecklistBeforeComplete: requireChecklistGate,
     hasLogin,
     isFastTrack,
@@ -1325,9 +1338,9 @@ function CandidateWorkspacePage() {
       : String(allDocuments.length);
 
   const verificationPct =
-    checklist.length > 0
-      ? Math.round((checklistCompletedCount / checklist.length) * 100)
-      : 0;
+    checklistTotalCount > 0
+      ? Math.round((checklistCompletedCount / checklistTotalCount) * 100)
+      : 100;
   const ringCircumference = 2 * Math.PI * 24;
   const ringOffset = ringCircumference * (1 - verificationPct / 100);
 
@@ -1434,6 +1447,29 @@ function CandidateWorkspacePage() {
                   <span>Edit profile</span>
                 </Button>
               )}
+              {currentStepNumber === 3 && canCompleteOnboarding && (
+                <Button
+                  variant="primary"
+                  className="cws-btn-primary"
+                  onClick={handleCompleteAndActivate}
+                  disabled={activating || !canProceedToCompleteAndActivate}
+                  title={!canProceedToCompleteAndActivate ? stage2BlockReason : undefined}
+                >
+                  <LuCircleCheck size={15} aria-hidden="true" />
+                  <span>{activating ? "Activating..." : "Complete & activate"}</span>
+                </Button>
+              )}
+              {currentStepNumber === 4 && canProvisionAccount && (
+                <Button
+                  variant="primary"
+                  className="cws-btn-primary"
+                  onClick={handleOpenProvisionModal}
+                  disabled={!isOnboardingCompleted || !isEmpActive}
+                >
+                  <LuKey size={14} aria-hidden="true" />
+                  <span>Give login access</span>
+                </Button>
+              )}
             </div>
           </div>
 
@@ -1478,9 +1514,9 @@ function CandidateWorkspacePage() {
                 <div className="cws-step-title">HR verification</div>
                 <div className="cws-step-sub">
                   {stageInfo.verificationOptional
-                    ? `Optional · ${checklistCompletedCount}/${checklist.length}`
-                    : checklist.length > 0
-                      ? `${checklistCompletedCount} of ${checklist.length} checks done`
+                    ? `Optional · ${checklistCompletedCount}/${checklistTotalCount}`
+                    : checklistTotalCount > 0
+                      ? `${checklistCompletedCount} of ${checklistTotalCount} checks done`
                       : "Checklist ready"}
                 </div>
               </div>
@@ -1637,7 +1673,7 @@ function CandidateWorkspacePage() {
           >
             <span>Verification</span>
             <span className="cws-tab-count">
-              {checklistCompletedCount}/{checklist.length}
+              {checklistCompletedCount}/{checklistTotalCount}
             </span>
           </button>
         </div>
@@ -1645,53 +1681,30 @@ function CandidateWorkspacePage() {
         {/* ── TAB 1: OVERVIEW (Primary Action Banner + 2-Col Summary Cards) ── */}
         {activeTab === "overview" && (
           <div>
-            {/* Contextual single primary action per current lifecycle step */}
-            {currentStepNumber === 3 && canCompleteOnboarding && (
+            {/* Show blocking reason banner only when step 3 cannot proceed yet */}
+            {currentStepNumber === 3 && canCompleteOnboarding && !canProceedToCompleteAndActivate && (
               <div className="cws-action-banner is-info">
                 <div>
                   <div className="fw-semibold" style={{ fontSize: "14px", color: "#0F172A" }}>
-                    Ready to complete onboarding and activate {titleName}
+                    Complete setup before activating {titleName}
                   </div>
                   <div style={{ fontSize: "12.5px", color: "#475569" }}>
-                    {canProceedToCompleteAndActivate
-                      ? "All mandatory checks are satisfied."
-                      : stage2BlockReason}
+                    {stage2BlockReason}
                   </div>
                 </div>
-                <Button
-                  variant="primary"
-                  className="cws-btn-primary"
-                  onClick={handleCompleteAndActivate}
-                  disabled={activating || !canProceedToCompleteAndActivate}
-                  title={!canProceedToCompleteAndActivate ? stage2BlockReason : undefined}
-                >
-                  <LuCircleCheck size={15} aria-hidden="true" />
-                  <span>{activating ? "Activating..." : "Complete & activate"}</span>
-                </Button>
               </div>
             )}
 
-            {currentStepNumber === 4 && canProvisionAccount && (
+            {currentStepNumber === 4 && canProvisionAccount && (!isOnboardingCompleted || !isEmpActive) && (
               <div className="cws-action-banner is-info">
                 <div>
                   <div className="fw-semibold" style={{ fontSize: "14px", color: "#0F172A" }}>
-                    {titleName} is active — issue login access next
+                    {titleName} must be active before issuing login access
                   </div>
                   <div style={{ fontSize: "12.5px", color: "#475569" }}>
-                    {assignedRole?.roleName
-                      ? `Assigned login role: ${assignedRole.roleName}`
-                      : "Select a login role and set a temporary password."}
+                    Complete onboarding activation first to enable login credentials.
                   </div>
                 </div>
-                <Button
-                  variant="primary"
-                  className="cws-btn-primary"
-                  onClick={handleOpenProvisionModal}
-                  disabled={!isOnboardingCompleted || !isEmpActive}
-                >
-                  <LuKey size={14} aria-hidden="true" />
-                  <span>Give login access</span>
-                </Button>
               </div>
             )}
 
@@ -2237,12 +2250,15 @@ function CandidateWorkspacePage() {
                 <div>
                   <h5 className="cws-card-title mb-1">HR verification checklist</h5>
                   <span style={{ fontSize: "12.5px", color: "#64748B" }}>
-                    Evidence-linked checks before activating employee status
+                    {checklistCompletedCount} of {checklistTotalCount} required verified
+                    {optionalChecklistItems.length > 0
+                      ? ` · ${optionalChecklistItems.length} optional`
+                      : ""}
                   </span>
                 </div>
                 {canUpdateOnboarding && checklist.length > 0 && (
                   <div className="d-flex align-items-center gap-2">
-                    {checklistCompletedCount > 0 && !isEmpActive && (
+                    {anyChecklistCheckedCount > 0 && !isEmpActive && (
                       <Dropdown align="end">
                         <Dropdown.Toggle
                           variant="outline-secondary"
@@ -2294,7 +2310,9 @@ function CandidateWorkspacePage() {
                 {checklist.map((item) => {
                   const isDone = Boolean(item.completed);
                   const isNa = Boolean(item.notApplicable);
+                  const isReqItem = isChecklistItemReq(item);
                   const evidenceStatus = item.evidenceStatus || (item.isCustom ? "ready" : "missing");
+                  const isOptionalEmpty = !isDone && !isNa && evidenceStatus === "optional_empty";
                   const isMissing = !isDone && !isNa && evidenceStatus === "missing";
                   const isTemp = String(item.key || "").startsWith("custom_temp_");
                   const isRowBusy = checklistBusyKey === item.key;
@@ -2308,7 +2326,7 @@ function CandidateWorkspacePage() {
                           className={`cws-checklist-status-icon ${
                             isDone
                               ? "is-verified"
-                              : isNa
+                              : isNa || isOptionalEmpty
                                 ? "is-na"
                                 : isMissing
                                   ? "is-missing"
@@ -2318,7 +2336,7 @@ function CandidateWorkspacePage() {
                         >
                           {isDone ? (
                             <LuCheck size={15} />
-                          ) : isNa ? (
+                          ) : isNa || isOptionalEmpty ? (
                             <LuMinus size={15} />
                           ) : isMissing ? (
                             <LuTriangleAlert size={15} />
@@ -2327,7 +2345,17 @@ function CandidateWorkspacePage() {
                           )}
                         </span>
                         <div className="min-w-0 flex-grow-1">
-                          <div className="cws-checklist-title">{item.label}</div>
+                          <div className="d-flex align-items-center gap-2 flex-wrap">
+                            <span className="cws-checklist-title">{item.label}</span>
+                            {!isReqItem && !isNa && (
+                              <span
+                                className="badge rounded-pill border text-secondary bg-light"
+                                style={{ fontSize: "10.5px", fontWeight: 500 }}
+                              >
+                                Optional
+                              </span>
+                            )}
+                          </div>
                           <div className="cws-checklist-evidence">
                             {isDone ? (
                               <>
@@ -2339,6 +2367,8 @@ function CandidateWorkspacePage() {
                               <>
                                 N/A · {item.naReason || item.evidenceSummary || "Not applicable"}
                               </>
+                            ) : isOptionalEmpty ? (
+                              <span>{item.evidenceSummary || "Optional · not added"}</span>
                             ) : isMissing ? (
                               <>
                                 <span>
@@ -2386,7 +2416,7 @@ function CandidateWorkspacePage() {
                               Undo
                             </button>
                           )
-                        ) : (
+                        ) : isOptionalEmpty ? null : (
                           canUpdateOnboarding &&
                           !isEmpActive &&
                           !isTemp && (
@@ -2401,6 +2431,15 @@ function CandidateWorkspacePage() {
                                   Mark N/A
                                 </button>
                               )
+                            ) : !isReqItem ? (
+                              <button
+                                type="button"
+                                className="cws-btn-ghost"
+                                disabled={isRowBusy}
+                                onClick={() => handleVerifyChecklistItem(item)}
+                              >
+                                {isRowBusy ? "Saving..." : "Verify"}
+                              </button>
                             ) : (
                               <Button
                                 variant="primary"
@@ -2495,14 +2534,17 @@ function CandidateWorkspacePage() {
                   </svg>
                   <div>
                     <div className="fw-semibold" style={{ fontSize: "14px", color: "#0F172A" }}>
-                      {checklistCompletedCount} of {checklist.length} verified
+                      {checklistCompletedCount} of {checklistTotalCount} required verified
+                      {optionalChecklistItems.length > 0
+                        ? ` · ${optionalChecklistItems.length} optional`
+                        : ""}
                     </div>
                     <div style={{ fontSize: "12.5px", color: "#64748B", marginTop: "2px" }}>
                       {missingChecklistItemsCount > 0
                         ? `${missingChecklistItemsCount} need data before verifying`
                         : readyPendingItemsCount > 0
                           ? `${readyPendingItemsCount} ready to verify`
-                          : "All checklist items completed"}
+                          : "All required checks completed"}
                     </div>
                   </div>
                 </div>
@@ -2849,7 +2891,7 @@ function CandidateWorkspacePage() {
         </Modal.Header>
         <Modal.Body className="p-4">
           <div className="small text-dark">
-            This removes {checklistCompletedCount} verification{checklistCompletedCount === 1 ? "" : "s"}.
+            This removes {anyChecklistCheckedCount} verification{anyChecklistCheckedCount === 1 ? "" : "s"}.
           </div>
           <div className="extra-small text-muted mt-1">
             You will need to re-verify items before completing onboarding.

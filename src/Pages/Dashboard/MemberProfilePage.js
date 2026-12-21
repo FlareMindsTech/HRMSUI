@@ -1529,13 +1529,23 @@ function MemberProfilePage() {
                 <FaEdit size={11} className="me-1" /> Edit profile
               </Button>
             )}
+            {rowAction === "open_onboarding" && (
+              <Button
+                allowReadOnly
+                size="sm"
+                variant="outline"
+                onClick={() => navigate(`/hr-onboarding/candidate/${encodeURIComponent(id)}`)}
+              >
+                Open onboarding
+              </Button>
+            )}
             {rowAction === "create" && (
               <Button
                 size="sm"
                 variant="primary"
                 onClick={() => accountActions.handleOpenProvisionModal(member)}
               >
-                <FaUserPlus size={11} className="me-1" /> Create account
+                <FaUserPlus size={11} className="me-1" /> Give login
               </Button>
             )}
             {rowAction === "manage" && (
@@ -1634,6 +1644,16 @@ function MemberProfilePage() {
         setProvisionForm={accountActions.setProvisionForm}
         assignableByPriority={assignableByPriority}
         modalLoading={accountActions.modalLoading}
+        provisionError={accountActions.provisionError}
+        provisionOnboardingId={accountActions.provisionOnboardingId}
+        onOpenOnboarding={(onbId) => {
+          accountActions.setShowProvisionModal(false);
+          navigate(
+            onbId
+              ? `/hr-onboarding/candidate/${encodeURIComponent(onbId)}`
+              : "/hr-onboarding"
+          );
+        }}
         onGeneratePassword={accountActions.handleGenerateProvisionPassword}
         onCopyPassword={accountActions.handleCopyProvisionPassword}
         onSubmit={accountActions.handleProvisionSubmit}

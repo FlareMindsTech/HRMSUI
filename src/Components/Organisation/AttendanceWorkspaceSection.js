@@ -187,7 +187,7 @@ export default function AttendanceWorkspaceSection({ onNavigateTab }) {
   const hasPermission = useHasPermission();
   const authUser = useSelector(selectAuthUser);
   const isOwner =
-    authUser?.priority === 1 ||
+    authUser?.isOwner === true ||
     (authUser?.roleCode || authUser?.roleName || "").toUpperCase() === "OWNER";
 
   const {

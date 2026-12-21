@@ -33,8 +33,6 @@ import LoadingSpinner from '../../Components/Common/LoadingSpinner';
 import { toast } from '../../Components/Common/StateToast';
 import {
   fetchTodayAttendance,
-  punchInUser,
-  punchOutUser,
   sendGeofencePing,
   fetchMyAttendance,
   fetchAttendanceByMonth,
@@ -51,8 +49,7 @@ import {
   fetchRegularizationRequests,
   submitRegularizationRequest,
   reviewRegularizationRequest,
-  fetchMyTeamAttendance,
-  formatAttendanceError
+  fetchMyTeamAttendance
 } from '../../Api/Attendance/attendance';
 import { fetchBranchesDropdown } from '../../services/organizationService';
 import {
@@ -63,6 +60,7 @@ import {
 import { formatTime, formatFullDate } from '../../utils/dateFormatter';
 import { getCurrentCoordinates } from '../../utils/geolocation';
 import OptionalHolidays from './OptionalHolidays';
+import { useSelfPunch, formatWorkingMinutes, sessionMinutes } from '../../hooks/useSelfPunch';
 import './Attendance.css';
 
 // ── Calendar Helper Utilities ──
@@ -351,34 +349,37 @@ function renderStatusBadgeStatic(status) {
 function Attendance() {
   const user = useSelector(selectAuthUser);
   const rawRole = (user?.roleCode || user?.roleName || '').toUpperCase();
-  const priority = user?.priority || 5;
 
-  // Strict, mutually exclusive role flags. Priority alone must never be used
-  // to infer HR: Chairman and Employee are both priority 3 but have very
-  // different (and read-only for Chairman) capabilities.
-  const isOwner = priority === 1 || rawRole === 'OWNER';
-  const isAdmin = !isOwner && (priority === 2 || rawRole === 'ADMIN');
-  const isChairman = !isOwner && !isAdmin && rawRole.includes('CHAIRMAN');
-  const isHR = !isOwner && !isAdmin && !isChairman &&
-    (rawRole === 'HR' || rawRole.includes('HR'));
-  const isPM = !isOwner && !isAdmin && !isHR && !isChairman &&
-    (priority === 4 || rawRole.includes('MANAGER') || rawRole.includes('PROJECT') || rawRole.includes('TL'));
-  const isEmployeeOrIntern = !isOwner && !isAdmin && !isHR && !isPM && !isChairman;
+  // Owner identity is the only allowed identity shortcut. Every other
+  // attendance capability is derived from permission codes, never from role
+  // names, roleCode substrings or priority.
+  const isOwner = user?.isOwner === true || rawRole === 'OWNER';
 
   const hasPermission = useHasPermission();
   const canManualEntry = Boolean(hasPermission && hasPermission('attendance.modify'));
   const canRegularize = Boolean(hasPermission && hasPermission('attendance.regularize.apply'));
+  // The Owner does not track attendance, so self-service regularization is hidden.
+  const canSelfRegularize = canRegularize && !isOwner;
   const canReviewRegularization = Boolean(hasPermission && hasPermission('attendance.modify'));
-  const canPunch = Boolean(hasPermission && (hasPermission('attendance.punch_in') || hasPermission('attendance.punch_out')));
+  const {
+    canPunchIn,
+    canPunchOut,
+    message: punchMessage,
+    refresh: refreshToday,
+    workingMinutes: selfWorkingMinutes,
+  } = useSelfPunch();
+  const canPunch = canPunchIn || canPunchOut;
   const canReadOwn = Boolean(hasPermission && hasPermission('attendance.read.own'));
-  const canReadTeam = Boolean(hasPermission && (hasPermission('attendance.read.all') || hasPermission('attendance.read.team')));
+  const canReadAll = Boolean(hasPermission && hasPermission('attendance.read.all'));
+  const canReadTeam = Boolean(hasPermission && (canReadAll || hasPermission('attendance.read.team')));
   const canViewAudit = Boolean(hasPermission && hasPermission('attendance.audit'));
+  const canViewAnalytics = Boolean(hasPermission && hasPermission('attendance.analytics'));
 
   // Determine initial default tab per role, and reject unauthorized tab URLs
   // so direct links never render an empty/denied view.
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
-  const defaultTab = isPM ? 'my-team' : isEmployeeOrIntern ? 'my-attendance' : 'overview';
+  const defaultTab = canReadTeam || canViewAnalytics ? 'overview' : 'my-attendance';
   const isTabAllowed = (tab) => {
     switch (tab) {
       case 'overview':
@@ -402,7 +403,7 @@ function Attendance() {
       case 'my-attendance':
       case 'my-calendar':
       case 'my-history':
-        return canReadOwn;
+        return canReadOwn && !isOwner;
       default:
         return false;
     }
@@ -455,7 +456,6 @@ function Attendance() {
 
   // ── Own Attendance / Employee Punch State ──
   const [todayRecord, setTodayRecord] = useState(null);
-  const [punchLoading, setPunchLoading] = useState(false);
   const [monthlyRecords, setMonthlyRecords] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
@@ -565,12 +565,11 @@ function Attendance() {
   }, [searchQuery]);
 
   // Load dropdown lists only when the user can view team/org attendance filters.
-  const canLoadBranchFilter = isOwner || hasPermission('branch.view') || hasPermission('organization.branches.view');
+  const canLoadBranchFilter = isOwner || canReadAll || hasPermission('branch.view') || hasPermission('organization.branches.view');
   const canLoadDepartmentFilter =
     isOwner ||
-    isAdmin ||
-    isHR ||
-    isChairman ||
+    canReadAll ||
+    canReadTeam ||
     hasPermission('department.view') ||
     hasPermission('organization.departments.view');
 
@@ -632,7 +631,7 @@ function Attendance() {
       todayRecord?._id && todayRecord?.loginTime && !todayRecord?.logoutTime
     );
 
-    if (!requiresGeofenceHeartbeat || !hasActiveSession || !canPunch || isOwner || isAdmin || isChairman || isFieldStaff) {
+    if (!requiresGeofenceHeartbeat || !hasActiveSession || !canPunch || isFieldStaff) {
       return undefined;
     }
 
@@ -692,9 +691,6 @@ function Attendance() {
     todayRecord?.logoutTime,
     effectiveAttendanceMode,
     attendancePolicy?.attendanceMode,
-    isOwner,
-    isAdmin,
-    isChairman,
     isFieldStaff,
     canPunch,
   ]);
@@ -839,57 +835,21 @@ function Attendance() {
     }
   }, [activeTab, loadAnalytics, loadTeamRecords, loadOwnMonthly, loadMyTeam, loadExceptions, loadRegularization, loadOvertime, loadAuditLog, loadTodayData]);
 
-  // Handle Punch In / Punch Out Action
-  const handlePunchAction = async () => {
-    if (isFieldStaff) {
-      setFeedbackMessage({
-        type: 'warning',
-        text: 'attendance is marked by your manager/HR',
-      });
-      return;
-    }
-    if (isManualMode) {
-      setFeedbackMessage({
-        type: 'warning',
-        text: 'Direct attendance punch is disabled for this organization/branch. Please contact HR or use the regularization process.',
-      });
-      return;
-    }
-    setPunchLoading(true);
-    try {
-      const effectiveMode = (effectiveAttendanceMode || attendancePolicy?.attendanceMode || 'GEOFENCE').toUpperCase();
-      let coords = null;
-      if (effectiveMode !== 'STATIC_IP' && effectiveMode !== 'NONE') {
-        if (navigator.geolocation) {
-          try {
-            const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 5000 }));
-            coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy };
-          } catch (e) { console.warn("Geolocation fallback used:", e.message); }
-        }
-      }
+  // Punching happens in the profile drawer / Dashboard (useSelfPunch); this page
+  // relays feedback and refreshes its own data after the shared event.
+  useEffect(() => {
+    if (punchMessage?.text) setFeedbackMessage(punchMessage);
+  }, [punchMessage]);
 
-      if (todayRecord?.loginTime && !todayRecord?.logoutTime) {
-        const res = await punchOutUser(coords || {});
-        if (res?.attendanceMode) {
-          setEffectiveAttendanceMode(String(res.attendanceMode).toUpperCase());
-        }
-        setFeedbackMessage({ type: 'success', text: res.message || 'Punched out successfully!' });
-      } else {
-        const res = await punchInUser(coords || {});
-        if (res?.attendanceMode) {
-          setEffectiveAttendanceMode(String(res.attendanceMode).toUpperCase());
-        }
-        const successMsg = effectiveMode === 'STATIC_IP'
-          ? 'Office network verified. Punched in successfully!'
-          : (res.message || 'Punched in successfully!');
-        setFeedbackMessage({ type: 'success', text: successMsg });
-      }
+  useEffect(() => {
+    const onPunch = () => {
       loadTodayData();
       loadOwnMonthly();
-    } catch (err) {
-      setFeedbackMessage({ type: 'danger', text: formatAttendanceError(err) });
-    } finally { setPunchLoading(false); }
-  };
+      refreshToday();
+    };
+    window.addEventListener('teamhub:attendance-updated', onPunch);
+    return () => window.removeEventListener('teamhub:attendance-updated', onPunch);
+  }, [loadTodayData, loadOwnMonthly, refreshToday]);
 
   // Open Correction Modal
   const handleOpenCorrection = (record) => {
@@ -963,16 +923,12 @@ function Attendance() {
       {/* ── Top Page Header & Context (Role Tailored) ── */}
       <PageHeader
         title={
-          isOwner
+          isOwner || canReadAll
             ? 'Organization Attendance Command Center'
-            : isAdmin
-            ? `Branch Attendance (${branchesList.find((b) => b._id === user?.branchId)?.branchName || 'Assigned Branch'})`
-            : isHR
-            ? 'HR Operations & Attendance Management'
-            : isChairman
-            ? 'Attendance Overview (Read-Only)'
-            : isPM
+            : canReadTeam
             ? 'Team Attendance'
+            : canViewAudit
+            ? 'Attendance Overview (Read-Only)'
             : `My Attendance — ${user?.firstName || 'Employee'}`
         }
         subtitle={
@@ -994,7 +950,7 @@ function Attendance() {
                 <FaUserCheck size={12} /> Manual Attendance
               </Button>
             )}
-            {canRegularize && (
+            {canSelfRegularize && (
               <Button
                 variant="primary"
                 size="sm"
@@ -1010,11 +966,11 @@ function Attendance() {
 
 
 
-      {/* ── Organizational Scope Filter Bar (For Owner, Admin, HR) ── */}
-      {(isOwner || isAdmin || isHR || isChairman) && (activeTab === 'overview' || activeTab === 'daily' || activeTab === 'exceptions' || activeTab === 'overtime' || activeTab === 'audit') && (
+      {/* ── Organizational Scope Filter Bar (permission-based) ── */}
+      {(isOwner || canReadTeam || canViewAudit) && (activeTab === 'overview' || activeTab === 'daily' || activeTab === 'exceptions' || activeTab === 'overtime' || activeTab === 'audit') && (
         <Card className="border-0 shadow-sm rounded-4 p-3 mb-3 bg-white">
           <Row className="g-2 align-items-center">
-            {isOwner && (
+            {(isOwner || canReadAll) && (
               <Col md={3} sm={6}>
                 <Form.Label htmlFor="att-filter-branch" className="extra-small fw-bold text-muted mb-1 d-flex align-items-center gap-1">
                   <FaBuilding /> Organization Branch
@@ -1490,7 +1446,7 @@ function Attendance() {
         <Card className="border-0 shadow-sm rounded-4 p-3 bg-white mb-3">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h6 className="fw-bold mb-0">Regularization & Missed Punch Requests</h6>
-            {canRegularize && (
+            {canSelfRegularize && (
               <Button variant="primary" size="sm" onClick={() => setShowRegFormModal(true)}>
                 + Submit Request
               </Button>
@@ -1627,7 +1583,7 @@ function Attendance() {
       )}
 
       {/* ── TAB CONTENT 7: AUDIT LOG (OWNER, ADMIN & HR) ── */}
-      {activeTab === 'audit' && (isOwner || isAdmin || canViewAudit) && (
+      {activeTab === 'audit' && (isOwner || canViewAudit) && (
         <Card className="border-0 shadow-sm rounded-4 p-3 bg-white mb-3">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h6 className="fw-bold text-info d-flex align-items-center gap-2 mb-0">
@@ -1715,7 +1671,8 @@ function Attendance() {
       {(activeTab === 'my-today' || activeTab === 'my-attendance' || activeTab === 'my-calendar') && (
         <Row className="g-3 mb-3">
           <Col md={5}>
-            {/* Punch Card */}
+            {/* Punch Card — hidden for Owner/platform identity */}
+            {!isOwner && (
             <Card className="border-0 shadow-sm rounded-4 p-4 bg-white text-center mb-3">
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <span className="small fw-bold text-muted d-flex align-items-center gap-1">
@@ -1742,7 +1699,7 @@ function Attendance() {
                     <p className="text-muted extra-small mb-3 mx-auto" style={{ maxWidth: 300 }}>
                       Direct attendance punch is disabled for this organization/branch. Attendance records are recorded and managed manually by HR/Admin.
                     </p>
-                    {canRegularize && (
+                    {canSelfRegularize && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -1763,22 +1720,11 @@ function Attendance() {
                       Direct punch is disabled for FIELD employees. Your manager or HR records your attendance with both punch-in and punch-out times.
                     </p>
                   </div>
-                ) : canPunch ? (
-                  <Button
-                    variant={todayRecord?.loginTime && !todayRecord?.logoutTime ? 'danger' : 'primary'}
-                    size="lg"
-                    className="rounded-circle shadow p-4 fw-bold mb-3"
-                    style={{ width: 140, height: 140 }}
-                    onClick={handlePunchAction}
-                    disabled={punchLoading}
-                  >
-                    {punchLoading ? <LoadingSpinner variant="button" size="sm" /> : (
-                      <div>
-                        <FaClock size={24} className="mb-1 d-block mx-auto" />
-                        {todayRecord?.loginTime && !todayRecord?.logoutTime ? 'PUNCH OUT' : 'PUNCH IN'}
-                      </div>
-                    )}
-                  </Button>
+                ) : (canPunchIn || canPunchOut) ? (
+                  // Punching lives in the profile menu and the Dashboard; this page shows the day.
+                  <div className="extra-small text-muted mb-3">
+                    Punch in and out from your profile menu (top right) or the Dashboard.
+                  </div>
                 ) : (
                   <div className="extra-small text-muted mb-3">Punch actions are not available for your role.</div>
                 )}
@@ -1786,7 +1732,7 @@ function Attendance() {
                   Punch In: <span className="text-success">{todayRecord?.loginTime ? formatTime(todayRecord.loginTime) : '—'}</span>
                 </div>
                 <div className="small text-muted">
-                  Working Time: <strong className="text-dark">{todayRecord?.totalHours ? `${todayRecord.totalHours} hrs` : '0h 00m'}</strong>
+                  Working Time: <strong className="text-dark">{formatWorkingMinutes(selfWorkingMinutes)}</strong>
                 </div>
                 {todayRecord?.loginTime && !todayRecord?.logoutTime && todayRecord?.isSessionPaused && (
                   <Badge bg="warning-subtle" text="warning" className="rounded-pill px-2.5 py-1 mt-2">
@@ -1795,6 +1741,7 @@ function Attendance() {
                 )}
               </div>
             </Card>
+            )}
 
             {/* Today's Working Timeline */}
             <Card className="border-0 shadow-sm rounded-4 p-3 bg-white">
@@ -1814,7 +1761,7 @@ function Attendance() {
                           <FaClock size={10} />
                         </div>
                         <div>
-                          <strong>{session.startTime || session.inTime ? formatTime(session.startTime || session.inTime) : '—'} - {session.endTime || session.outTime ? formatTime(session.endTime || session.outTime) : 'Active'}</strong> — Session ({session.durationMinutes || 0}m)
+                          <strong>{session.startTime || session.inTime ? formatTime(session.startTime || session.inTime) : '—'} - {session.endTime || session.outTime ? formatTime(session.endTime || session.outTime) : 'Active'}</strong> — Session ({sessionMinutes(session)}m)
                         </div>
                       </div>
                     ))}

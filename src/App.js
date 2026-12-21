@@ -19,7 +19,7 @@ import { getAuthToken, setUnauthorizedHandler, setTenantHeaderProvider } from '.
 import { SAAS_NAME, SAAS_LOGO } from './config/brand';
 import { store, tenantSessionReset } from './redux/store';
 import Layout from './Layout/Layout';
-import AccessBoundary from './Components/Common/AccessBoundary';
+import AccessBoundary, { NoAccessPage } from './Components/Common/AccessBoundary';
 import Login from './view/Login';
 import Signup from './view/Signup';
 import ForgotPassword from './view/ForgotPassword';
@@ -37,7 +37,11 @@ const Organisation = lazy(() => import('./Pages/Dashboard/Organisation'));
 const BranchesPage = lazy(() => import('./Pages/Dashboard/BranchesPage'));
 const HrOnboarding = lazy(() => import('./Pages/Dashboard/HrOnboarding'));
 const CandidateWorkspacePage = lazy(() => import('./Pages/Dashboard/CandidateWorkspacePage'));
-const LeaveRequest = lazy(() => import('./Pages/Dashboard/LeaveRequest'));
+const LeaveHomeRoute = lazy(() => import('./Pages/Leave/LeaveHomeRoute'));
+const LeaveApprovals = lazy(() => import('./Pages/Leave/LeaveApprovals'));
+const LeaveCalendar = lazy(() => import('./Pages/Leave/LeaveCalendar'));
+const CompanyLeaves = lazy(() => import('./Pages/Leave/CompanyLeaves'));
+const Notifications = lazy(() => import('./Pages/Dashboard/Notifications'));
 const Mis = lazy(() => import('./Pages/Dashboard/Mis'));
 const Payslip = lazy(() => import('./Pages/Dashboard/Payslip'));
 const UserManagement = lazy(() => import('./Pages/Dashboard/UserManagement'));
@@ -49,6 +53,8 @@ const AssetManagement = lazy(() => import('./Pages/Dashboard/AssetManagement'));
 const InitialSetupPage = lazy(() => import('./Pages/Dashboard/InitialSetupPage'));
 const SubscriptionRenewalPage = lazy(() => import('./Pages/Dashboard/SubscriptionRenewalPage'));
 const LifecycleManagement = lazy(() => import('./Pages/Dashboard/LifecycleManagement'));
+const MyAccount = lazy(() => import('./Pages/Account/MyAccount'));
+const MyResignationPage = lazy(() => import('./Pages/Resignation/MyResignationPage'));
 const ReimbursementManagement = lazy(() => import('./Pages/Dashboard/ReimbursementManagement'));
 const ApprovalWorkflows = lazy(() => import('./Pages/Dashboard/ApprovalWorkflows'));
 const AuditLogs = lazy(() => import('./Pages/Dashboard/AuditLogs'));
@@ -207,7 +213,7 @@ function App() {
     const access = buildAccessContext(user, menus, permissions);
     // Platform administrators always land in their own monitoring workspace.
     if (access.isPlatform) return '/platform';
-    return getFirstAccessiblePath(access) || '/dashboard';
+    return getFirstAccessiblePath(access) || '/no-access';
   };
 
   // Boot splash only while initial token validation is outstanding.
@@ -318,6 +324,10 @@ function App() {
             path="/reset-password"
             element={mustChangePassword ? <Navigate to="/change-password" replace /> : <ResetPassword />}
           />
+          <Route
+            path="/no-access"
+            element={isAuthenticated ? <NoAccessPage /> : <Navigate to="/login" replace />}
+          />
 
           {/* Dedicated Network & Server Error Pages (Publicly accessible) */}
           <Route
@@ -346,7 +356,7 @@ function App() {
               <Route path="*" element={<Navigate to="/change-password" replace />} />
             ) : (
             <Route path="/" element={<AccessBoundary><Layout /></AccessBoundary>}>
-              <Route index element={<Navigate to="/dashboard" replace />} />
+              <Route index element={<Navigate to={getAuthenticatedRedirect()} replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/organisation" element={<Organisation />} />
               <Route path="/billing" element={<Navigate to="/organisation/subscription" replace />} />
@@ -364,7 +374,11 @@ function App() {
               <Route path="/hr-onboarding" element={<HrOnboarding />} />
               <Route path="/hr-onboarding/candidate/:id" element={<CandidateWorkspacePage />} />
               <Route path="/onboarding" element={<HrOnboarding />} />
-              <Route path="/leave" element={<LeaveRequest />} />
+              <Route path="/leave" element={<LeaveHomeRoute />} />
+              <Route path="/leave/approvals" element={<LeaveApprovals />} />
+              <Route path="/leave/calendar" element={<LeaveCalendar />} />
+              <Route path="/leave/all" element={<CompanyLeaves />} />
+              <Route path="/notifications" element={<Notifications />} />
               <Route path="/mis" element={<Mis />} />
               <Route path="/payslip" element={<Payslip />} />
               <Route path="/users" element={<UserManagement initialTab="users" />} />
@@ -392,6 +406,21 @@ function App() {
               <Route path="/epfo" element={<Epfo />} />
               <Route path="/lifecycle" element={<LifecycleManagement />} />
               <Route path="/resignation" element={<LifecycleManagement />} />
+              <Route path="/my-account" element={<MyAccount />} />
+              {/* Old link: approvals live in the Attendance menu (Leave / Resignation Approvals). */}
+              <Route path="/my-approvals" element={<Navigate to="/resignation-approvals" replace />} />
+              <Route path="/my-resignation" element={<MyResignationPage />} />
+              <Route
+                path="/resignation-approvals"
+                element={
+                  <ApprovalWorkflows
+                    inboxMode
+                    moduleFilter="RESIGNATION"
+                    inboxTitle="Resignation Approvals"
+                    inboxSubtitle="Resignations from your team waiting for your decision."
+                  />
+                }
+              />
               <Route path="/offboarding" element={<LifecycleManagement />} />
               <Route path="/reimbursement" element={<ReimbursementManagement />} />
               <Route path="/reimbursements" element={<ReimbursementManagement />} />

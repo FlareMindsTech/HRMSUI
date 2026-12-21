@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import {
   selectAuthUser,
@@ -12,15 +12,29 @@ import {
   buildAccessContext,
   getRouteAccess,
   getFirstAccessiblePath,
+  lifecycleFallbackPath,
 } from '../../config/accessRules';
 import LoadingSpinner from './LoadingSpinner';
+
+export function NoAccessPage() {
+  return (
+    <div className="d-flex align-items-center justify-content-center vh-100">
+      <div className="text-center">
+        <h5 className="fw-bold mb-2">No workspace modules assigned</h5>
+        <p className="text-muted small mb-0">
+          Your account has no accessible modules. Please contact your administrator.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Route-level authorization wrapper.
  *
  * Menus/permissions are loaded asynchronously after login via /auth/me. While
  * that context is unresolved we render a loader instead of redirecting, which
- * avoids bouncing legitimate users to a wrong landing page (or into a loop).
+ * keeps forbidden pages from rendering or issuing protected API requests.
  */
 export default function AccessBoundary({ children }) {
   const location = useLocation();
@@ -57,24 +71,44 @@ export default function AccessBoundary({ children }) {
   }
 
   const access = buildAccessContext(user, menus, permissions);
-  const { allowed } = getRouteAccess(location.pathname, access);
+  const legacyLeaveTab = new URLSearchParams(location.search).get('tab');
+  const legacyLeaveRoutes = {
+    'my-leave': '/leave',
+    approvals: '/leave/approvals',
+    team: '/leave/approvals',
+    all: '/leave/all',
+    calendar: '/leave/calendar',
+    workflow: '/approval-workflows',
+  };
+  const routeForAccess =
+    location.pathname === '/leave' && legacyLeaveRoutes[legacyLeaveTab]
+      ? legacyLeaveRoutes[legacyLeaveTab]
+      : location.pathname;
+  const { allowed } = getRouteAccess(routeForAccess, access);
 
   if (allowed) return children;
 
-  const landingPath = getFirstAccessiblePath(access);
-  const current = `${location.pathname}${location.search}`;
-  if (landingPath && landingPath !== current) {
-    return <Navigate to={landingPath} replace />;
+  if (location.pathname === '/lifecycle') {
+    const fallback = lifecycleFallbackPath(access);
+    if (fallback) return <Navigate to={fallback} replace />;
   }
 
-  // No accessible module at all: never bounce back into the same URL forever.
+  const landingPath = getFirstAccessiblePath(access);
+
   return (
     <div className="d-flex align-items-center justify-content-center vh-100">
       <div className="text-center">
-        <h5 className="fw-bold mb-2">No workspace modules assigned</h5>
+        <h5 className="fw-bold mb-2">
+          Access denied
+        </h5>
         <p className="text-muted small mb-0">
-          Your account has no accessible modules. Please contact your administrator.
+          You don't have permission to open this page.
         </p>
+        {landingPath && (
+          <Link className="btn btn-primary btn-sm mt-3" to={landingPath}>
+            Return to your workspace
+          </Link>
+        )}
       </div>
     </div>
   );
