@@ -129,3 +129,20 @@
 .branch-settings-section .bg-success-subtle {
   background: var(--branch-settings-neutral-light) !important;
 }
+
+/* Embedded inside Control > Settings: no second page title */
+.branch-settings-embedded-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.branch-settings-embedded-text {
+  margin: 0;
+  max-width: 620px;
+  font-size: 13px;
+  color: #64748B;
+}

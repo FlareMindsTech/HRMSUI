@@ -98,7 +98,6 @@ const NAV_SECTIONS = {
           { name: 'Dashboard Overview', path: '/dashboard', icon: MdDashboard, exact: true },
           { name: 'Daily Attendance', path: '/attendance', icon: MdAccessTime },
           { name: 'Projects & Tasks', path: '/projects', icon: MdWork },
-          { name: 'My Account', path: '/my-account', icon: MdManageAccounts },
         ],
       },
     ],
@@ -154,12 +153,12 @@ const NAV_SECTIONS = {
       {
         header: 'WORKFORCE',
         items: [
-          { name: 'Role Management', path: '/roles', icon: MdAdminPanelSettings },
-          { name: 'Onboarding', path: '/hr-onboarding', icon: MdPersonAdd },
           { name: 'Members & Staff', path: '/people', icon: MdPeople },
+          { name: 'Onboarding', path: '/hr-onboarding', icon: MdPersonAdd },
           { name: 'Teams', path: '/people/teams', icon: MdGroups },
           { name: 'Reporting Hierarchy', path: '/people/hierarchy', icon: MdAccountTree },
-          { name: 'Password Reset Governance', path: '/password-governance', icon: MdVpnKey },
+          { name: 'Roles', path: '/roles', icon: MdAdminPanelSettings },
+          { name: 'Password resets', path: '/password-governance', icon: MdVpnKey },
         ],
       },
       {
@@ -244,6 +243,7 @@ const NAV_SECTIONS = {
         items: [
           { name: 'Reimbursements', path: '/reimbursement', icon: MdRequestQuote },
           { name: 'Advance Requests', path: '/reimbursement?tab=advances', icon: MdPayments },
+          { name: 'Claim Approvals', path: '/claim-approvals', icon: MdHowToReg },
         ],
       },
       {
@@ -264,14 +264,15 @@ const NAV_SECTIONS = {
       {
         header: 'ACCESS & GOVERNANCE',
         items: [
-          { name: 'Approval Workflows', path: '/approval-workflows', icon: MdApproval, badge: 14, badgeBrand: true },
+          { name: 'Approval Workflows', path: '/approval-workflows', icon: MdApproval },
           { name: 'Audit Logs', path: '/audit-logs', icon: MdHistory },
         ],
       },
       {
         header: 'SYSTEM',
         items: [
-          { name: 'Settings', path: '/settings', icon: MdSettings },
+          { name: 'Organization Settings', path: '/settings', icon: MdSettings },
+          { name: 'My Settings', path: '/my-account', icon: MdManageAccounts },
           { name: 'Platform Admin', path: '/platform', icon: MdDns, isPlatformOnly: true },
         ],
       },
@@ -327,6 +328,7 @@ const ROUTE_ICON_MAP = {
   '/epfo': MdAccountBalance,
   '/payslip?tab=tax': MdDescription,
   '/reimbursement': MdRequestQuote,
+  '/claim-approvals': MdHowToReg,
   '/reimbursement?tab=advances': MdPayments,
   '/mis': MdAssessment,
   '/roles': MdAdminPanelSettings,
@@ -376,15 +378,16 @@ const getSectionFromPath = (pathname) => {
   // 1. people (Staff & Roles): /hr-onboarding, /onboarding, /people, /people/teams, /people/hierarchy, /users, /roles, /password-governance, /organisation/teams, /organisation/hierarchy, /assets, /lifecycle
   if (pathname === '/people' || pathname.startsWith('/people/') || pathname === '/hr-onboarding' || pathname.startsWith('/hr-onboarding/') || pathname === '/onboarding' || pathname.startsWith('/onboarding/') || pathname === '/users' || pathname === '/roles' || pathname.startsWith('/roles/') || pathname === '/password-governance' || pathname.startsWith('/password-governance/') || pathname.startsWith('/organisation/teams') || pathname.startsWith('/organisation/hierarchy') || pathname === '/assets' || pathname === '/lifecycle') return 'people';
   // 2. organization: /organisation (and /organisation/branches, /organisation/departments, etc.)
-  if (pathname === '/organisation' || pathname.startsWith('/organisation/branches') || pathname.startsWith('/organisation/departments') || pathname.startsWith('/organisation/designations') || pathname.startsWith('/organisation/job-grades') || pathname.startsWith('/organisation/work-calendars') || pathname.startsWith('/organisation/shifts') || pathname.startsWith('/organisation/holidays') || pathname.startsWith('/organisation/holiday-calendars') || pathname.startsWith('/organisation/leave-settings') || pathname.startsWith('/organisation/cost-centers') || pathname.startsWith('/organisation/financial-years')) return 'organization';
+  // Every other /organisation/* page (locations, departments, shifts...) keeps the Organization sidebar.
+  if (pathname === '/organisation' || pathname.startsWith('/organisation/')) return 'organization';
   // 3. attendance: /attendance, /leave
   if (pathname === '/attendance' || pathname.startsWith('/leave') || pathname === '/my-resignation' || pathname === '/resignation-approvals') return 'time';
   // 4. projects: /projects, /tasks
   if (pathname.startsWith('/projects') || pathname === '/tasks') return 'project';
   // 5. finance: /payslip, /epfo, /mis, /reimbursement, /finance
-  if (['/payslip', '/epfo', '/mis', '/reimbursement', '/finance'].some((p) => pathname.startsWith(p))) return 'finance';
+  if (['/payslip', '/epfo', '/mis', '/reimbursement', '/claim-approvals', '/finance'].some((p) => pathname.startsWith(p))) return 'finance';
   // 6. control: /approval-workflows, /audit-logs, /settings, /control
-  if (['/approval-workflows', '/audit-logs', '/settings', '/control'].some((p) => pathname.startsWith(p))) return 'control';
+  if (['/approval-workflows', '/audit-logs', '/settings', '/control', '/my-account'].some((p) => pathname.startsWith(p))) return 'control';
   // 7. dashboard
   if (pathname === '/dashboard' || pathname === '/') return 'home';
   return 'home';

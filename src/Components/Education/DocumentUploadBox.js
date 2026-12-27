@@ -9,6 +9,7 @@ import {
   FaTrashAlt,
   FaSyncAlt,
   FaCheckCircle,
+  FaPaperclip,
 } from "react-icons/fa";
 import { openSecureDocument, downloadSecureDocument } from "../../utils/secureDocument";
 
@@ -95,7 +96,7 @@ function DocumentUploadBox({
               {file || docUrl ? (
                 getDocVisual(activeName).icon
               ) : (
-                <span aria-hidden="true" style={{ fontSize: "14px", lineHeight: 1 }}>{"\uD83D\uDCCE"}</span>
+                <FaPaperclip aria-hidden="true" size={13} />
               )}
             </span>
             <span className="small fw-medium text-dark text-nowrap">

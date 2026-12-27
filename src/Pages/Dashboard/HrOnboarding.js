@@ -1,3 +1,4 @@
+import { FaPaperclip } from "react-icons/fa";
 import React, { useState, useEffect, useCallback, useRef, useMemo, createContext, useContext } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import PageShell from "../../Components/Common/PageShell";
@@ -108,6 +109,7 @@ import UGSection from "../../Components/Education/UGSection";
 import PGSection from "../../Components/Education/PGSection";
 import PhDSection from "../../Components/Education/PhDSection";
 import CompensationCard from "../../Components/Compensation/CompensationCard";
+import { allowedPayTypes, defaultPayType, defaultPfApplicable, defaultContractTds, calculateSalaryFromCtc } from "../../utils/payRules";
 import DocumentSummary from "../../Components/Document/DocumentSummary";
 import BankDetailsCard from "../../Components/Document/BankDetailsCard";
 import StatutoryDetailsCard from "../../Components/Document/StatutoryDetailsCard";
@@ -915,6 +917,32 @@ const ATTENDANCE_MODE_OPTIONS = [
   { value: "GPS", label: "Office GPS Geofence" },
   { value: "NONE", label: "Field / Manual (No IP Lock)" },
 ];
+
+
+// Probation: 6 months for full and part time by default, none for others. HR can change it.
+const PROBATION_OPTIONS = [
+  { value: 0, label: "No probation" },
+  { value: 1, label: "1 month" },
+  { value: 3, label: "3 months" },
+  { value: 6, label: "6 months" },
+  { value: 12, label: "12 months" },
+];
+const defaultProbationFor = (employmentType) =>
+  ["FULL_TIME", "PART_TIME"].includes(String(employmentType || "FULL_TIME").toUpperCase()) ? 6 : 0;
+const resolveProbationMonths = (form) => {
+  const v = form?.probationMonths;
+  if (v !== undefined && v !== null && v !== "") return Number(v);
+  return defaultProbationFor(form?.employmentType || form?.professional?.[0]?.employmentType);
+};
+const probationEndText = (joiningDate, months) => {
+  if (!months) return "No probation. The employee is confirmed from the joining date.";
+  const start = joiningDate ? new Date(joiningDate) : null;
+  if (!start || Number.isNaN(start.getTime())) return "Ends after the joining date is set.";
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, start.getUTCDate()));
+  if (end.getUTCDate() === start.getUTCDate()) end.setUTCDate(end.getUTCDate() - 1);
+  else end.setUTCDate(0);
+  return `Ends on ${end.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })}. HR gets a reminder 15 days before.`;
+};
 
 function HrOnboarding() {
   const navigate = useNavigate();
@@ -3658,6 +3686,7 @@ function HrOnboarding() {
         department: safeEditDeptName,
         designation: safeEditDesigName,
         joiningDate: candidateJoiningDate ? new Date(candidateJoiningDate).toISOString().split("T")[0] : "",
+        probationMonths: emp.probationMonths ?? "",
         employmentType: emp.employmentType || profile?.employmentType || onbRecord?.employmentType || "FULL_TIME",
         compensationType: isCandidateUnpaid ? "UNPAID" : (candidateComp.compensationType || profile?.compensationType || emp.compensationType || "SALARY"),
         compensationAmount: isCandidateUnpaid ? "" : (candidateComp.annualCtc || candidateComp.stipendAmount || candidateComp.contractRate || profile?.compensationAmount || emp.compensationAmount || ""),
@@ -4244,6 +4273,7 @@ function HrOnboarding() {
           salary: isCandUnpaid ? "UNPAID" : candCompAmount,
           compensation: formData.compensation || {},
           noticePeriodDays: formData.noticePeriodDays,
+          probationMonths: resolveProbationMonths(formData),
           roleId: formData.roleId || undefined,
           accessLevel: editBranchId ? "BRANCH" : (isOwnerUser ? (formData.accessLevel || "ORGANIZATION") : "BRANCH"),
           primaryBranchId: editBranchId,
@@ -4701,6 +4731,7 @@ function HrOnboarding() {
         designationId: candidateDesigId,
         ...createManagerPayload,
         joiningDate: candidateJoiningDate,
+        probationMonths: resolveProbationMonths(formData),
         employmentType: candidateEmploymentType,
         compensationType: hasCompAmountInput || isUnpaidCandidate ? candidateCompensationType : undefined,
         compensationAmount: candidateCompensationAmount,
@@ -6640,7 +6671,7 @@ function HrOnboarding() {
                 {attachedDocsCount > 0 && (
                   <div className="px-2 py-1.5 border rounded-2 bg-light mb-2 d-flex justify-content-between align-items-center">
                     <span className="extra-small text-muted fw-medium">
-                      {"\uD83D\uDCCE"} {attachedDocsCount} file{attachedDocsCount !== 1 ? "s" : ""} attached
+                      <FaPaperclip aria-hidden="true" size={12} className="me-1" />{attachedDocsCount} file{attachedDocsCount !== 1 ? "s" : ""} attached
                     </span>
                   </div>
                 )}
@@ -7465,7 +7496,42 @@ function HrOnboarding() {
                                   const val = e.target.value;
                                   const arr = [...formData.professional];
                                   arr[idx].employmentType = val;
-                                  setFormData({ ...formData, employmentType: val, professional: arr });
+                                  // The employment type decides how the person is paid.
+                                  const prevComp = formData.compensation || {};
+                                  const fits = allowedPayTypes(val).includes(prevComp.compensationType);
+                                  const nextPayType = fits ? prevComp.compensationType : defaultPayType(val);
+                                  const nextComp = {
+                                    ...prevComp,
+                                    employmentType: val,
+                                    compensationType: nextPayType,
+                                    isUnpaid: nextPayType === "UNPAID",
+                                    // A new employment type brings its own PF and TDS defaults; HR can still change them.
+                                    pfApplicable: defaultPfApplicable(val),
+                                    contractTdsPercentage: defaultContractTds(val),
+                                    tdsRate: defaultContractTds(val),
+                                  };
+                                  if (nextPayType === "SALARY" && nextComp.salaryAutoCalc !== false && nextComp.annualCtc) {
+                                    const calc = calculateSalaryFromCtc({
+                                      annualCtc: nextComp.annualCtc,
+                                      pfApplicable: nextComp.pfApplicable,
+                                      professionalTax: nextComp.professionalTax ?? 0,
+                                      tdsMonthly: nextComp.tdsMonthly,
+                                    });
+                                    if (calc) {
+                                      const { monthlyCtc, esiApplies, ...fields } = calc;
+                                      Object.assign(nextComp, fields);
+                                    }
+                                  }
+                                  setFormData({
+                                    ...formData,
+                                    employmentType: val,
+                                    professional: arr,
+                                    compensation: nextComp,
+                                    compensationType: nextPayType,
+                                    isUnpaid: nextPayType === "UNPAID",
+                                    // Probation follows the new employment type until HR picks one.
+                                    probationMonths: "",
+                                  });
                                   if (formErrors.employmentType) {
                                     setFormErrors((p) => ({ ...p, employmentType: "" }));
                                   }
@@ -7507,6 +7573,21 @@ function HrOnboarding() {
                                   {formErrors.joiningDate || formErrors[`prof_joiningDate_${idx}`] || formErrors[`prof_dates_${idx}`]}
                                 </Form.Control.Feedback>
                               )}
+                            </Form.Group>
+
+                            <Form.Group controlId="onb-probation">
+                              <Form.Label>Probation</Form.Label>
+                              <Form.Select
+                                value={String(resolveProbationMonths(formData))}
+                                onChange={(e) => setFormData({ ...formData, probationMonths: Number(e.target.value) })}
+                              >
+                                {PROBATION_OPTIONS.map((o) => (
+                                  <option key={o.value} value={o.value}>{o.label}</option>
+                                ))}
+                              </Form.Select>
+                              <Form.Text className="extra-small">
+                                {probationEndText(formData.joiningDate || prof.joiningDate, resolveProbationMonths(formData))}
+                              </Form.Text>
                             </Form.Group>
 
                             <Form.Group controlId="onb-workType">

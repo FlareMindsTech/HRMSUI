@@ -40,6 +40,7 @@ import SearchInput from "../Common/SearchInput";
 import ConfirmModal from "../Common/ConfirmModal";
 import "./HolidayCalendarsSection.css";
 import CrudModal from "../Common/CrudModal";
+import { formatShortDate } from '../../utils/dateFormatter';
 
 const CURRENT_CALENDAR_YEAR = new Date().getFullYear();
 const INDIA_HOLIDAY_TEMPLATE_YEARS = Array.from(
@@ -612,7 +613,7 @@ function HolidayCalendarsSection({ lockedBranchId }) {
                   const dayName = dateObj ? dateObj.toLocaleDateString("en-US", { weekday: "short" }) : "";
                   return (
                     <>
-                      <div className="fw-semibold text-dark font-monospace">{h.date}</div>
+                      <div className="fw-semibold text-dark">{formatShortDate(h.date, { weekday: true })}</div>
                       <div className="small text-muted">{dayName}</div>
                     </>
                   );

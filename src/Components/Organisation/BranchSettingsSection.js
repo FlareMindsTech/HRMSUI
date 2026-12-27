@@ -33,6 +33,7 @@ import {
   selectOrgSettings,
 } from "../../redux/slices/organizationSlice";
 import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
 import AttendanceVerificationMethodConfig from "../Attendance/AttendanceVerificationMethodConfig";
@@ -40,7 +41,7 @@ import "./BranchSettingsSection.css";
 import { VERIFICATION_OPTIONS } from "./OrganizationSettingsSection";
 import { getLegacyOfficeRuleNotice } from "../../utils/attendanceWorkType";
 
-export default function BranchSettingsSection({ lockedBranchId = null, onNavigateTab }) {
+export default function BranchSettingsSection({ lockedBranchId = null, onNavigateTab, embedded = false }) {
   const [searchParams] = useSearchParams();
   const hasPermission = useHasPermission();
   const { branches: contextBranches, selectedBranchId, refreshBranches } = useBranch();
@@ -74,6 +75,19 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  // Save results show as toasts, not inline banners.
+  useEffect(() => {
+    if (success) {
+      toast.success(success);
+      setSuccess("");
+    }
+  }, [success]);
+  useEffect(() => {
+    if (error) {
+      toast.error(error);
+      setError("");
+    }
+  }, [error]);
   const [showAdvancedAttendance, setShowAdvancedAttendance] = useState(false);
   const requestedTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState(
@@ -363,7 +377,37 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   return (
     <div className="branch-settings-section">
       {/* ── Header ── */}
-      <PageHeader
+      {embedded ? (
+        <div className="branch-settings-embedded-bar">
+          <p className="branch-settings-embedded-text">
+            Branch values replace the organisation defaults for that branch only. Leave a field on
+            "Inherit" to use the organisation default.
+          </p>
+          {!lockedBranchId && branches.length > 0 ? (
+            <div className="d-flex align-items-center gap-2">
+              <span className="small fw-semibold text-secondary">Branch:</span>
+              <Form.Select
+                value={activeBranchId}
+                onChange={(e) => setActiveBranchId(e.target.value)}
+                style={{ width: "240px" }}
+                className="form-select-sm fw-semibold"
+              >
+                {branches.map((b) => (
+                  <option key={b._id || b.id} value={b._id || b.id}>
+                    {b.branchName} ({b.branchCode || b.city})
+                  </option>
+                ))}
+              </Form.Select>
+            </div>
+          ) : lockedBranchId ? (
+            <div className="d-flex align-items-center gap-2 px-3 py-1.5 bg-light rounded border">
+              <span className="small fw-semibold text-secondary">Scoped Branch:</span>
+              <span className="small fw-bold text-dark">{formData.branchName || "Assigned Branch"}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <PageHeader
         title="Branch Settings"
         subtitle="Configure default work shift schedules, work calendars, holiday catalogs, operational time zone, and attendance verification overrides."
         icon={<LuSettings size={20} />}
@@ -392,9 +436,8 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
           ) : null
         }
       />
+      )}
 
-      <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
-      <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
 
       {loadState === "loading" ? (
         <div className="text-center py-5">

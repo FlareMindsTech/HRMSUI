@@ -4489,3 +4489,79 @@ input:disabled + .attendance-slider {
     align-items: flex-start;
   }
 }
+
+/* ==========================================================================
+   Organization HQ hero: light card that works with every nav theme colour.
+   The left accent bar follows the chosen theme (--th-nav-bg).
+   ========================================================================== */
+.org-exec-hero {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-left: 4px solid var(--th-nav-bg, #1E293B);
+  color: #0F172A;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.org-exec-hero-pattern { display: none; }
+.org-exec-crest-img {
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  object-fit: contain;
+}
+.org-exec-crest-emblem {
+  background: var(--th-nav-bg, #1E293B);
+  border: 1px solid transparent;
+}
+.org-exec-crest-pulse { border-color: #FFFFFF; }
+.org-exec-eyebrow { color: #64748B; }
+.org-exec-status-badge {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+  color: #047857;
+}
+.org-exec-status-dot { background: #10B981; }
+.org-exec-entity-chip,
+.org-exec-scope-chip {
+  background: #F1F5F9;
+  border-color: #E2E8F0;
+  color: #334155;
+}
+.org-exec-title { color: #0F172A; }
+.org-exec-meta-chip {
+  background: #F8FAFC;
+  border-color: #E2E8F0;
+  color: #334155;
+}
+.org-exec-copy-chip { color: #0F172A; }
+.org-exec-copy-chip:hover {
+  background: #F1F5F9;
+  border-color: #CBD5E1;
+}
+.org-exec-readiness-box {
+  background: #F8FAFC;
+  border-color: #E2E8F0;
+}
+.org-exec-readiness-label { color: #64748B; }
+.org-exec-readiness-pct { color: #0F172A; }
+.org-exec-readiness-track { background: #E2E8F0; }
+.org-exec-readiness-fill { background: var(--th-nav-bg, #1E293B); }
+.org-exec-shell .org-exec-edit-btn {
+  background: #FFFFFF !important;
+  border: 1px solid #CBD5E1 !important;
+  color: #0F172A !important;
+}
+.org-exec-shell .org-exec-edit-btn:hover {
+  background: #F1F5F9 !important;
+  border-color: #94A3B8 !important;
+  color: #0F172A !important;
+}
+.org-exec-shell .org-btn-quick-actions {
+  background: var(--th-nav-bg, #1E293B) !important;
+  border: 1px solid var(--th-nav-bg, #1E293B) !important;
+  color: #FFFFFF !important;
+}
+.org-exec-shell .org-btn-quick-actions:hover {
+  background: var(--th-nav-bg, #1E293B) !important;
+  border-color: var(--th-nav-bg, #1E293B) !important;
+  color: #FFFFFF !important;
+  filter: brightness(1.12);
+}

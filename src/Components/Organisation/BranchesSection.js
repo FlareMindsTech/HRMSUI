@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import ConfirmModal from "../Common/ConfirmModal";
+import EmployeeSearchSelect from "../Common/EmployeeSearchSelect";
 import Button from "../Common/Button";
 import PageHeader from "../Common/PageHeader";
 import { AppModal as Modal } from "../Common/AppModal";
@@ -74,7 +76,6 @@ import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
 import {
   extractUniqueEmployeeRoles,
-  formatEmployeeOptionLabel,
   getEmployeeRoleMeta,
   matchesEmployeeSearchAndRole,
 } from "../../utils/employeeDisplay";
@@ -138,10 +139,10 @@ export default function BranchesSection({
   const [allOrgBranches, setAllOrgBranches] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [onboardedStaff, setOnboardedStaff] = useState([]);
-  const [shifts, setShifts] = useState([]);
-  const [workCalendars, setWorkCalendars] = useState([]);
-  const [holidayCalendars, setHolidayCalendars] = useState([]);
-  const [financialYears, setFinancialYears] = useState([]);
+  const [, setShifts] = useState([]);
+  const [, setWorkCalendars] = useState([]);
+  const [, setHolidayCalendars] = useState([]);
+  const [, setFinancialYears] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -222,6 +223,7 @@ export default function BranchesSection({
     latitude: "",
     longitude: "",
     officeRadiusMeters: 200,
+    gpsMode: "ANYWHERE",
 
     // Step 4: Branch Configuration
     timeZone: "Asia/Kolkata",
@@ -232,6 +234,8 @@ export default function BranchesSection({
     status: "ACTIVE",
   };
   const [formData, setFormData] = useState(initialForm);
+  const formBaselineRef = useRef("");
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   // Branch workspace navigation: only tabs the user may view.
   const canViewCode = useCallback(
@@ -529,6 +533,7 @@ export default function BranchesSection({
   const handleOpenAddBranch = () => {
     setEditingBranchId(null);
     setFormData(initialForm);
+    formBaselineRef.current = JSON.stringify(initialForm);
     setBranchLogoError(false);
     setModalError("");
     setFormErrors({});
@@ -583,6 +588,8 @@ export default function BranchesSection({
         latitude: rawLat !== undefined && rawLat !== null && rawLat !== "" ? String(rawLat) : "",
         longitude: rawLng !== undefined && rawLng !== null && rawLng !== "" ? String(rawLng) : "",
         officeRadiusMeters: Number(rawRadius) || 200,
+        gpsMode:
+          rawLat !== undefined && rawLat !== null && rawLat !== "" ? "OFFICE" : "ANYWHERE",
         timeZone: branch.timeZone || settingsObj.timeZone || "Asia/Kolkata",
         defaultShiftId: extractRefId(branch.defaultShiftId || settingsObj.defaultShiftId),
         defaultWorkCalendarId: extractRefId(
@@ -604,6 +611,7 @@ export default function BranchesSection({
     const targetId = branch?._id || branch?.id;
     setEditingBranchId(targetId);
     setFormData(mapBranchRecordToForm(branch));
+    formBaselineRef.current = JSON.stringify(mapBranchRecordToForm(branch));
     setModalError("");
     setFormErrors({});
     setShowAddModal(true);
@@ -615,6 +623,7 @@ export default function BranchesSection({
       const liveBranch = await fetchBranchById(targetId);
       if (liveBranch && typeof liveBranch === "object") {
         setFormData(mapBranchRecordToForm(liveBranch));
+        formBaselineRef.current = JSON.stringify(mapBranchRecordToForm(liveBranch));
       }
     } catch (err) {
       // Keep card/detail fallback data if live fetch fails transiently
@@ -624,7 +633,18 @@ export default function BranchesSection({
     }
   };
 
+  // Leaving with unsaved changes asks first, so a typed draft is not lost.
+  const requestCloseWizard = () => {
+    if (formBaselineRef.current && JSON.stringify(formData) !== formBaselineRef.current) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    handleCloseWizard();
+  };
+
   const handleCloseWizard = () => {
+    setShowDiscardConfirm(false);
+    formBaselineRef.current = "";
     setShowAddModal(false);
     setEditingBranchId(null);
     setEditHydrating(false);
@@ -682,13 +702,21 @@ export default function BranchesSection({
     if (!formData.city || !formData.city.trim()) {
       errs.city = "City / Metropolis is required.";
     }
-    if (String(formData.latitude ?? "").trim() !== "") {
+    if (formData.gpsMode === "OFFICE") {
+      if (String(formData.latitude ?? "").trim() === "") {
+        errs.latitude = "Set the office location: use your current location or enter latitude.";
+      }
+      if (String(formData.longitude ?? "").trim() === "") {
+        errs.longitude = "Enter longitude.";
+      }
+    }
+    if (formData.gpsMode === "OFFICE" && String(formData.latitude ?? "").trim() !== "") {
       const lat = Number(formData.latitude);
       if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
         errs.latitude = "Latitude must be between -90 and 90.";
       }
     }
-    if (String(formData.longitude ?? "").trim() !== "") {
+    if (formData.gpsMode === "OFFICE" && String(formData.longitude ?? "").trim() !== "") {
       const lng = Number(formData.longitude);
       if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
         errs.longitude = "Longitude must be between -180 and 180.";
@@ -704,15 +732,6 @@ export default function BranchesSection({
     setFormErrors({});
     setModalError("");
     return true;
-  };
-
-  const handleClearGPS = () => {
-    setFormData((prev) => ({
-      ...prev,
-      latitude: "",
-      longitude: "",
-    }));
-    setFormErrors((prev) => ({ ...prev, latitude: "", longitude: "" }));
   };
 
   const handleBranchLogoUpload = async (e) => {
@@ -775,8 +794,10 @@ export default function BranchesSection({
         state: formData.state.trim(),
         pincode: formData.pincode.trim(),
         country: formData.country.trim() || "India",
-        latitude: formData.latitude !== "" ? Number(formData.latitude) : null,
-        longitude: formData.longitude !== "" ? Number(formData.longitude) : null,
+        latitude:
+          formData.gpsMode === "OFFICE" && formData.latitude !== "" ? Number(formData.latitude) : null,
+        longitude:
+          formData.gpsMode === "OFFICE" && formData.longitude !== "" ? Number(formData.longitude) : null,
         officeRadiusMeters: Number(formData.officeRadiusMeters) || 200,
         timeZone: formData.timeZone,
         defaultShiftId: formData.defaultShiftId || null,
@@ -962,13 +983,22 @@ export default function BranchesSection({
 
     return (
       <div className="branch-form-page">
+        <ConfirmModal
+          show={showDiscardConfirm}
+          onClose={() => setShowDiscardConfirm(false)}
+          title="Discard this branch?"
+          message="You have changes that are not saved. Keep editing to finish them, or discard to go back to the branch list."
+          cancelLabel="Keep editing"
+          confirmLabel="Discard"
+          onConfirm={handleCloseWizard}
+        />
         {/* ── Minimal Top Header ── */}
         <div className="branch-form-header">
           <div className="branch-form-header-left">
             <button
               type="button"
               className="branch-form-back-btn"
-              onClick={handleCloseWizard}
+              onClick={requestCloseWizard}
               title="Back to Branches"
               aria-label="Back to Branches"
             >
@@ -1005,7 +1035,7 @@ export default function BranchesSection({
             <button
               type="button"
               className="branch-form-btn-ghost"
-              onClick={handleCloseWizard}
+              onClick={requestCloseWizard}
               disabled={modalLoading}
             >
               Cancel
@@ -1024,7 +1054,7 @@ export default function BranchesSection({
               ) : isEditMode ? (
                 "Save Changes"
               ) : (
-                "Save Changes"
+                "Create Branch"
               )}
             </button>
           </div>
@@ -1107,7 +1137,6 @@ export default function BranchesSection({
                   type="text"
                   required
                   className={`branch-form-control ${formErrors.branchName ? "is-invalid" : ""}`}
-                  placeholder="e.g. Coimbatore Branch"
                   value={formData.branchName}
                   onChange={(e) => {
                     setFormData({ ...formData, branchName: e.target.value });
@@ -1116,31 +1145,6 @@ export default function BranchesSection({
                 />
                 {formErrors.branchName && (
                   <div className="branch-form-error">{formErrors.branchName}</div>
-                )}
-              </div>
-
-              <div className="branch-form-field">
-                <label className="branch-form-label" htmlFor="branch-code-input">
-                  Branch Code <span className="text-muted extra-small">(auto-generated when blank)</span>
-                </label>
-                <input
-                  id="branch-code-input"
-                  type="text"
-                  className={`branch-form-control branch-form-mono text-uppercase ${
-                    formErrors.branchCode ? "is-invalid" : ""
-                  }`}
-                  placeholder="e.g. CBE001"
-                  value={formData.branchCode}
-                  onChange={(e) => {
-                    setFormData({
-                      ...formData,
-                      branchCode: e.target.value.toUpperCase().replace(/\s+/g, ""),
-                    });
-                    if (formErrors.branchCode) setFormErrors((p) => ({ ...p, branchCode: "" }));
-                  }}
-                />
-                {formErrors.branchCode && (
-                  <div className="branch-form-error">{formErrors.branchCode}</div>
                 )}
               </div>
 
@@ -1162,30 +1166,6 @@ export default function BranchesSection({
                 </select>
               </div>
 
-              <div className="branch-form-field">
-                <label className="branch-form-label" htmlFor="branch-head-select">
-                  Branch Manager / Head <span className="branch-form-optional">(Optional)</span>
-                </label>
-                <select
-                  id="branch-head-select"
-                  className={`branch-form-control ${formErrors.branchHeadId ? "is-invalid" : ""}`}
-                  value={formData.branchHeadId}
-                  onChange={(e) => {
-                    setFormData({ ...formData, branchHeadId: e.target.value });
-                    if (formErrors.branchHeadId) setFormErrors((p) => ({ ...p, branchHeadId: "" }));
-                  }}
-                >
-                  <option value="">Assign later</option>
-                  {employees.map((e) => (
-                    <option key={String(e._id || e.id)} value={String(e._id || e.id)}>
-                      {formatEmployeeOptionLabel(e)}
-                    </option>
-                  ))}
-                </select>
-                {formErrors.branchHeadId && (
-                  <div className="branch-form-error">{formErrors.branchHeadId}</div>
-                )}
-              </div>
 
               <div className="branch-form-field">
                 <label className="branch-form-label" htmlFor="branch-email-input">
@@ -1195,7 +1175,6 @@ export default function BranchesSection({
                   id="branch-email-input"
                   type="email"
                   className={`branch-form-control ${formErrors.email ? "is-invalid" : ""}`}
-                  placeholder="e.g. chennai@company.com"
                   value={formData.email}
                   onChange={(e) => {
                     setFormData({ ...formData, email: e.target.value });
@@ -1215,10 +1194,41 @@ export default function BranchesSection({
                   id="branch-phone-input"
                   type="text"
                   className="branch-form-control"
-                  placeholder="e.g. +91 44 23456789"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                 />
+              </div>
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-head-select">
+                  Branch Manager / Head {optionalTag}
+                </label>
+                <EmployeeSearchSelect
+                  id="branch-head-select"
+                  employees={employees}
+                  value={formData.branchHeadId}
+                  invalid={Boolean(formErrors.branchHeadId)}
+                  onChange={(nextId) => {
+                    setFormData((prev) => ({ ...prev, branchHeadId: nextId }));
+                    if (formErrors.branchHeadId) setFormErrors((p) => ({ ...p, branchHeadId: "" }));
+                  }}
+                />
+                {formErrors.branchHeadId && (
+                  <div className="branch-form-error">{formErrors.branchHeadId}</div>
+                )}
+              </div>
+              <div className="branch-form-field">
+                <label className="branch-form-label" htmlFor="branch-status-select">
+                  Status
+                </label>
+                <select
+                  id="branch-status-select"
+                  className="branch-form-control"
+                  value={formData.status}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                >
+                  <option value="ACTIVE">Active</option>
+                  <option value="INACTIVE">Inactive</option>
+                </select>
               </div>
             </div>
           </section>
@@ -1234,7 +1244,6 @@ export default function BranchesSection({
                 id="branch-address-input"
                 type="text"
                 className="branch-form-control"
-                placeholder="e.g. 100 Tech Park, Suite 402"
                 value={formData.address}
                 onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               />
@@ -1250,7 +1259,6 @@ export default function BranchesSection({
                   type="text"
                   required
                   className={`branch-form-control ${formErrors.city ? "is-invalid" : ""}`}
-                  placeholder="e.g. Chennai"
                   value={formData.city}
                   onChange={(e) => {
                     setFormData({ ...formData, city: e.target.value });
@@ -1270,7 +1278,6 @@ export default function BranchesSection({
                   id="branch-state-input"
                   type="text"
                   className="branch-form-control"
-                  placeholder="e.g. Tamil Nadu"
                   value={formData.state}
                   onChange={(e) => setFormData({ ...formData, state: e.target.value })}
                 />
@@ -1284,7 +1291,6 @@ export default function BranchesSection({
                   id="branch-country-input"
                   type="text"
                   className="branch-form-control"
-                  placeholder="e.g. India"
                   value={formData.country}
                   onChange={(e) => setFormData({ ...formData, country: e.target.value })}
                 />
@@ -1298,7 +1304,6 @@ export default function BranchesSection({
                   id="branch-pincode-input"
                   type="text"
                   className="branch-form-control branch-form-mono"
-                  placeholder="e.g. 600009"
                   value={formData.pincode}
                   onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
                 />
@@ -1306,38 +1311,53 @@ export default function BranchesSection({
             </div>
           </section>
 
-          {/* ── Section 3: GPS Attendance Geofence ── */}
-          <section className="branch-form-section">
-            <div className="branch-form-section-header">
-              <h3 className="branch-form-section-title mb-0">GPS Attendance Geofence</h3>
-              <div className="branch-form-gps-actions">
-                <button
-                  type="button"
-                  className="branch-form-gps-btn"
-                  onClick={handleCurrentGPS}
-                  disabled={locating}
-                >
-                  <FaCrosshairs size={12} />
-                  <span>{locating ? "Locating..." : "Auto-Fetch GPS"}</span>
-                </button>
-                <button
-                  type="button"
-                  className="branch-form-gps-clear-btn"
-                  onClick={handleClearGPS}
-                  disabled={
-                    !String(formData.latitude ?? "").trim() &&
-                    !String(formData.longitude ?? "").trim()
-                  }
-                >
-                  Clear
-                </button>
-              </div>
+          {/* ── Section 3: Where employees can clock in ── */}
+          <section className="branch-form-section branch-form-section-last">
+            <h3 className="branch-form-section-title">Attendance check-in</h3>
+            <div className="branch-form-gps-mode" role="radiogroup" aria-label="Where can employees clock in">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={formData.gpsMode !== "OFFICE"}
+                className={`branch-form-gps-mode-card ${formData.gpsMode !== "OFFICE" ? "is-active" : ""}`}
+                onClick={() => {
+                  setFormData((prev) => ({ ...prev, gpsMode: "ANYWHERE" }));
+                  setFormErrors((prev) => ({ ...prev, latitude: "", longitude: "" }));
+                }}
+              >
+                <span className="branch-form-gps-mode-title">From anywhere</span>
+                <span className="branch-form-gps-mode-desc">No location check. Good for remote or field staff.</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={formData.gpsMode === "OFFICE"}
+                className={`branch-form-gps-mode-card ${formData.gpsMode === "OFFICE" ? "is-active" : ""}`}
+                onClick={() => setFormData((prev) => ({ ...prev, gpsMode: "OFFICE" }))}
+              >
+                <span className="branch-form-gps-mode-title">Only at the office</span>
+                <span className="branch-form-gps-mode-desc">Mobile check-in works only near this branch.</span>
+              </button>
             </div>
 
+            {formData.gpsMode === "OFFICE" && (
+              <>
+                <div className="branch-form-gps-actions-row">
+                  <button
+                    type="button"
+                    className="branch-form-gps-btn"
+                    onClick={handleCurrentGPS}
+                    disabled={locating}
+                  >
+                    <FaCrosshairs size={12} />
+                    <span>{locating ? "Locating..." : "Use my current location"}</span>
+                  </button>
+                  <span className="branch-form-gps-hint">Open this page at the branch, or type the coordinates.</span>
+                </div>
             <div className="branch-form-grid-gps">
               <div className="branch-form-field">
                 <label className="branch-form-label" htmlFor="branch-lat-input">
-                  Latitude {optionalTag}
+                  Latitude
                 </label>
                 <input
                   id="branch-lat-input"
@@ -1346,7 +1366,6 @@ export default function BranchesSection({
                   className={`branch-form-control branch-form-mono ${
                     formErrors.latitude ? "is-invalid" : ""
                   }`}
-                  placeholder="e.g. 12.857352"
                   value={formData.latitude}
                   onChange={(e) => {
                     setFormData({ ...formData, latitude: e.target.value });
@@ -1360,7 +1379,7 @@ export default function BranchesSection({
 
               <div className="branch-form-field">
                 <label className="branch-form-label" htmlFor="branch-lng-input">
-                  Longitude {optionalTag}
+                  Longitude
                 </label>
                 <input
                   id="branch-lng-input"
@@ -1369,7 +1388,6 @@ export default function BranchesSection({
                   className={`branch-form-control branch-form-mono ${
                     formErrors.longitude ? "is-invalid" : ""
                   }`}
-                  placeholder="e.g. 80.13125"
                   value={formData.longitude}
                   onChange={(e) => {
                     setFormData({ ...formData, longitude: e.target.value });
@@ -1384,7 +1402,7 @@ export default function BranchesSection({
               <div className="branch-form-field">
                 <div className="branch-form-radius-head">
                   <label className="branch-form-label mb-0" htmlFor="branch-radius-range">
-                    Geofence Radius
+                    Allowed distance from office
                   </label>
                   <span className="branch-form-radius-pill">{geofenceRadius}m</span>
                 </div>
@@ -1407,125 +1425,13 @@ export default function BranchesSection({
               </div>
             </div>
 
-            <p className="branch-form-gps-caption">
-              {hasGpsCoords
-                ? `Employees within ${geofenceRadius}m of these coordinates can clock in via mobile GPS`
-                : "No GPS coordinates set — employees can clock in without geofence restriction"}
-            </p>
-          </section>
-
-          {/* ── Section 4: Operational Defaults ── */}
-          <section className="branch-form-section branch-form-section-last">
-            <h3 className="branch-form-section-title">Operational Defaults</h3>
-            <div className="branch-form-grid-2">
-              <div className="branch-form-field">
-                <label className="branch-form-label" htmlFor="branch-shift-select">
-                  Default Work Shift {optionalTag}
-                </label>
-                <select
-                  id="branch-shift-select"
-                  className="branch-form-control"
-                  value={formData.defaultShiftId}
-                  onChange={(e) => setFormData({ ...formData, defaultShiftId: e.target.value })}
-                >
-                  <option value="">Select Default Shift</option>
-                  {shifts.map((s) => (
-                    <option key={String(s._id || s.id)} value={String(s._id || s.id)}>
-                      {s.shiftName} ({s.startTime} - {s.endTime})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="branch-form-field">
-                <label className="branch-form-label" htmlFor="branch-workcal-select">
-                  Work Calendar {optionalTag}
-                </label>
-                <select
-                  id="branch-workcal-select"
-                  className="branch-form-control"
-                  value={formData.defaultWorkCalendarId}
-                  onChange={(e) =>
-                    setFormData({ ...formData, defaultWorkCalendarId: e.target.value })
-                  }
-                >
-                  <option value="">Select Work Calendar</option>
-                  {workCalendars.map((c) => (
-                    <option key={String(c._id || c.id)} value={String(c._id || c.id)}>
-                      {c.calendarName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="branch-form-field">
-                <label className="branch-form-label" htmlFor="branch-holidaycal-select">
-                  Holiday Calendar {optionalTag}
-                </label>
-                <select
-                  id="branch-holidaycal-select"
-                  className="branch-form-control"
-                  value={formData.defaultHolidayCalendarId}
-                  onChange={(e) =>
-                    setFormData({ ...formData, defaultHolidayCalendarId: e.target.value })
-                  }
-                >
-                  <option value="">Select Holiday Calendar</option>
-                  {holidayCalendars.map((h) => (
-                    <option key={String(h._id || h.id)} value={String(h._id || h.id)}>
-                      {h.calendarName} ({h.year})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="branch-form-field">
-                <label className="branch-form-label" htmlFor="branch-fy-select">
-                  Financial Year {optionalTag}
-                </label>
-                <select
-                  id="branch-fy-select"
-                  className="branch-form-control"
-                  value={formData.financialYearId}
-                  onChange={(e) => setFormData({ ...formData, financialYearId: e.target.value })}
-                >
-                  <option value="">Select Financial Year</option>
-                  {financialYears.map((fy) => (
-                    <option key={String(fy._id || fy.id)} value={String(fy._id || fy.id)}>
-                      {fy.financialYearName || fy.name} ({fy.status})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="branch-form-field">
-                <label className="branch-form-label" htmlFor="branch-tz-input">
-                  Time Zone {optionalTag}
-                </label>
-                <input
-                  id="branch-tz-input"
-                  type="text"
-                  className="branch-form-control"
-                  value={formData.timeZone}
-                  onChange={(e) => setFormData({ ...formData, timeZone: e.target.value })}
-                />
-              </div>
-
-              <div className="branch-form-field">
-                <label className="branch-form-label" htmlFor="branch-status-select">
-                  Branch Status
-                </label>
-                <select
-                  id="branch-status-select"
-                  className="branch-form-control"
-                  value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                >
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="INACTIVE">INACTIVE</option>
-                </select>
-              </div>
-            </div>
+                <p className="branch-form-gps-caption">
+                  {hasGpsCoords
+                    ? `Employees within ${geofenceRadius}m of this point can clock in.`
+                    : "Set the office location to turn on the check."}
+                </p>
+              </>
+            )}
           </section>
 
           {/* ── Clean Bottom Footer Bar ── */}
@@ -1533,7 +1439,7 @@ export default function BranchesSection({
             <button
               type="button"
               className="branch-form-btn-ghost"
-              onClick={handleCloseWizard}
+              onClick={requestCloseWizard}
               disabled={modalLoading}
             >
               Cancel
@@ -1548,8 +1454,10 @@ export default function BranchesSection({
                   <LoadingSpinner variant="button" size="sm" className="me-2" />
                   Saving...
                 </>
-              ) : (
+              ) : isEditMode ? (
                 "Save Changes"
+              ) : (
+                "Create Branch"
               )}
             </button>
           </div>
@@ -1748,7 +1656,7 @@ export default function BranchesSection({
               <FaCrosshairs />
             </div>
             <div className="branches-kpi-info">
-              <div className="branches-kpi-label">Geofence Perimeter</div>
+              <div className="branches-kpi-label">Attendance area</div>
               <div className="branches-kpi-value">{b.officeRadiusMeters || 200}m</div>
               <div className="branches-kpi-subtext">GPS attendance radius</div>
             </div>
@@ -3443,7 +3351,7 @@ export default function BranchesSection({
                       </span>
                     </div>
                     <div className="branch-stat-mini-item">
-                      <span className="branch-stat-mini-label">GPS Geofence</span>
+                      <span className="branch-stat-mini-label">GPS area</span>
                       <span className="branch-stat-mini-value">
                         <FaCrosshairs className="me-1 text-warning" size={12} />
                         {b.latitude && b.longitude ? `${b.officeRadiusMeters || 200}m Radius` : "Unset"}

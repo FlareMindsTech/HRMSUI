@@ -2479,3 +2479,67 @@
 .branch-detail-content-full .org-section-container {
   padding-top: 0 !important;
 }
+
+/* ── Branch form: manager picker full row + attendance check-in mode ── */
+.branch-form-span-2 {
+  grid-column: 1 / -1;
+}
+
+.branch-form-gps-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.branch-form-gps-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid #CBD5E1;
+  border-radius: 10px;
+  background: #FFFFFF;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.branch-form-gps-mode-card:hover {
+  border-color: #94A3B8;
+}
+
+.branch-form-gps-mode-card.is-active {
+  border-color: var(--th-nav-bg, #1E293B);
+  background: #F8FAFC;
+  box-shadow: 0 0 0 3px rgba(30, 41, 59, 0.1);
+}
+
+.branch-form-gps-mode-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0F172A;
+}
+
+.branch-form-gps-mode-desc {
+  font-size: 12.5px;
+  color: #64748B;
+}
+
+.branch-form-gps-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 12px;
+  flex-wrap: wrap;
+}
+
+.branch-form-gps-hint {
+  font-size: 12.5px;
+  color: #64748B;
+}
+
+@media (max-width: 768px) {
+  .branch-form-gps-mode {
+    grid-template-columns: 1fr;
+  }
+}

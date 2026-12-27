@@ -108,3 +108,45 @@
   border-color: #94A3B8 !important;
   box-shadow: 0 0 0 0.15rem rgba(71, 85, 105, 0.12) !important;
 }
+
+/* ── Configured workflows table: plain-language columns ── */
+.workflow-type-name { font-weight: 600; color: #0F172A; font-size: 14px; }
+.workflow-type-desc { color: #64748B; font-size: 12.5px; margin-top: 2px; max-width: 320px; }
+.workflow-scope-chip {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #F1F5F9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.workflow-scope-chip.is-branch { background: #EEF2FF; color: #3730A3; }
+.workflow-steps-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.workflow-steps-arrow { color: #94A3B8; }
+.workflow-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border: 1px solid #E2E8F0;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.workflow-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--th-nav-bg, #1E293B);
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 700;
+}

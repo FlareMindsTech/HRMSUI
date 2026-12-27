@@ -57,7 +57,7 @@ import {
   selectAttendancePolicy,
   selectDepartmentsDropdown,
 } from '../../redux/slices/organizationSlice';
-import { formatTime, formatFullDate } from '../../utils/dateFormatter';
+import { formatTime, formatFullDate, formatShortDate } from '../../utils/dateFormatter';
 import { getCurrentCoordinates } from '../../utils/geolocation';
 import OptionalHolidays from './OptionalHolidays';
 import { useSelfPunch, formatWorkingMinutes, sessionMinutes } from '../../hooks/useSelfPunch';
@@ -360,7 +360,7 @@ function Attendance() {
   const canRegularize = Boolean(hasPermission && hasPermission('attendance.regularize.apply'));
   // The Owner does not track attendance, so self-service regularization is hidden.
   const canSelfRegularize = canRegularize && !isOwner;
-  const canReviewRegularization = Boolean(hasPermission && hasPermission('attendance.modify'));
+  const canReviewRegularization = Boolean(hasPermission && (hasPermission('attendance.modify') || hasPermission('attendance.regularize.approve')));
   const {
     canPunchIn,
     canPunchOut,
@@ -706,6 +706,7 @@ function Attendance() {
   }, [selectedMonth, selectedYear]);
 
   const loadAnalytics = useCallback(async () => {
+    if (!canViewAnalytics) return;
     setAnalyticsLoading(true);
     try {
       const res = await fetchAttendanceAnalytics({
@@ -714,7 +715,7 @@ function Attendance() {
       if (res?.success) setAnalyticsData(res.data);
     } catch (err) { console.warn("Analytics load error:", err.message); }
     finally { setAnalyticsLoading(false); }
-  }, [branchFilter, departmentFilter, locationFilter, dateFilter]);
+  }, [branchFilter, departmentFilter, locationFilter, dateFilter, canViewAnalytics]);
 
   const loadTeamRecords = useCallback(async () => {
     setTeamLoading(true);
@@ -924,7 +925,7 @@ function Attendance() {
       <PageHeader
         title={
           isOwner || canReadAll
-            ? 'Organization Attendance Command Center'
+            ? 'Attendance'
             : canReadTeam
             ? 'Team Attendance'
             : canViewAudit
@@ -933,9 +934,15 @@ function Attendance() {
         }
         subtitle={
           <span className="small text-muted d-flex align-items-center gap-2 flex-wrap">
-            <span>{getTodayString()}</span>
-            <span>·</span>
-            <span>Role: <strong className="att-role-pill">{rawRole || 'USER'}</strong></span>
+            <span>
+              {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+            </span>
+            {analyticsData?.dayType && (
+              <>
+                <span>·</span>
+                <span className="badge bg-light text-dark border">{analyticsData.dayType.label}</span>
+              </>
+            )}
           </span>
         }
         actions={
@@ -1059,6 +1066,9 @@ function Attendance() {
                 <option value="Half Day">Half Day</option>
                 <option value="Absent">Absent</option>
                 <option value="Leave">Leave</option>
+                <option value="Weekly Off">Weekly Off</option>
+                <option value="Holiday">Holiday</option>
+                <option value="Scheduled">Scheduled (upcoming day)</option>
               </Form.Select>
             </Col>
 
@@ -1089,51 +1099,77 @@ function Attendance() {
       {activeTab === 'overview' && (
         <>
           {/* Unified Executive KPI Metrics Strip - CSS Grid */}
+          {/* KPI totals need attendance.analytics; team managers see the roster below. */}
+          {canViewAnalytics && (
           <Card className="th-attendance-metrics-strip mb-3 border bg-white shadow-xs p-0 overflow-hidden">
             <div className="th-kpi-grid">
               <div className="th-kpi-col">
                 <span className="th-kpi-label">EMPLOYEES</span>
                 <span className="th-kpi-num">{analyticsData?.totalEmployees || 0}</span>
-                <span className="th-kpi-sub">In Scope</span>
+                <span className="th-kpi-sub">In your view</span>
               </div>
               <div className="th-kpi-col">
                 <span className="th-kpi-label text-success">PRESENT</span>
                 <span className="th-kpi-num text-success">{analyticsData?.presentToday || 0}</span>
-                <span className="th-kpi-sub">Checked In</span>
+                <span className="th-kpi-sub">Checked in</span>
               </div>
               <div className="th-kpi-col">
                 <span className="th-kpi-label">ACTIVE</span>
                 <span className="th-kpi-num">{analyticsData?.currentlyWorking || 0}</span>
-                <span className="th-kpi-sub">Working Now</span>
+                <span className="th-kpi-sub">Working now</span>
               </div>
               <div className="th-kpi-col">
                 <span className="th-kpi-label text-danger">ABSENT</span>
-                <span className="th-kpi-num text-danger">{analyticsData?.absentToday || 0}</span>
-                <span className="th-kpi-sub">Not Checked In</span>
+                {analyticsData?.dayType ? (
+                  <>
+                    <span className="th-kpi-num text-muted">-</span>
+                    <span className="th-kpi-sub">{analyticsData.dayType.label}, no one expected</span>
+                  </>
+                ) : analyticsData?.isUpcoming ? (
+                  <>
+                    <span className="th-kpi-num text-muted">-</span>
+                    <span className="th-kpi-sub">Upcoming day, not counted yet</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="th-kpi-num text-danger">{analyticsData?.absentToday || 0}</span>
+                    <span className="th-kpi-sub">Not checked in</span>
+                  </>
+                )}
               </div>
               <div className="th-kpi-col">
                 <span className="th-kpi-label text-warning">LATE</span>
                 <span className="th-kpi-num text-warning">{analyticsData?.lateToday || 0}</span>
-                <span className="th-kpi-sub">After Cutoff</span>
+                <span className="th-kpi-sub">Came in late</span>
               </div>
               <div className="th-kpi-col">
                 <span className="th-kpi-label">HALF DAY</span>
                 <span className="th-kpi-num">{analyticsData?.halfDayToday || 0}</span>
-                <span className="th-kpi-sub">Below Threshold</span>
+                <span className="th-kpi-sub">Worked less than a full day</span>
               </div>
               <div className="th-kpi-col">
                 <span className="th-kpi-label">ATTENDANCE %</span>
                 <span className="th-kpi-num">{analyticsData?.attendancePercentage ?? 0}%</span>
-                <span className="th-kpi-sub">Effective Rate</span>
+                <span className="th-kpi-sub">Present out of everyone</span>
               </div>
             </div>
           </Card>
+          )}
 
           {/* Daily Table Summary */}
           <Card className="border-0 shadow-sm rounded-4 p-3 bg-white mb-3">
             <h6 className="fw-bold mb-3 d-flex justify-content-between align-items-center">
-              <span>Today's Attendance Roster ({dateFilter})</span>
-              <span className="small text-muted">Showing {teamRecords.length} records</span>
+              <span>
+                Attendance for{' '}
+                {dateFilter
+                  ? new Date(`${dateFilter}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                  : 'today'}
+              </span>
+              <span className="small text-muted">
+                {totalRecords > teamRecords.length
+                  ? `Showing ${teamRecords.length} of ${totalRecords} people`
+                  : `${teamRecords.length} people`}
+              </span>
             </h6>
 
             {teamLoading ? (
@@ -1408,7 +1444,7 @@ function Attendance() {
                         {ex.severity}
                       </Badge>
                     </td>
-                    <td>{ex.date}</td>
+                    <td>{formatShortDate(ex.date)}</td>
                     <td>
                       {canRegularize && (
                         <Button
@@ -1474,7 +1510,7 @@ function Attendance() {
                 {regularizationList.map((r) => (
                   <tr key={r._id}>
                     <td className="fw-bold">{r.employeeId ? `${r.employeeId.firstName || ''} ${r.employeeId.lastName || ''}` : 'Employee'}</td>
-                    <td>{r.date}</td>
+                    <td>{formatShortDate(r.date)}</td>
                     <td><Badge bg="light" text="dark" className="border">{r.requestType}</Badge></td>
                     <td><Badge bg="info-subtle" text="info">{r.requestedStatus}</Badge></td>
                     <td className="text-muted">{r.reason}</td>
@@ -1543,7 +1579,7 @@ function Attendance() {
                     <tr key={ot.id}>
                       <td className="fw-bold">{ot.employeeName} <span className="text-muted">({ot.employeeCode})</span></td>
                       <td>{ot.department}</td>
-                      <td>{ot.date}</td>
+                      <td>{formatShortDate(ot.date)}</td>
                       <td>{ot.regularHours} hrs</td>
                       <td className="text-success fw-bold">+{ot.otHours} hrs ({ot.otMinutes} mins)</td>
                       <td className="fw-bold">{ot.totalHours} hrs</td>
@@ -1621,7 +1657,7 @@ function Attendance() {
                   {auditLogList.map((a, idx) => (
                     <tr key={idx}>
                       <td className="fw-bold">{a.employeeName}</td>
-                      <td>{a.date}</td>
+                      <td>{formatShortDate(a.date)}</td>
                       <td><Badge bg="secondary-subtle" text="dark">{a.modifiedByName}</Badge></td>
                       <td>{a.field}</td>
                       <td className="text-danger">{a.oldValue || '—'}</td>
@@ -1826,7 +1862,7 @@ function Attendance() {
               <tbody>
                 {monthlyRecords.map((r, idx) => (
                   <tr key={idx}>
-                    <td className="fw-bold">{r.date}</td>
+                    <td className="fw-bold">{formatShortDate(r.date)}</td>
                     <td className="text-success">{r.loginTime ? formatTime(r.loginTime) : '—'}</td>
                     <td className="text-danger">{r.logoutTime ? formatTime(r.logoutTime) : (r.loginTime ? 'Working...' : '—')}</td>
                     <td className="fw-bold">{r.totalHours ? `${r.totalHours} hrs` : '0'}</td>
@@ -1996,7 +2032,7 @@ function Attendance() {
         <Modal.Body className="small">
           <div className="mb-3 p-3 bg-light rounded-3">
             <div><strong>Employee:</strong> {reviewRegDoc?.employeeId ? `${reviewRegDoc.employeeId.firstName} ${reviewRegDoc.employeeId.lastName}` : 'N/A'}</div>
-            <div><strong>Date:</strong> {reviewRegDoc?.date}</div>
+            <div><strong>Date:</strong> {formatShortDate(reviewRegDoc?.date)}</div>
             <div><strong>Type:</strong> {reviewRegDoc?.requestType}</div>
             <div><strong>Reason:</strong> {reviewRegDoc?.reason}</div>
           </div>

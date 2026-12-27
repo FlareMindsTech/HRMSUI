@@ -125,9 +125,9 @@ export default function Notifications() {
         </button>
       </div>
       {loading ? (
-        <LoadingSpinner variant="table" />
+        <LoadingSpinner />
       ) : rows.length === 0 ? (
-        <EmptyState message={filter === "unread" ? "No unread notifications." : "No notifications yet."} variant="table" />
+        <EmptyState message={filter === "unread" ? "No unread notifications." : "No notifications yet."} />
       ) : (
         <div className="notifications-page-list">
           {rows.map((notification) => (

@@ -128,6 +128,11 @@ function JobGradesSection({ lockedBranchId }) {
       .catch((e) => console.warn("Failed to load branches dropdown:", e));
   }, []);
 
+  // A range warning goes away as soon as the numbers are changed.
+  useEffect(() => {
+    setModalError("");
+  }, [formData.minimumExperience, formData.maximumExperience, formData.minimumSalary, formData.maximumSalary]);
+
   const handleOpenCreate = () => {
     setEditingGrade(null);
     setFormData({ ...initialForm, branchId: lockedBranchId || "" });
@@ -193,7 +198,7 @@ function JobGradesSection({ lockedBranchId }) {
     try {
       setModalLoading(true);
       const res = await deleteJobGrade(deletingId);
-      setSuccess(res.message || "Job grade deleted successfully");
+      setSuccess(res.message || "Job grade deactivated");
       setShowDeleteModal(false);
       loadGrades();
       setTimeout(() => setSuccess(""), 4000);
@@ -388,12 +393,13 @@ function JobGradesSection({ lockedBranchId }) {
                       <FaEdit />
                     </Button>
                   )}
-                  {canDelete && (
+                  {canDelete && g.status === "ACTIVE" && (
                     <Button
                       variant="link"
                       size="sm"
                       className="text-danger p-1"
-                      title="Delete Job Grade"
+                      title="Deactivate job grade"
+                      aria-label="Deactivate job grade"
                       onClick={() => {
                         setDeletingId(g._id);
                         setDeletingName(g.gradeName);
@@ -586,8 +592,9 @@ function JobGradesSection({ lockedBranchId }) {
       <ConfirmModal
         show={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}
-        title={<><FaTrash /> Delete Job Grade</>}
-        message={<>Are you sure you want to delete job grade <strong>{deletingName}</strong>?</>}
+        title={<><FaTrash /> Deactivate Job Grade</>}
+        message={<>Deactivate job grade <strong>{deletingName}</strong>? It stays in the list as Inactive and can no longer be picked for new employees. You can make it active again by editing it.</>}
+        confirmLabel="Deactivate"
         onConfirm={handleDelete}
         loading={modalLoading}
       />

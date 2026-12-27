@@ -130,11 +130,12 @@ function DeptTreeNode({ node, level = 0, onEdit, onDelete, canUpdate, canDelete 
                   <FaEdit size={13} />
                 </button>
               )}
-              {canDelete && (
+              {canDelete && node.status === "ACTIVE" && (
                 <button
                   type="button"
                   className="org-icon-btn delete"
-                  title="Delete Department"
+                  title="Deactivate department"
+                  aria-label="Deactivate department"
                   onClick={() => onDelete(node)}
                 >
                   <FaTrash size={12} />
@@ -859,11 +860,12 @@ function DepartmentsSection({
                         <FaEdit size={13} />
                       </button>
                     )}
-                    {canDelete && (
+                    {canDelete && d.status === "ACTIVE" && (
                       <button
                         type="button"
                         className="org-icon-btn delete"
-                        title="Delete Department"
+                        title="Deactivate department"
+                        aria-label="Deactivate department"
                         onClick={() => {
                           setDeletingId(d._id);
                           setDeletingName(d.departmentName);
@@ -1082,7 +1084,7 @@ function DepartmentsSection({
           <>
             Are you sure you want to deactivate department <strong>{deletingName}</strong>?
             <p className="text-muted small mt-2">
-              Note: Backend guards will block deactivation if active employees, teams, designations, or child sub-departments are still linked.
+              It stays in the list as Inactive, and you can make it active again by editing it. You can't deactivate it while active employees, teams, designations or sub-departments are still linked to it.
             </p>
           </>
         }

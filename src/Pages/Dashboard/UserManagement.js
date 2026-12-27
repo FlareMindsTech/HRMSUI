@@ -88,6 +88,7 @@ import FilterSelect from "../../Components/Common/FilterSelect";
 import {
   MENU_TO_MODULES,
   modulesForMenu,
+  splitFinanceCatalog,
   scopeRoleMenus,
   scopeCatalogKeys,
 } from "../../utils/roleModalAccess";
@@ -160,7 +161,8 @@ function UserManagement({ initialTab = "users" }) {
     () => (rawAssignableRoles || []).filter((r) => String(r?.roleCode || "").toUpperCase() !== "SAAS_SUPER_ADMIN"),
     [rawAssignableRoles]
   );
-  const catalog = useSelector(selectPermissionCatalog);
+  const rawCatalog = useSelector(selectPermissionCatalog);
+  const catalog = useMemo(() => splitFinanceCatalog(rawCatalog), [rawCatalog]);
   const menus = useSelector(selectAllMenus);
 
   // ── Loading & Notification States ──
@@ -899,9 +901,9 @@ function UserManagement({ initialTab = "users" }) {
   };
   const prioritySuffix = (role) => {
     const p = Number(role?.priority ?? 99);
-    if (p <= 0) return " · PLATFORM";
-    if (p === 1) return " · OWNER";
-    if (p === 2) return " · ADMIN LEVEL";
+    if (p <= 0) return " · Platform";
+    if (p === 1) return " · Owner";
+    if (p === 2) return " · Admin";
     return "";
   };
 
@@ -1008,19 +1010,19 @@ function UserManagement({ initialTab = "users" }) {
   const pageMeta =
     activeTab === "roles"
       ? {
-          title: "Role Management",
-          subtitle: "Configure role-based access control (RBAC) and module CRUD permissions.",
+          title: "Roles",
+          subtitle: "Choose what each role can see and do.",
           icon: <LuShield size={20} />,
         }
       : activeTab === "security"
       ? {
-          title: "Password Reset Governance",
-          subtitle: "Govern employee credential resets, password policies, and account recovery.",
+          title: "Password resets",
+          subtitle: "Reset employee passwords and set password rules.",
           icon: <LuKeyRound size={20} />,
         }
       : {
           title: "Members & Staff",
-          subtitle: "Manage your employee directory, login provisioning, and assigned roles.",
+          subtitle: "Your employee list, their login access and roles.",
           icon: <LuUsers size={20} />,
         };
 
@@ -1228,7 +1230,7 @@ function UserManagement({ initialTab = "users" }) {
                 </div>
                 <div className="min-w-0">
                   <div className="user-mgmt-kpi-val text-dark">{configuredRolesCount}</div>
-                  <div className="user-mgmt-kpi-lbl">Configured Roles</div>
+                  <div className="user-mgmt-kpi-lbl">Total roles</div>
                 </div>
               </div>
             </div>
@@ -1258,7 +1260,7 @@ function UserManagement({ initialTab = "users" }) {
                 </div>
                 <div className="min-w-0">
                   <div className="user-mgmt-kpi-val text-dark">{systemRolesCount}</div>
-                  <div className="user-mgmt-kpi-lbl">System Core Roles</div>
+                  <div className="user-mgmt-kpi-lbl">Built-in roles</div>
                 </div>
               </div>
             </div>
@@ -1302,7 +1304,7 @@ function UserManagement({ initialTab = "users" }) {
                 </div>
                 <div className="min-w-0">
                   <div className="user-mgmt-kpi-val text-success">{totalAssignedUsersCount}</div>
-                  <div className="user-mgmt-kpi-lbl">Total Assigned Users</div>
+                  <div className="user-mgmt-kpi-lbl">Active users (incl. Owner)</div>
                 </div>
               </div>
             </div>
@@ -1731,7 +1733,7 @@ function UserManagement({ initialTab = "users" }) {
           {/* Header & Filter Bar */}
           <div className="user-mgmt-filter-header d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
-              <span className="fw-bold text-dark fs-6">Configured Organizational Roles</span>
+              <span className="fw-bold text-dark fs-6">All roles</span>
             </div>
 
             <div className="d-flex align-items-center flex-wrap gap-2">
@@ -1763,7 +1765,7 @@ function UserManagement({ initialTab = "users" }) {
                 minWidth={150}
                 className="shadow-none user-mgmt-ctrl"
                 options={[
-                  { value: "system", label: "System Core" },
+                  { value: "system", label: "Built-in" },
                   { value: "custom", label: "Custom Roles" },
                 ]}
               />
@@ -1801,10 +1803,9 @@ function UserManagement({ initialTab = "users" }) {
               <Table hover align="middle" className="mb-0 small user-mgmt-table">
                 <thead className="table-light extra-small text-uppercase text-muted">
                   <tr>
-                    <th className="ps-3 ps-md-4" style={{ width: "30%" }}>Role</th>
-                    <th style={{ width: "15%" }}>Role Code</th>
-                    <th style={{ width: "15%" }}>Priority</th>
-                    <th style={{ width: "20%" }}>Access Summary</th>
+                    <th className="ps-3 ps-md-4" style={{ width: "40%" }}>Role</th>
+                    <th style={{ width: "15%" }}>Level</th>
+                    <th style={{ width: "25%" }}>Access</th>
                     <th style={{ width: "10%" }}>Users</th>
                     <th className="text-end pe-3 pe-md-4" style={{ width: "10%" }}>Manage</th>
                   </tr>
@@ -1846,25 +1847,22 @@ function UserManagement({ initialTab = "users" }) {
                           </div>
                         </td>
                         <td className="text-nowrap">
-                          <code>{role.roleCode}</code>
-                        </td>
-                        <td className="text-nowrap">
                           <span className={`user-mgmt-priority-pill ${priorityPillClass(role)}`}>
-                            PRIORITY {role.priority ?? "—"}{prioritySuffix(role)}
+                            Level {role.priority ?? "—"}{prioritySuffix(role)}
                           </span>
                         </td>
                         <td>
                           <div className="d-flex flex-column gap-1">
                             <div>
                               {isSystemRole ? (
-                                <span className="role-badge-system">System Core</span>
+                                <span className="role-badge-system">Built-in</span>
                               ) : (
-                                <span className="role-badge-custom">Custom Role</span>
+                                <span className="role-badge-custom">Custom</span>
                               )}
                             </div>
                             <div className="extra-small text-muted text-nowrap">
-                              <span className="fw-semibold text-dark">{role.menuCount || 0} Modules</span> •{" "}
-                              <span className="fw-semibold text-success">{role.permissionCount || 0} Actions</span>
+                              <span className="fw-semibold text-dark">{role.menuCount || 0} pages</span> •{" "}
+                              <span className="fw-semibold text-success">{role.permissionCount || 0} permissions</span>
                             </div>
                           </div>
                         </td>
@@ -2067,7 +2065,7 @@ function UserManagement({ initialTab = "users" }) {
                       <tr key={rule._id}>
                         <td className="ps-3 ps-md-4">
                           <div className="fw-bold text-dark">{rule.requesterRole?.roleName}</div>
-                          <span className="extra-small text-muted">Priority Level {rule.requesterRole?.priority}</span>
+                          <span className="extra-small text-muted">Level {rule.requesterRole?.priority}</span>
                         </td>
                         <td>
                           <Badge bg={rule.approvalRequired ? "info" : "secondary"}>
@@ -2227,7 +2225,7 @@ function UserManagement({ initialTab = "users" }) {
 
                 <Col md={3}>
                   <Form.Group>
-                    <Form.Label className="rw-label">Priority Hierarchy</Form.Label>
+                    <Form.Label className="rw-label">Seniority level</Form.Label>
                     <Form.Select
                       value={roleForm.priority}
                       onChange={(e) => setRoleForm({ ...roleForm, priority: Number(e.target.value) })}

@@ -431,34 +431,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
           </div>
         </div>
 
-        <div className="edit-org-header-right">
-          <Button
-            variant="light"
-            className="edit-org-btn-discard"
-            onClick={onBack}
-            disabled={saving}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            form="org-profile-form"
-            className="edit-org-btn-save"
-            disabled={saving || !canEdit}
-          >
-            {saving ? (
-              <>
-                <LoadingSpinner variant="inline" size="sm" />
-                <span>Saving Changes...</span>
-              </>
-            ) : (
-              <>
-                <FaSave />
-                <span>Save Changes</span>
-              </>
-            )}
-          </Button>
-        </div>
       </div>
 
       {error && (
@@ -586,11 +558,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                           required
                           className="edit-org-input"
                           maxLength={120}
-                          placeholder="e.g. FlareMinds Technology And Services"
                           value={formData.organizationName}
                           onChange={(e) => setFormData({ ...formData, organizationName: e.target.value })}
                         />
-                        <span className="edit-org-helper-text">Official primary title used across all system views</span>
                       </Form.Group>
                     </Col>
 
@@ -604,7 +574,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                           disabled={!isCreateMode}
                           className="edit-org-input font-monospace text-uppercase"
                           maxLength={30}
-                          placeholder="e.g. FLMT"
                           value={formData.organizationCode}
                           onChange={(e) =>
                             setFormData({
@@ -613,11 +582,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                             })
                           }
                         />
-                        <span className="edit-org-helper-text">
-                          {!isCreateMode
-                            ? "Organization Code is immutable and assigned permanently upon creation."
-                            : "Unique uppercase identifier code (used in employee IDs & branches)"}
-                        </span>
                       </Form.Group>
                     </Col>
 
@@ -627,11 +591,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Control
                           className="edit-org-input"
                           maxLength={150}
-                          placeholder="e.g. FlareMinds Technology and Services Pvt Ltd"
                           value={formData.legalName}
                           onChange={(e) => setFormData({ ...formData, legalName: e.target.value })}
                         />
-                        <span className="edit-org-helper-text">Full legal registered entity name for tax invoices & statutory payroll</span>
                       </Form.Group>
                     </Col>
 
@@ -641,11 +603,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Control
                           className="edit-org-input"
                           maxLength={100}
-                          placeholder="e.g. FlareMinds Tech"
                           value={formData.displayName}
                           onChange={(e) => setFormData({ ...formData, displayName: e.target.value })}
                         />
-                        <span className="edit-org-helper-text">Short public brand name shown in header greetings & portal navigation</span>
                       </Form.Group>
                     </Col>
 
@@ -671,22 +631,15 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">Industry Domain / Sector</Form.Label>
                         <Form.Control
                           className="edit-org-input"
-                          placeholder="e.g. Information Technology"
+                          list="org-industry-presets"
                           value={formData.industry}
                           onChange={(e) => setFormData({ ...formData, industry: e.target.value })}
                         />
-                        <div className="edit-org-chips-wrap">
-                          {INDUSTRY_PRESETS.slice(0, 4).map((p) => (
-                            <button
-                              key={p}
-                              type="button"
-                              className="edit-org-chip-btn"
-                              onClick={() => setFormData({ ...formData, industry: p })}
-                            >
-                              + {p}
-                            </button>
+                        <datalist id="org-industry-presets">
+                          {INDUSTRY_PRESETS.map((p) => (
+                            <option key={p} value={p} />
                           ))}
-                        </div>
+                        </datalist>
                       </Form.Group>
                     </Col>
 
@@ -714,7 +667,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                           as="textarea"
                           rows={2}
                           className="edit-org-input"
-                          placeholder="Brief description of the organization, core business activities, mission..."
                           value={formData.description}
                           onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                         />
@@ -724,7 +676,7 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                     <Col md={12}>
                       <Form.Group className="edit-org-form-group">
                         <Form.Label className="edit-org-label">
-                          Organization Logo (Upload File or Enter URL)
+                          Organization Logo
                         </Form.Label>
                         <div className="edit-org-logo-zone">
                           <div className="edit-org-logo-preview-box">
@@ -763,15 +715,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                                 </Button>
                               )}
                             </div>
-                            <Form.Control
-                              className="edit-org-input mt-1"
-                              placeholder="e.g. https://flareminds.com/assets/logo.png"
-                              value={formData.logo}
-                              onChange={(e) => {
-                                setFormData({ ...formData, logo: e.target.value });
-                                setLogoPreviewError(false);
-                              }}
-                            />
                             <span className="edit-org-helper-text">Supports PNG, JPG, SVG, WebP up to 2.5MB</span>
                           </div>
                         </div>
@@ -808,11 +751,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Control
                           className="edit-org-input font-monospace text-uppercase"
                           maxLength={35}
-                          placeholder="e.g. U72200MH2020PTC123456"
                           value={formData.registrationNumber}
                           onChange={(e) => setFormData({ ...formData, registrationNumber: e.target.value.toUpperCase() })}
                         />
-                        <span className="edit-org-helper-text">Corporate Identification Number (CIN) or Registration Certificate ID</span>
                       </Form.Group>
                     </Col>
 
@@ -825,7 +766,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                           value={formData.incorporationDate}
                           onChange={(e) => setFormData({ ...formData, incorporationDate: e.target.value })}
                         />
-                        <span className="edit-org-helper-text">Official legal founding date as per government certificate</span>
                       </Form.Group>
                     </Col>
 
@@ -837,11 +777,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Control
                           className="edit-org-input font-monospace text-uppercase"
                           maxLength={10}
-                          placeholder="e.g. AAACF1234K"
                           value={formData.pan}
                           onChange={(e) => setFormData({ ...formData, pan: e.target.value.toUpperCase() })}
                         />
-                        <span className="edit-org-helper-text">10-character alphanumeric Indian Income Tax PAN</span>
                       </Form.Group>
                     </Col>
 
@@ -853,11 +791,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Control
                           className="edit-org-input font-monospace text-uppercase"
                           maxLength={10}
-                          placeholder="e.g. BLRM12345D"
                           value={formData.tan}
                           onChange={(e) => setFormData({ ...formData, tan: e.target.value.toUpperCase() })}
                         />
-                        <span className="edit-org-helper-text">10-character TAN for TDS returns & Form 16</span>
                       </Form.Group>
                     </Col>
 
@@ -869,11 +805,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Control
                           className="edit-org-input font-monospace text-uppercase"
                           maxLength={15}
-                          placeholder="e.g. 29AAACF1234K1ZV"
                           value={formData.gstin}
                           onChange={(e) => setFormData({ ...formData, gstin: e.target.value.toUpperCase() })}
                         />
-                        <span className="edit-org-helper-text">15-digit Goods & Services Tax Identification Number</span>
                       </Form.Group>
                     </Col>
 
@@ -883,11 +817,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">PF / EPFO Registration Number</Form.Label>
                         <Form.Control
                           className="edit-org-input font-monospace text-uppercase"
-                          placeholder="e.g. MH/BAN/0012345/000"
                           value={formData.pfNumber}
                           onChange={(e) => setFormData({ ...formData, pfNumber: e.target.value.toUpperCase() })}
                         />
-                        <span className="edit-org-helper-text">Provident Fund establishment code for ECR filing</span>
                       </Form.Group>
                     </Col>
 
@@ -896,11 +828,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">ESIC / ESI Registration Code</Form.Label>
                         <Form.Control
                           className="edit-org-input font-monospace text-uppercase"
-                          placeholder="e.g. 51000123450001001"
                           value={formData.esiNumber}
                           onChange={(e) => setFormData({ ...formData, esiNumber: e.target.value.toUpperCase() })}
                         />
-                        <span className="edit-org-helper-text">17-digit Employee State Insurance code</span>
                       </Form.Group>
                     </Col>
 
@@ -909,7 +839,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">MSME / Udyam Reg No</Form.Label>
                         <Form.Control
                           className="edit-org-input font-monospace text-uppercase"
-                          placeholder="e.g. UDYAM-KR-03-0012345"
                           value={formData.msmeNumber}
                           onChange={(e) => setFormData({ ...formData, msmeNumber: e.target.value.toUpperCase() })}
                         />
@@ -921,7 +850,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">Labour Identification (LIN)</Form.Label>
                         <Form.Control
                           className="edit-org-input font-monospace text-uppercase"
-                          placeholder="e.g. 1234567890"
                           value={formData.lin}
                           onChange={(e) => setFormData({ ...formData, lin: e.target.value.toUpperCase() })}
                         />
@@ -933,7 +861,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">Professional Tax (PT) Reg No</Form.Label>
                         <Form.Control
                           className="edit-org-input font-monospace text-uppercase"
-                          placeholder="e.g. PT/KAR/12345"
                           value={formData.professionalTaxNumber}
                           onChange={(e) => setFormData({ ...formData, professionalTaxNumber: e.target.value.toUpperCase() })}
                         />
@@ -972,11 +899,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Control
                           type="email"
                           className="edit-org-input"
-                          placeholder="e.g. contact@flareminds.com"
                           value={formData.email}
                           onChange={(e) => setFormData({ ...formData, email: e.target.value.toLowerCase() })}
                         />
-                        <span className="edit-org-helper-text">Default recipient for automated system notifications & invoices</span>
                       </Form.Group>
                     </Col>
 
@@ -987,7 +912,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         </Form.Label>
                         <Form.Control
                           className="edit-org-input"
-                          placeholder="e.g. +91 98765 43210"
                           value={formData.phone}
                           onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                         />
@@ -1001,7 +925,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         </Form.Label>
                         <Form.Control
                           className="edit-org-input"
-                          placeholder="e.g. 080-23456789"
                           value={formData.altPhone}
                           onChange={(e) => setFormData({ ...formData, altPhone: e.target.value })}
                         />
@@ -1016,7 +939,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <div className="input-group">
                           <Form.Control
                             className="edit-org-input"
-                            placeholder="e.g. https://www.flareminds.com"
                             value={formData.website}
                             onChange={(e) => setFormData({ ...formData, website: e.target.value })}
                           />
@@ -1032,7 +954,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                             </a>
                           )}
                         </div>
-                        <span className="edit-org-helper-text">Public corporate portal web address</span>
                       </Form.Group>
                     </Col>
 
@@ -1046,7 +967,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                             <Form.Group>
                               <Form.Label className="small fw-semibold">Signatory Name</Form.Label>
                               <Form.Control
-                                placeholder="e.g. Ramesh Sharma"
                                 value={formData.contactPersonName}
                                 onChange={(e) => setFormData({ ...formData, contactPersonName: e.target.value })}
                               />
@@ -1056,7 +976,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                             <Form.Group>
                               <Form.Label className="small fw-semibold">Designation / Role</Form.Label>
                               <Form.Control
-                                placeholder="e.g. Managing Director / HR Head"
                                 value={formData.contactPersonDesignation}
                                 onChange={(e) => setFormData({ ...formData, contactPersonDesignation: e.target.value })}
                               />
@@ -1067,7 +986,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                               <Form.Label className="small fw-semibold">Direct Email</Form.Label>
                               <Form.Control
                                 type="email"
-                                placeholder="e.g. ramesh@flareminds.com"
                                 value={formData.contactPersonEmail}
                                 onChange={(e) => setFormData({ ...formData, contactPersonEmail: e.target.value.toLowerCase() })}
                               />
@@ -1077,7 +995,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                             <Form.Group>
                               <Form.Label className="small fw-semibold">Direct Mobile</Form.Label>
                               <Form.Control
-                                placeholder="e.g. +91 98765 00000"
                                 value={formData.contactPersonPhone}
                                 onChange={(e) => setFormData({ ...formData, contactPersonPhone: e.target.value })}
                               />
@@ -1116,11 +1033,9 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">Street Address / Building / Floor</Form.Label>
                         <Form.Control
                           className="edit-org-input"
-                          placeholder="e.g. Tech Park, 4th Floor, Sector 5"
                           value={formData.address}
                           onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                         />
-                        <span className="edit-org-helper-text">Primary street address line 1</span>
                       </Form.Group>
                     </Col>
 
@@ -1129,7 +1044,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">Address Line 2 (Area / Locality)</Form.Label>
                         <Form.Control
                           className="edit-org-input"
-                          placeholder="e.g. Outer Ring Road, Marathahalli"
                           value={formData.addressLine2}
                           onChange={(e) => setFormData({ ...formData, addressLine2: e.target.value })}
                         />
@@ -1141,7 +1055,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">Landmark</Form.Label>
                         <Form.Control
                           className="edit-org-input"
-                          placeholder="e.g. Opposite Central Metro Station"
                           value={formData.landmark}
                           onChange={(e) => setFormData({ ...formData, landmark: e.target.value })}
                         />
@@ -1153,7 +1066,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">City</Form.Label>
                         <Form.Control
                           className="edit-org-input"
-                          placeholder="e.g. Bengaluru"
                           value={formData.city}
                           onChange={(e) => setFormData({ ...formData, city: e.target.value })}
                         />
@@ -1165,7 +1077,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">State / Province</Form.Label>
                         <Form.Control
                           className="edit-org-input"
-                          placeholder="e.g. Karnataka"
                           value={formData.state}
                           onChange={(e) => setFormData({ ...formData, state: e.target.value })}
                         />
@@ -1177,7 +1088,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Label className="edit-org-label">Country</Form.Label>
                         <Form.Control
                           className="edit-org-input"
-                          placeholder="e.g. India"
                           value={formData.country}
                           onChange={(e) => setFormData({ ...formData, country: e.target.value })}
                         />
@@ -1190,7 +1100,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                         <Form.Control
                           className="edit-org-input font-monospace"
                           maxLength={12}
-                          placeholder="e.g. 560103"
                           value={formData.pincode}
                           onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
                         />
@@ -1237,7 +1146,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                             </option>
                           ))}
                         </Form.Select>
-                        <span className="edit-org-helper-text">Base currency used for payroll & finance calculations</span>
                       </Form.Group>
                     </Col>
 
@@ -1257,7 +1165,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                             </option>
                           ))}
                         </Form.Select>
-                        <span className="edit-org-helper-text">Primary timezone for shift timestamps & attendance logging</span>
                       </Form.Group>
                     </Col>
 
@@ -1277,7 +1184,6 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                             </option>
                           ))}
                         </Form.Select>
-                        <span className="edit-org-helper-text">Accounting period opening date for tax years & annual leave cycles</span>
                       </Form.Group>
                     </Col>
                   </Row>
@@ -1329,7 +1235,7 @@ export default function EditOrgProfilePage({ orgData: initialOrgData, onBack, on
                     ) : (
                       <>
                         <FaSave />
-                        <span>Save All Changes</span>
+                        <span>Save Changes</span>
                       </>
                     )}
                   </Button>

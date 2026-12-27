@@ -585,3 +585,15 @@
   flex-wrap: wrap;
   gap: 1rem;
 }
+
+/* Bigger logo in the live preview, and the save bar stays visible while scrolling */
+.edit-org-preview-logo {
+  max-width: 120px;
+  height: 56px;
+}
+.edit-org-bottom-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 5;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+}

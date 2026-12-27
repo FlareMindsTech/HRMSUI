@@ -1080,3 +1080,22 @@
 [data-surface="neumorphic"] .th-topnav-user-name {
   color: var(--ink-primary, #0F172A);
 }
+
+/* Laptop widths (992-1240px): make room so every top menu name fits
+   instead of being cut off ("Financ..."). The user name stays in the
+   profile drawer; the brand logo stays visible. */
+@media (min-width: 992px) and (max-width: 1240px) {
+  .th-topnav-brand-title {
+    display: none;
+  }
+  .th-topnav-user-details {
+    display: none !important;
+  }
+  .th-topnav-links {
+    gap: 2px;
+  }
+  .th-topnav-item {
+    padding: 6px 9px;
+    font-size: 13px;
+  }
+}

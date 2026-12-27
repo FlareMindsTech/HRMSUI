@@ -1299,9 +1299,10 @@ function CandidateWorkspacePage() {
   const loginDone = stageInfo.loginDone;
 
   const employeeProfileTargetId = emp._id || candidate?.userId || id;
-  const joinDateDisplay = formatDate(
-    companyRole.joiningDate || emp.joiningDate || candidate.targetJoiningDate
-  );
+  const joinDateRaw = companyRole.joiningDate || emp.joiningDate || candidate.targetJoiningDate;
+  const joinDateDisplay = formatDate(joinDateRaw);
+  // A future joining date still reads "Joining", even after activation.
+  const joinDateInFuture = joinDateRaw ? new Date(joinDateRaw).getTime() > Date.now() : false;
   // Part D1: Header job role must match the list (job designation, never RBAC login role)
   const titleName = toTitleCase(fullName);
   const avatarTint = getAvatarTint(titleName);
@@ -1408,7 +1409,7 @@ function CandidateWorkspacePage() {
                   <span className="cws-meta-item">
                     <LuCalendar size={13} aria-hidden="true" />
                     <span>
-                      {isEmpActive || isOnboardingCompleted ? "Joined" : "Joining"}{" "}
+                      {(isEmpActive || isOnboardingCompleted) && !joinDateInFuture ? "Joined" : "Joining"}{" "}
                       {joinDateDisplay || "Not set"}
                     </span>
                   </span>

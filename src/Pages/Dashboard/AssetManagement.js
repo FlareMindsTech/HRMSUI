@@ -434,7 +434,7 @@ function AssetManagement() {
   }
 
   // Page Access Guard
-  if (!hasMenu("ASSETS")) {
+  if (!hasMenu("ASSETS") && !hasPermission("asset.read")) {
     return <Navigate to="/dashboard" replace />;
   }
 

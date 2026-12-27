@@ -14,6 +14,10 @@ import {
   MdArrowBack,
   MdArrowForward,
   MdCheck,
+  MdGavel,
+  MdPayments,
+  MdEventRepeat,
+  MdLogout,
 } from "react-icons/md";
 import Button from "./Button";
 import { fetchSetupChecklist } from "../../services/organizationService";
@@ -24,6 +28,30 @@ const FALLBACK_CHECKLIST_ITEMS = [
   { key: "holidayCalendars", label: "Holiday Calendars", required: true },
   { key: "attendancePolicy", label: "Attendance Method", required: true },
   { key: "leaveTypes", label: "Leave Types", required: false },
+];
+
+// Statutory rules the product follows (as of Dec 2026).
+const LABOUR_CODE_POINTS = [
+  {
+    icon: MdPayments,
+    title: "Salary that follows the law",
+    desc: "Pay type follows the employment type. PF 12% on wages up to Rs 25,000 (EPFO ceiling from 17 Sep 2026), ESI when gross is Rs 21,000 or less, contractor TDS under section 393.",
+  },
+  {
+    icon: MdAccountBalanceWallet,
+    title: "Payroll and payslips",
+    desc: "Monthly payroll run with loss of pay from attendance and unpaid leave, then lock and publish. Employees download payslip PDFs.",
+  },
+  {
+    icon: MdEventRepeat,
+    title: "Leave year end",
+    desc: "Unused leave carries forward on 1 January, up to the limit you set for each leave type.",
+  },
+  {
+    icon: MdLogout,
+    title: "Full & final settlement",
+    desc: "Draft worked out on exit: salary to the last day, leave encashment, gratuity (5 years, or 1 year for fixed-term staff), notice recovery. Due within 2 working days.",
+  },
 ];
 
 const NAVBAR_MODULES = [
@@ -40,7 +68,7 @@ const NAVBAR_MODULES = [
   {
     name: "Staff & Roles",
     icon: MdPeople,
-    desc: "Employee directory, HR onboarding pipeline, user accounts, and RBAC roles.",
+    desc: "Employee directory, HR onboarding pipeline, user accounts, and roles.",
   },
   {
     name: "Attendance",
@@ -55,7 +83,7 @@ const NAVBAR_MODULES = [
   {
     name: "Finance",
     icon: MdAccountBalanceWallet,
-    desc: "Payroll settings, expense categories, and financial approvals.",
+    desc: "Monthly payroll with loss of pay, payslip PDFs, PF/ESI lists, claims and tax declarations.",
   },
   {
     name: "Control",
@@ -90,7 +118,7 @@ export default function WelcomeTourModal({
   const requiredChecklistItems = checklistItems.filter((item) => item?.required !== false);
   const optionalChecklistItems = checklistItems.filter((item) => item?.required === false);
 
-  const totalSlides = 4;
+  const totalSlides = 5;
   const isFirst = slideIndex === 0;
   const isLast = slideIndex === totalSlides - 1;
 
@@ -124,7 +152,8 @@ export default function WelcomeTourModal({
             {slideIndex === 0 && "Explore Your Top Navigation Modules"}
             {slideIndex === 1 && "Dynamic Left Sidebar"}
             {slideIndex === 2 && "Dashboard Setup Checklist"}
-            {slideIndex === 3 && (isOwner ? "Add Your Admin / HR" : "Ready to Configure Your Workspace")}
+            {slideIndex === 3 && "Built for India's Labour Codes"}
+            {slideIndex === 4 && (isOwner ? "Add Your Admin / HR" : "Ready to Configure Your Workspace")}
           </Modal.Title>
         </div>
       </Modal.Header>
@@ -228,6 +257,41 @@ export default function WelcomeTourModal({
         )}
 
         {slideIndex === 3 && (
+          <div>
+            <p className="text-muted small mb-3">
+              <MdGavel className="me-1 text-primary" aria-hidden="true" />
+              The four Labour Codes have been in force since 21 November 2025. TeamHub follows them out of the box, and HR can still change company-policy choices.
+            </p>
+            <div className="row g-2">
+              {LABOUR_CODE_POINTS.map((point) => {
+                const Icon = point.icon;
+                return (
+                  <div className="col-12 col-md-6" key={point.title}>
+                    <div className="d-flex align-items-start gap-2 p-2 rounded-3 border bg-light-subtle h-100">
+                      <span
+                        className="d-inline-flex align-items-center justify-content-center rounded-2 bg-primary-subtle text-primary flex-shrink-0"
+                        style={{ width: "30px", height: "30px" }}
+                      >
+                        <Icon size={17} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="fw-semibold small text-dark">{point.title}</div>
+                        <div className="text-muted" style={{ fontSize: "12px", lineHeight: 1.35 }}>
+                          {point.desc}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-muted mt-3 mb-0" style={{ fontSize: "11.5px" }}>
+              State rules such as professional tax differ by state and local body. Check rates with your accountant before the first payroll.
+            </p>
+          </div>
+        )}
+
+        {slideIndex === 4 && (
           <div className="p-3 rounded-3 border bg-light-subtle">
             <div className="d-flex align-items-start gap-3">
               <span

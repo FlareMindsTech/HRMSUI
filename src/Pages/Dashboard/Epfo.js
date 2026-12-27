@@ -1,182 +1,158 @@
-import React from 'react';
-import PageShell from '../../Components/Common/PageShell';
-import PageHeader from '../../Components/Common/PageHeader';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from "react";
+import { MdAccountBalance, MdDownload, MdInfoOutline } from "react-icons/md";
+import PageShell from "../../Components/Common/PageShell";
+import PageHeader from "../../Components/Common/PageHeader";
+import Button from "../../Components/Common/Button";
+import FeedbackAlert from "../../Components/Common/FeedbackAlert";
+import LoadingSpinner from "../../Components/Common/LoadingSpinner";
 import {
-  MdAccountBalance,
-  MdDashboard,
-  MdPeople,
-  MdEventNote,
-  MdArrowForward,
-  MdChevronRight,
-  MdVerifiedUser,
-  MdSavings,
-  MdFactCheck,
-  MdAssignment
-} from 'react-icons/md';
-import { FaInfoCircle } from 'react-icons/fa';
-import './PlaceholderModules.css';
+  currentMonthKey,
+  downloadCsv,
+  formatINR,
+  getPfRegisterApi,
+  monthLabel,
+} from "../../Api/Finance/financeBasicApi";
+import "./Finance/FinanceBasic.css";
 
-function Epfo() {
-  const navigate = useNavigate();
+/** Finance > EPFO (basic v1): monthly PF register from the salary structure. */
+export default function Epfo() {
+  const [month, setMonth] = useState(currentMonthKey());
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const shortcuts = [
-    {
-      title: 'Dashboard',
-      path: '/dashboard',
-      desc: 'Overview & metrics',
-      icon: <MdDashboard />
-    },
-    {
-      title: 'User Management',
-      path: '/users',
-      desc: 'Employee directory',
-      icon: <MdPeople />
-    },
-    {
-      title: 'Leave Management',
-      path: '/leave',
-      desc: 'Leave requests & balance',
-      icon: <MdEventNote />
-    }
-  ];
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    getPfRegisterApi(month)
+      .then((result) => !cancelled && setData(result))
+      .catch((err) => !cancelled && setError(err.message))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [month]);
 
-  const plannedScopes = [
-    {
-      title: 'Provident Fund (PF) Tracking',
-      desc: 'Monthly employer and employee PF contribution shares, voluntary contributions, and deposit receipts.',
-      icon: <MdSavings />
-    },
-    {
-      title: 'UAN & KYC Verification',
-      desc: 'Universal Account Number tracking, Aadhaar-linked KYC status, and member portal alignment.',
-      icon: <MdVerifiedUser />
-    },
-    {
-      title: 'Pension Scheme (EPS)',
-      desc: 'Employee Pension Scheme allocations, service period credits, and pension claim status.',
-      icon: <MdFactCheck />
-    },
-    {
-      title: 'Statutory Compliance Registry',
-      desc: 'ESI coverage details, Professional Tax records, Form 16 documents, and compliance records.',
-      icon: <MdAssignment />
-    }
-  ];
+  const rows = data?.rows || [];
+  const exportCsv = () =>
+    downloadCsv(
+      `pf-register-${month}.csv`,
+      ["Employee ID", "Name", "PF wages", "Employee 12%", "Employer EPS 8.33%", "Employer EPF 3.67%", "Total", "Source"],
+      rows.map((r) => [
+        r.employee.employeeCode,
+        r.employee.name,
+        r.pfWages,
+        r.employeeShare,
+        r.eps,
+        r.epf,
+        r.total,
+        r.source === "CALCULATED" ? "Calculated" : "Salary structure",
+      ])
+    );
 
   return (
-    <PageShell className="placeholder-page-shell">
-      {/* ── Breadcrumb & Page Header ── */}
-      <div className="placeholder-breadcrumb">
-        <span
-          className="clickable"
-          onClick={() => navigate('/dashboard')}
-          role="link"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              navigate('/dashboard');
-            }
-          }}
-        >
-          Dashboard
-        </span>
-        <MdChevronRight />
-        <span>EPFO</span>
-      </div>
-
+    <PageShell>
       <PageHeader
-        title="EPFO & Statutory Details"
-        subtitle="Employee provident fund and statutory information workspace."
-        actions={
-          <div className="placeholder-status-badge">
-            <span className="placeholder-status-dot"></span>
-            Statutory Integration Pending
-          </div>
-        }
+        title="EPFO"
+        subtitle="Monthly provident fund register: employee and employer contributions."
+        icon={<MdAccountBalance size={20} />}
       />
-
-      {/* ── Main Workspace Card ── */}
-      <div className="placeholder-workspace-card">
-        {/* Hero Section */}
-        <div className="placeholder-hero">
-          <div className="placeholder-hero-icon-wrapper epfo">
-            <MdAccountBalance />
-          </div>
-          <h2 className="placeholder-hero-title">EPFO & Statutory Workspace</h2>
-          <p className="placeholder-hero-text">
-            This module provides a dedicated hub for employee provident fund contributions, UAN verification, and statutory benefit tracking.
-            Integration with backend statutory compliance and payroll deduction services is currently pending.
-          </p>
-
-          {/* Notice Box */}
-          <div className="placeholder-notice-box">
-            <FaInfoCircle className="placeholder-notice-icon" />
-            <div>
-              <div className="placeholder-notice-title">Integration Status: Awaiting Statutory Services</div>
-              <p className="placeholder-notice-desc">
-                The statutory workspace interface is prepared. When backend statutory endpoints and contribution verification pipelines are enabled, comprehensive PF passbook and compliance records will appear here.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Planned Capabilities Section */}
-        <div className="placeholder-scope-section">
-          <div className="placeholder-section-heading">
-            <MdSavings />
-            Planned Statutory Capabilities
-          </div>
-          <div className="placeholder-scope-grid">
-            {plannedScopes.map((scope, idx) => (
-              <div key={idx} className="placeholder-scope-item">
-                <div className="placeholder-scope-item-icon">
-                  {scope.icon}
-                </div>
-                <div className="placeholder-scope-item-title">{scope.title}</div>
-                <p className="placeholder-scope-item-desc">{scope.desc}</p>
-              </div>
-            ))}
-          </div>
+      <div className="fin-toolbar">
+        <label className="fin-month">
+          Month
+          <input type="month" value={month} max={currentMonthKey()} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+        </label>
+        <Button variant="secondary" onClick={exportCsv} disabled={rows.length === 0}>
+          <MdDownload className="me-1" aria-hidden="true" /> Export CSV
+        </Button>
+      </div>
+      <div className="fin-note">
+        <MdInfoOutline size={18} aria-hidden="true" />
+        <div>
+          PF wages are basic salary capped at {formatINR(15000)}. Where the salary structure has no PF amount,
+          the statutory 12% is calculated and marked "Calculated". Use the CSV to prepare the ECR upload.
         </div>
       </div>
+      {error && <FeedbackAlert variant="danger" message={error} className="mb-3" />}
 
-      {/* ── Quick Navigation Shortcuts ── */}
-      <div className="placeholder-shortcuts-card">
-        <div className="placeholder-shortcuts-header">
-          <div>
-            <h3 className="placeholder-shortcuts-title">Active HRMS Modules</h3>
-            <span className="placeholder-shortcuts-subtitle">
-              Jump directly to currently available modules in the application
-            </span>
+      {data && (
+        <div className="fin-kpis">
+          <div className="fin-kpi">
+            <div className="fin-kpi-label">Members</div>
+            <div className="fin-kpi-value">{rows.length}</div>
+            <div className="fin-kpi-sub">{monthLabel(data.month)}</div>
+          </div>
+          <div className="fin-kpi">
+            <div className="fin-kpi-label">Employee share</div>
+            <div className="fin-kpi-value">{formatINR(data.totals.employeeShare)}</div>
+          </div>
+          <div className="fin-kpi">
+            <div className="fin-kpi-label">Employer share</div>
+            <div className="fin-kpi-value">{formatINR(data.totals.eps + data.totals.epf)}</div>
+            <div className="fin-kpi-sub">EPS {formatINR(data.totals.eps)} + EPF {formatINR(data.totals.epf)}</div>
+          </div>
+          <div className="fin-kpi">
+            <div className="fin-kpi-label">Total to deposit</div>
+            <div className="fin-kpi-value">{formatINR(data.totals.total)}</div>
           </div>
         </div>
+      )}
 
-        <div className="placeholder-shortcuts-grid">
-          {shortcuts.map((sc, idx) => (
-            <button
-              key={idx}
-              className="placeholder-shortcut-btn"
-              onClick={() => navigate(sc.path)}
-              type="button"
-            >
-              <div className="placeholder-shortcut-left">
-                <div className="placeholder-shortcut-icon">
-                  {sc.icon}
-                </div>
-                <div>
-                  <div className="placeholder-shortcut-name">{sc.title}</div>
-                  <div className="placeholder-shortcut-target">{sc.path}</div>
-                </div>
-              </div>
-              <MdArrowForward className="placeholder-shortcut-arrow" />
-            </button>
-          ))}
-        </div>
+      <div className="fin-card">
+        {loading ? (
+          <div className="d-flex justify-content-center py-4"><LoadingSpinner /></div>
+        ) : rows.length === 0 ? (
+          <div className="fin-empty">No employees with a salary structure for this month.</div>
+        ) : (
+          <div className="table-responsive">
+            <table className="fin-table">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th className="num">PF wages</th>
+                  <th className="num">Employee 12%</th>
+                  <th className="num">EPS 8.33%</th>
+                  <th className="num">EPF 3.67%</th>
+                  <th className="num">Total</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.employee._id}>
+                    <td>
+                      <div className="fw-semibold">{r.employee.name}</div>
+                      <div className="small text-muted">{r.employee.employeeCode}</div>
+                    </td>
+                    <td className="num">{formatINR(r.pfWages)}</td>
+                    <td className="num">{formatINR(r.employeeShare)}</td>
+                    <td className="num">{formatINR(r.eps)}</td>
+                    <td className="num">{formatINR(r.epf)}</td>
+                    <td className="num fw-semibold">{formatINR(r.total)}</td>
+                    <td>
+                      <span className={`fin-pill ${r.source === "CALCULATED" ? "fin-pill--warn" : "fin-pill--muted"}`}>
+                        {r.source === "CALCULATED" ? "Calculated" : "Salary structure"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total</td>
+                  <td className="num">{formatINR(data.totals.pfWages)}</td>
+                  <td className="num">{formatINR(data.totals.employeeShare)}</td>
+                  <td className="num">{formatINR(data.totals.eps)}</td>
+                  <td className="num">{formatINR(data.totals.epf)}</td>
+                  <td className="num">{formatINR(data.totals.total)}</td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
       </div>
     </PageShell>
   );
 }
-
-export default Epfo;

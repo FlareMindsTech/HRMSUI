@@ -1,0 +1,49 @@
+.fnf { --fnf-border: #e2e8f0; --fnf-muted: #64748b; --fnf-soft: #f8fafc; color: #0f172a; }
+.fnf-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.fnf-facts > div { border: 1px solid var(--fnf-border); border-radius: 10px; padding: 9px 12px; font-weight: 600; font-size: 0.88rem; background: var(--fnf-soft); }
+.fnf-facts span { display: block; font-size: 0.7rem; font-weight: 600; color: var(--fnf-muted); margin-bottom: 2px; }
+.fnf-due { border-color: #fde68a !important; background: #fffbeb !important; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fnf-due span { width: 100%; }
+.fnf-law { display: flex; gap: 6px; align-items: flex-start; font-size: 0.76rem; color: var(--fnf-muted); margin: 8px 0 12px; }
+.fnf-law svg { flex-shrink: 0; margin-top: 2px; }
+.fnf-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.8rem; font-weight: 600; padding: 7px 12px; border-radius: 9px; margin-bottom: 12px; background: #f1f5f9; }
+.fnf-status--approved { background: #eff6ff; color: #1d4ed8; }
+.fnf-status--paid { background: #f0fdf4; color: #15803d; }
+.fnf-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 12px 14px; border: 1px solid var(--fnf-border); border-radius: 12px; margin-bottom: 14px; align-items: start; }
+.fnf-option { margin: 0; }
+.fnf-option-title { display: block; font-size: 0.74rem; font-weight: 700; color: var(--fnf-muted); margin-bottom: 5px; text-transform: none; letter-spacing: normal; }
+.fnf-switch { padding-top: 22px; font-size: 0.84rem; }
+.fnf-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fnf-chip { border: 1px solid #cbd5e1; background: #fff; color: var(--fnf-muted); border-radius: 999px; padding: 3px 12px; font-size: 0.78rem; font-weight: 600; }
+.fnf-chip.is-on { background: #1e293b; border-color: #1e293b; color: #fff; }
+.fnf-lines { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.fnf-group { border: 1px solid var(--fnf-border); border-radius: 12px; overflow: hidden; }
+.fnf-group-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--fnf-soft); border-bottom: 1px solid var(--fnf-border); font-size: 0.8rem; font-weight: 700; }
+.fnf-empty { padding: 12px; font-size: 0.8rem; color: var(--fnf-muted); }
+.fnf-row { display: flex; gap: 8px; align-items: flex-start; padding: 9px 12px; border-bottom: 1px solid #f1f5f9; }
+.fnf-row:last-child { border-bottom: 0; }
+.fnf-row-text { flex: 1; min-width: 0; }
+.fnf-row-label { font-size: 0.84rem; font-weight: 600; }
+.fnf-row-note { font-size: 0.72rem; color: var(--fnf-muted); margin-top: 2px; }
+.fnf-row-amount { display: flex; align-items: center; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; width: 118px; flex-shrink: 0; background: #fff; }
+.fnf-row-amount span { padding: 0 7px; color: var(--fnf-muted); font-size: 0.8rem; background: #f1f5f9; align-self: stretch; display: flex; align-items: center; }
+.fnf-row-amount input { width: 100%; border: 0; outline: 0; padding: 5px 7px; font-size: 0.86rem; text-align: right; font-variant-numeric: tabular-nums; }
+.fnf-row-amount:focus-within { border-color: #1e293b; box-shadow: 0 0 0 3px rgba(30, 41, 59, 0.1); }
+.fnf-remove { border: 0; background: transparent; color: #94a3b8; padding: 4px; border-radius: 6px; }
+.fnf-remove:hover { color: #dc2626; background: #fef2f2; }
+.fnf-total { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; margin-top: 14px; }
+.fnf-total > div { border: 1px solid var(--fnf-border); border-radius: 10px; padding: 9px 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fnf-total span { display: block; font-size: 0.72rem; color: var(--fnf-muted); font-weight: 600; }
+.fnf-net { background: #f0fdf4; border-color: #bbf7d0 !important; }
+.fnf-net strong { font-size: 1.25rem; color: #15803d; }
+.fnf-net.is-negative { background: #fef2f2; border-color: #fecaca !important; }
+.fnf-net.is-negative strong { color: #b91c1c; }
+.fnf-paid { display: flex; align-items: flex-end; gap: 10px; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #eff6ff; flex-wrap: wrap; }
+.fnf-footer { display: flex; gap: 8px; justify-content: flex-end; width: 100%; flex-wrap: wrap; }
+@media (max-width: 767px) {
+  .fnf-facts, .fnf-options { grid-template-columns: 1fr 1fr; }
+  .fnf-lines, .fnf-total { grid-template-columns: 1fr; }
+}
+@media (max-width: 420px) {
+  .fnf-facts, .fnf-options { grid-template-columns: 1fr; }
+}

@@ -12,6 +12,7 @@ const DEFAULT_START = '08:00';
 const DEFAULT_END = '20:00';
 const PADDING_HOURS = 1;
 const LABEL_COUNT = 7;
+const MIN_LABEL_GAP_PCT = 11;
 
 const parseHm = (value) => {
   const match = /^(\d{1,2}):(\d{2})/.exec(String(value || '').trim());
@@ -77,7 +78,20 @@ export const buildDayTimeline = ({ shift = null, punchIn = null, now = new Date(
     return { pct: ((ms - startMs) / span) * 100 || pct, text: formatHour(ms) };
   });
 
-  return { startMs, endMs: startMs + span, percent, labels };
+  // Drop labels that would sit on top of each other (e.g. "07:0009:30"
+  // when the window grows around an early punch-in). The last label wins.
+  const spaced = [];
+  labels.forEach((label) => {
+    const prev = spaced[spaced.length - 1];
+    if (prev && label.pct - prev.pct < MIN_LABEL_GAP_PCT) {
+      if (label.pct >= 100) spaced[spaced.length - 1] = label;
+      return;
+    }
+    if (prev && prev.text === label.text) return;
+    spaced.push(label);
+  });
+
+  return { startMs, endMs: startMs + span, percent, labels: spaced };
 };
 
 export default buildDayTimeline;

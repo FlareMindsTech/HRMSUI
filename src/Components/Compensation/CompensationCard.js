@@ -1,19 +1,88 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import Button from "../Common/Button";
-import { Card, Row, Col, Form, Badge, InputGroup } from "react-bootstrap";
+import { Form } from "react-bootstrap";
 import {
   FaMoneyBillWave,
   FaInfoCircle,
-  FaCheckCircle,
-  FaCoins,
-  FaFileContract,
+  FaLock,
   FaUserGraduate,
-  FaHandHoldingUsd,
+  FaFileContract,
+  FaHandHoldingHeart,
+  FaCalculator,
 } from "react-icons/fa";
+import {
+  PAY_TYPE_LABELS,
+  PAY_TYPE_HINTS,
+  allowedPayTypes,
+  defaultPayType,
+  defaultContractTds,
+  contractTdsNote,
+  defaultPfApplicable,
+  calculateSalaryFromCtc,
+  calculateContract,
+  formatInr,
+  DEFAULT_PROFESSIONAL_TAX,
+} from "../../utils/payRules";
+import "./CompensationCard.css";
+
+const EMPLOYMENT_LABELS = {
+  FULL_TIME: "Full Time",
+  PART_TIME: "Part Time",
+  INTERN: "Intern",
+  CONTRACT: "Contract",
+  CONSULTANT: "Consultant",
+  APPRENTICE: "Apprentice",
+  VOLUNTEER: "Volunteer",
+};
+
+const PAY_TYPE_ICONS = {
+  SALARY: FaMoneyBillWave,
+  STIPEND: FaUserGraduate,
+  CONTRACT_PAYMENT: FaFileContract,
+  UNPAID: FaHandHoldingHeart,
+};
+
+const numberOnly = (value) => String(value ?? "").replace(/[^0-9.]/g, "");
+
+const toDateInput = (value) => {
+  if (!value) return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().split("T")[0];
+};
+
+/** One money input with a rupee prefix. */
+const MoneyField = ({ label, value, onChange, error, required, hint, disabled, suffix = "₹" }) => (
+  <Form.Group className="cc-field">
+    <Form.Label className="cc-label">
+      {label} {required && <span className="text-danger">*</span>}
+    </Form.Label>
+    <div className={`cc-money${error ? " is-invalid" : ""}`}>
+      <span className="cc-money-prefix">{suffix}</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        value={value ?? ""}
+        onChange={(e) => onChange(numberOnly(e.target.value))}
+        disabled={disabled}
+        aria-label={label}
+        aria-invalid={Boolean(error)}
+      />
+    </div>
+    {error ? <div className="cc-error">{error}</div> : hint ? <div className="cc-hint">{hint}</div> : null}
+  </Form.Group>
+);
+
+const Line = ({ label, amount, muted, strong, negative }) => (
+  <div className={`cc-line${muted ? " is-muted" : ""}${strong ? " is-strong" : ""}`}>
+    <span>{label}</span>
+    <span>{negative && amount > 0 ? "- " : ""}{formatInr(amount)}</span>
+  </div>
+);
 
 /**
- * Enterprise Compensation & CTC Breakdown Card Component
- * Supports: Salary (Full CTC & Allowances Breakdown), Stipend (Internships), Contract Payment (Consultants), Unpaid (Exempted)
+ * Salary step of onboarding. The employment type (chosen in Company & Role)
+ * decides how the person is paid; the card only offers the pay types that fit
+ * and works out the monthly structure from the yearly CTC.
  */
 const CompensationCard = ({
   data = {},
@@ -25,696 +94,447 @@ const CompensationCard = ({
   readOnly = false,
   isMandatory = true,
 }) => {
-  // Compensation sub-object or top-level fallback
-  const comp = data.compensation || data;
-  const compType = comp.compensationType || data.compensationType || (data.isUnpaid ? "UNPAID" : "SALARY");
-  const isUnpaid = compType === "UNPAID" || Boolean(data.isUnpaid || comp.isUnpaid);
+  const comp = useMemo(() => data.compensation || {}, [data.compensation]);
+  const employmentType = String(
+    data.employmentType || data.professional?.[0]?.employmentType || comp.employmentType || ""
+  ).toUpperCase();
+  const allowed = allowedPayTypes(employmentType);
+  const storedType = comp.compensationType || data.compensationType || (data.isUnpaid ? "UNPAID" : "");
+  const payType = allowed.includes(storedType) ? storedType : defaultPayType(employmentType);
+  const editable = isEditMode && !readOnly;
 
-  // Helper updater
-  const handleFieldUpdate = (field, value, extraFields = {}) => {
-    const updatedComp = {
-      ...(data.compensation || {}),
-      ...comp,
-      [field]: value,
-      ...extraFields,
-    };
-    onChange("compensation", updatedComp);
+  const pfApplicable =
+    comp.pfApplicable === undefined ? defaultPfApplicable(employmentType) : comp.pfApplicable !== false;
+  const autoCalc = comp.salaryAutoCalc !== false;
+  const professionalTax =
+    comp.professionalTax === undefined || comp.professionalTax === "" ? DEFAULT_PROFESSIONAL_TAX : comp.professionalTax;
+  const contractTds =
+    comp.contractTdsPercentage === undefined || comp.contractTdsPercentage === ""
+      ? defaultContractTds(employmentType)
+      : comp.contractTdsPercentage;
 
-    // Sync legacy/top-level fields if relevant
-    if (field === "compensationType") {
-      onChange("compensationType", value);
-      onChange("isUnpaid", value === "UNPAID");
-      if (value === "UNPAID") {
-        onChange("salary", "UNPAID");
-        onChange("compensationAmount", "");
-      }
-    } else if (field === "annualCtc" || field === "monthlyGross" || field === "stipendAmount" || field === "contractRate") {
-      if (compType !== "UNPAID") {
-        onChange("compensationAmount", value);
-        onChange("salary", value);
-      }
+  // Write a change and keep the top-level fields the onboarding form reads in sync.
+  const update = (changes) => {
+    const next = { ...comp, employmentType: employmentType || comp.employmentType, ...changes };
+    const type = next.compensationType || payType;
+    if (type === "UNPAID") {
+      next.isUnpaid = true;
+      next.compensationAmount = 0;
+    } else {
+      next.isUnpaid = false;
+      next.compensationAmount =
+        type === "SALARY" ? next.annualCtc || "" : type === "STIPEND" ? next.stipendAmount || "" : next.contractRate || "";
+    }
+    onChange("compensation", next);
+    if (changes.compensationType) {
+      onChange("compensationType", changes.compensationType);
+      onChange("isUnpaid", changes.compensationType === "UNPAID");
     }
   };
 
-  // Compute live totals if not set
-  const computedGross = useMemo(() => {
-    if (compType === "SALARY") {
-      const b = parseFloat(comp.basicSalary) || 0;
-      const h = parseFloat(comp.hra) || 0;
-      const c = parseFloat(comp.conveyanceAllowance) || 0;
-      const m = parseFloat(comp.medicalAllowance) || 0;
-      const s = parseFloat(comp.specialAllowance) || 0;
-      const o = parseFloat(comp.otherAllowances) || 0;
-      const sum = b + h + c + m + s + o;
-      return sum > 0 ? sum : parseFloat(comp.monthlyGross) || (parseFloat(comp.annualCtc) ? Math.round(parseFloat(comp.annualCtc) / 12) : 0);
-    }
-    if (compType === "STIPEND") {
-      return parseFloat(comp.stipendAmount) || 0;
-    }
-    if (compType === "CONTRACT_PAYMENT") {
-      return parseFloat(comp.contractRate) || 0;
-    }
-    return 0;
-  }, [comp, compType]);
+  const salaryFromCtc = (overrides = {}) => {
+    const inputs = {
+      annualCtc: comp.annualCtc,
+      pfApplicable,
+      professionalTax,
+      tdsMonthly: comp.tdsMonthly,
+      ...overrides,
+    };
+    const result = calculateSalaryFromCtc(inputs);
+    if (!result) return { annualCtc: inputs.annualCtc };
+    const { monthlyCtc, esiApplies, ...fields } = result;
+    return { ...fields, annualCtc: inputs.annualCtc, pfApplicable: inputs.pfApplicable };
+  };
 
-  const computedDeductions = useMemo(() => {
-    if (compType !== "SALARY") return 0;
-    const pfe = parseFloat(comp.pfEmployee) || 0;
-    const pt = parseFloat(comp.professionalTax) || 0;
-    const esie = parseFloat(comp.esiEmployee) || 0;
-    const tds = parseFloat(comp.tdsMonthly) || 0;
-    return pfe + pt + esie + tds;
-  }, [comp, compType]);
+  // When the employment type changes, move to a pay type that fits it.
+  useEffect(() => {
+    if (!editable || !employmentType) return;
+    if (comp.compensationType !== payType) {
+      const changes = { compensationType: payType };
+      if (payType === "CONTRACT_PAYMENT" && (comp.contractTdsPercentage === undefined || comp.contractTdsPercentage === "")) {
+        changes.contractTdsPercentage = defaultContractTds(employmentType);
+      }
+      if (payType === "SALARY" && comp.pfApplicable === undefined) {
+        changes.pfApplicable = defaultPfApplicable(employmentType);
+      }
+      update(changes);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [employmentType, payType, editable]);
 
-  const computedNet = useMemo(() => {
-    if (compType === "SALARY") {
-      const net = computedGross - computedDeductions;
-      return net > 0 ? net : (parseFloat(comp.netTakeHome) || computedGross);
-    }
-    if (compType === "STIPEND") {
-      return parseFloat(comp.stipendAmount) || 0;
-    }
-    if (compType === "CONTRACT_PAYMENT") {
-      const rate = parseFloat(comp.contractRate) || 0;
-      const tdsRate = parseFloat(comp.contractTdsRate) || 0;
-      return Math.round(rate - (rate * (tdsRate / 100)));
-    }
-    return 0;
-  }, [comp, compType, computedGross, computedDeductions]);
+  // Employment type changed: redo the salary breakdown with the new PF default.
+  const lastEmploymentType = useRef(employmentType);
+  useEffect(() => {
+    if (lastEmploymentType.current === employmentType) return;
+    lastEmploymentType.current = employmentType;
+    if (editable && payType === "SALARY" && autoCalc && comp.annualCtc) update(salaryFromCtc());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [employmentType, pfApplicable]);
+
+  // Pay starts on the joining date unless HR picked a later date.
+  const joiningDate = toDateInput(data.joiningDate || data.professional?.[0]?.joiningDate);
+  const startDate = toDateInput(comp.effectiveDate || comp.effectiveFrom);
+  useEffect(() => {
+    if (!editable || !joiningDate) return;
+    if (!startDate || startDate < joiningDate) update({ effectiveDate: joiningDate });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joiningDate, editable]);
+
+  const salary = useMemo(() => {
+    const n = (v) => parseFloat(v) || 0;
+    const earnings = [
+      ["Basic", n(comp.basicSalary)],
+      ["House rent allowance", n(comp.hra)],
+      ["Conveyance allowance", n(comp.conveyanceAllowance)],
+      ["Medical allowance", n(comp.medicalAllowance)],
+      ["Special allowance", n(comp.specialAllowance)],
+      ["Other allowances", n(comp.otherAllowances)],
+    ].filter(([, v]) => v > 0);
+    const gross = earnings.reduce((s, [, v]) => s + v, 0);
+    const deductions = [
+      ["Provident fund (PF)", n(comp.pfEmployee)],
+      ["ESI", n(comp.esiEmployee)],
+      ["Professional tax", n(comp.professionalTax)],
+      ["Income tax (TDS)", n(comp.tdsMonthly)],
+    ].filter(([, v]) => v > 0);
+    const totalDeductions = deductions.reduce((s, [, v]) => s + v, 0);
+    const employer = [
+      ["Employer PF", n(comp.pfEmployer)],
+      ["Employer ESI", n(comp.esiEmployer)],
+    ].filter(([, v]) => v > 0);
+    return { earnings, gross, deductions, totalDeductions, employer, net: Math.max(0, gross - totalDeductions) };
+  }, [comp]);
+
+  const contract = calculateContract({ fee: comp.contractRate, tdsRate: contractTds });
+  const stipend = parseFloat(comp.stipendAmount) || 0;
+  const stipendMonths = parseFloat(comp.stipendDurationMonths) || 0;
+  const PayIcon = PAY_TYPE_ICONS[payType] || FaMoneyBillWave;
 
   return (
-    <Card className="border-0 shadow-sm rounded-4 mb-4 bg-white overflow-hidden">
-      {/* ── Card Header ── */}
-      <Card.Header className="bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <div className="d-flex align-items-center" style={{ gap: "14px" }}>
-          <div
-            className="rounded-circle d-flex align-items-center justify-content-center me-3"
-            style={{
-              width: 38,
-              height: 38,
-              minWidth: 38,
-              marginRight: "14px",
-              background: isUnpaid ? "rgba(245, 158, 11, 0.12)" : "rgba(16, 185, 129, 0.12)",
-              color: isUnpaid ? "#D97706" : "#059669",
-              fontSize: 18,
-            }}
-          >
-            <FaMoneyBillWave />
+    <div className="cc-card">
+      <div className="cc-head">
+        <span className="cc-head-icon" aria-hidden="true">
+          <PayIcon />
+        </span>
+        <div className="cc-head-text">
+          <h6>{PAY_TYPE_LABELS[payType]}</h6>
+          <p>
+            {employmentType
+              ? `${EMPLOYMENT_LABELS[employmentType] || employmentType}: ${PAY_TYPE_HINTS[payType]}`
+              : "Choose the employment type in Company & Role first. It decides how this person is paid."}
+          </p>
+        </div>
+        <span className={`cc-tag${isMandatory ? " is-required" : ""}`}>{isMandatory ? "Required" : "Optional"}</span>
+        {onSave && editable && (
+          <Button variant="primary" size="sm" onClick={onSave} disabled={saving}>
+            {saving ? "Saving..." : "Save salary"}
+          </Button>
+        )}
+      </div>
+
+      {/* Pay type: only the ones that fit the employment type */}
+      <div className="cc-section">
+        <span className="cc-label">How is this person paid?</span>
+        {allowed.length > 1 && editable ? (
+          <div className="cc-segment" role="radiogroup" aria-label="Pay type">
+            {allowed.map((type) => {
+              const Icon = PAY_TYPE_ICONS[type];
+              return (
+                <button
+                  type="button"
+                  key={type}
+                  role="radio"
+                  aria-checked={payType === type}
+                  className={payType === type ? "is-active" : ""}
+                  onClick={() => update({ compensationType: type })}
+                >
+                  <Icon aria-hidden="true" /> {PAY_TYPE_LABELS[type]}
+                </button>
+              );
+            })}
           </div>
-          <div>
-            <div className="d-flex align-items-center gap-2">
-              <h6 className="fw-bold mb-0 text-dark">Salary & CTC Structure</h6>
-              <Badge
-                bg={
-                  isUnpaid
-                    ? "warning-subtle"
-                    : compType === "STIPEND"
-                    ? "info-subtle"
-                    : compType === "CONTRACT_PAYMENT"
-                    ? "primary-subtle"
-                    : "success-subtle"
-                }
-                className={`border ${
-                  isUnpaid
-                    ? "text-warning-emphasis border-warning-subtle"
-                    : compType === "STIPEND"
-                    ? "text-info-emphasis border-info-subtle"
-                    : compType === "CONTRACT_PAYMENT"
-                    ? "text-primary-emphasis border-primary-subtle"
-                    : "text-success border-success-subtle"
-                } px-2.5 py-1 extra-small rounded-pill fw-semibold`}
-              >
-                {compType.replace(/_/g, " ")}
-              </Badge>
+        ) : (
+          <div className="cc-locked">
+            <FaLock aria-hidden="true" />
+            <span>
+              {PAY_TYPE_LABELS[payType]}
+              {employmentType ? ` (set by employment type: ${EMPLOYMENT_LABELS[employmentType] || employmentType})` : ""}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* SALARY */}
+      {payType === "SALARY" && (
+        <div className="cc-body">
+          <div className="cc-inputs">
+            <div className="cc-grid">
+              <MoneyField
+                label="Yearly CTC"
+                required={isMandatory}
+                value={comp.annualCtc}
+                error={errors.annualCtc || errors.compensationAmount || errors.salary}
+                hint={comp.annualCtc ? `${formatInr((parseFloat(comp.annualCtc) || 0) / 12)} per month` : "Total yearly cost to company"}
+                disabled={!editable}
+                onChange={(v) => update(autoCalc ? salaryFromCtc({ annualCtc: v }) : { annualCtc: v })}
+              />
+              <Form.Group className="cc-field">
+                <Form.Label className="cc-label">Salary starts from</Form.Label>
+                <Form.Control
+                  type="date"
+                  className="cc-input"
+                  value={startDate || joiningDate}
+                  onChange={(e) => update({ effectiveDate: e.target.value })}
+                  disabled={!editable}
+                />
+                <div className="cc-hint">Usually the joining date</div>
+              </Form.Group>
+              <MoneyField
+                label="Professional tax per month"
+                value={professionalTax}
+                hint="Monthly share of your state / local body PT. Tamil Nadu charges it half-yearly by income slab."
+                disabled={!editable}
+                onChange={(v) => update(autoCalc ? salaryFromCtc({ professionalTax: v }) : { professionalTax: v })}
+              />
+              <MoneyField
+                label="Income tax (TDS) per month"
+                value={comp.tdsMonthly}
+                hint="Leave empty if no tax is due"
+                disabled={!editable}
+                onChange={(v) => update(autoCalc ? salaryFromCtc({ tdsMonthly: v }) : { tdsMonthly: v })}
+              />
             </div>
-            <p className="text-muted extra-small mb-0">
-              {isUnpaid
-                ? "Unpaid engagement — statutory payroll and bank mandates exempted"
-                : "Salary breakdown, fixed & variable earnings, statutory contributions, and net pay"}
+
+            <div className="cc-switches">
+              <Form.Check
+                type="switch"
+                id="cc-pf"
+                label="Deduct PF (12% of Basic, on wages up to ₹25,000)"
+                checked={pfApplicable}
+                disabled={!editable}
+                onChange={(e) =>
+                  update(
+                    autoCalc
+                      ? salaryFromCtc({ pfApplicable: e.target.checked })
+                      : { pfApplicable: e.target.checked, ...(e.target.checked ? {} : { pfEmployee: 0, pfEmployer: 0 }) }
+                  )
+                }
+              />
+              <Form.Check
+                type="switch"
+                id="cc-auto"
+                label="Work out Basic, HRA, PF and ESI for me"
+                checked={autoCalc}
+                disabled={!editable}
+                onChange={(e) =>
+                  update(e.target.checked ? { salaryAutoCalc: true, ...salaryFromCtc() } : { salaryAutoCalc: false })
+                }
+              />
+            </div>
+
+            {!autoCalc && (
+              <div className="cc-manual">
+                <div className="cc-manual-title">Enter each monthly amount</div>
+                <div className="cc-grid">
+                  {[
+                    ["basicSalary", "Basic"],
+                    ["hra", "House rent allowance"],
+                    ["conveyanceAllowance", "Conveyance allowance"],
+                    ["medicalAllowance", "Medical allowance"],
+                    ["specialAllowance", "Special allowance"],
+                    ["otherAllowances", "Other allowances"],
+                    ["pfEmployee", "PF (employee)"],
+                    ["pfEmployer", "PF (employer)"],
+                    ["esiEmployee", "ESI (employee)"],
+                    ["esiEmployer", "ESI (employer)"],
+                  ].map(([key, label]) => (
+                    <MoneyField
+                      key={key}
+                      label={label}
+                      value={comp[key]}
+                      disabled={!editable || ((key === "pfEmployee" || key === "pfEmployer") && !pfApplicable)}
+                      onChange={(v) => update({ [key]: v })}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <MoneyField
+              label="Yearly bonus or variable pay (optional)"
+              value={comp.variablePay}
+              hint="Not part of monthly pay"
+              disabled={!editable}
+              onChange={(v) => update({ variablePay: v })}
+            />
+          </div>
+
+          <div className="cc-breakdown" aria-live="polite">
+            <div className="cc-breakdown-title">
+              <FaCalculator aria-hidden="true" /> Monthly pay
+            </div>
+            {salary.gross > 0 ? (
+              <>
+                <div className="cc-group-title">Earnings</div>
+                {salary.earnings.map(([label, amount]) => (
+                  <Line key={label} label={label} amount={amount} />
+                ))}
+                <Line label="Gross salary" amount={salary.gross} strong />
+
+                <div className="cc-group-title">Deductions</div>
+                {salary.deductions.length === 0 && <Line label="No deductions" amount={0} muted />}
+                {salary.deductions.map(([label, amount]) => (
+                  <Line key={label} label={label} amount={amount} negative />
+                ))}
+
+                <div className="cc-net">
+                  <span>Take-home</span>
+                  <strong>{formatInr(salary.net)}</strong>
+                  <small>{formatInr(salary.net * 12)} per year</small>
+                </div>
+
+                {salary.employer.length > 0 && (
+                  <>
+                    <div className="cc-group-title">Paid by company (inside CTC)</div>
+                    {salary.employer.map(([label, amount]) => (
+                      <Line key={label} label={label} amount={amount} muted />
+                    ))}
+                  </>
+                )}
+                {(parseFloat(comp.esiEmployee) || 0) > 0 && (
+                  <p className="cc-note">ESI applies because gross salary is ₹21,000 or less.</p>
+                )}
+              </>
+            ) : (
+              <p className="cc-note">Enter the yearly CTC to see the monthly breakdown.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* STIPEND */}
+      {payType === "STIPEND" && (
+        <div className="cc-body">
+          <div className="cc-inputs">
+            <div className="cc-grid">
+              <MoneyField
+                label="Stipend per month"
+                required={isMandatory}
+                value={comp.stipendAmount}
+                error={errors.stipendAmount || errors.compensationAmount}
+                disabled={!editable}
+                onChange={(v) => update({ stipendAmount: v, monthlyStipend: v })}
+              />
+              <Form.Group className="cc-field">
+                <Form.Label className="cc-label">Duration (months)</Form.Label>
+                <Form.Control
+                  type="number"
+                  min="1"
+                  className="cc-input"
+                  value={comp.stipendDurationMonths || ""}
+                  onChange={(e) => update({ stipendDurationMonths: e.target.value, internshipDurationMonths: e.target.value })}
+                  disabled={!editable}
+                />
+              </Form.Group>
+              <Form.Group className="cc-field">
+                <Form.Label className="cc-label">Stipend starts from</Form.Label>
+                <Form.Control
+                  type="date"
+                  className="cc-input"
+                  value={startDate || joiningDate}
+                  onChange={(e) => update({ effectiveDate: e.target.value })}
+                  disabled={!editable}
+                />
+              </Form.Group>
+            </div>
+          </div>
+          <div className="cc-breakdown">
+            <div className="cc-breakdown-title">
+              <FaCalculator aria-hidden="true" /> Monthly pay
+            </div>
+            <Line label="Stipend" amount={stipend} />
+            <Line label="PF / ESI" amount={0} muted />
+            <div className="cc-net">
+              <span>Paid each month</span>
+              <strong>{formatInr(stipend)}</strong>
+              {stipendMonths > 0 && <small>{formatInr(stipend * stipendMonths)} for {stipendMonths} months</small>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CONTRACT */}
+      {payType === "CONTRACT_PAYMENT" && (
+        <div className="cc-body">
+          <div className="cc-inputs">
+            <div className="cc-grid">
+              <MoneyField
+                label="Fee per month"
+                required={isMandatory}
+                value={comp.contractRate}
+                error={errors.contractRate || errors.compensationAmount}
+                disabled={!editable}
+                onChange={(v) => update({ contractRate: v, contractFee: v, contractAmount: v })}
+              />
+              <MoneyField
+                label="TDS rate"
+                suffix="%"
+                value={contractTds}
+                hint={contractTdsNote(employmentType) || "Tax deducted from the fee"}
+                disabled={!editable}
+                onChange={(v) => update({ contractTdsPercentage: v, tdsRate: v })}
+              />
+              <Form.Group className="cc-field">
+                <Form.Label className="cc-label">Contract starts from</Form.Label>
+                <Form.Control
+                  type="date"
+                  className="cc-input"
+                  value={startDate || joiningDate}
+                  onChange={(e) => update({ effectiveDate: e.target.value })}
+                  disabled={!editable}
+                />
+              </Form.Group>
+              <Form.Group className="cc-field">
+                <Form.Label className="cc-label">Contract ends on (optional)</Form.Label>
+                <Form.Control
+                  type="date"
+                  className="cc-input"
+                  value={toDateInput(comp.effectiveTo)}
+                  onChange={(e) => update({ effectiveTo: e.target.value })}
+                  disabled={!editable}
+                />
+              </Form.Group>
+            </div>
+          </div>
+          <div className="cc-breakdown">
+            <div className="cc-breakdown-title">
+              <FaCalculator aria-hidden="true" /> Monthly payout
+            </div>
+            <Line label="Contract fee" amount={contract.fee} />
+            <Line label={`TDS (${contract.rate}%)`} amount={contract.tds} negative />
+            <div className="cc-net">
+              <span>Paid each month</span>
+              <strong>{formatInr(contract.net)}</strong>
+            </div>
+            <p className="cc-note">No PF or ESI for contract and consultant staff.</p>
+          </div>
+        </div>
+      )}
+
+      {/* UNPAID */}
+      {payType === "UNPAID" && (
+        <div className="cc-unpaid">
+          <FaInfoCircle aria-hidden="true" />
+          <div>
+            <strong>No pay for this person</strong>
+            <p>
+              They are left out of payroll, and bank details are not required. Use this for volunteers and
+              unpaid internships.
             </p>
           </div>
         </div>
-
-        {onSave && isEditMode && (
-          <Button
-            variant="success"
-            size="sm"
-            className="rounded-pill px-3 py-1 extra-small fw-semibold shadow-xs"
-            onClick={onSave}
-            disabled={saving}
-          >
-            {saving ? "Saving..." : "Save Salary Details"}
-          </Button>
-        )}
-      </Card.Header>
-
-      <Card.Body className="p-4">
-        {/* ── Key Summary Metrics Strip (When Monitored) ── */}
-        {!isUnpaid && (
-          <div className="p-3 bg-light rounded-3 border mb-4">
-            <Row className="g-3 text-center align-items-center">
-              {compType === "SALARY" && (
-                <>
-                  <Col md={3} xs={6} className="border-end">
-                    <div className="extra-small text-muted text-uppercase fw-bold">Annual CTC</div>
-                    <div className="fs-6 fw-bold text-dark mt-0.5">
-                      ₹ {comp.annualCtc ? Number(comp.annualCtc).toLocaleString("en-IN") : "—"}
-                    </div>
-                  </Col>
-                  <Col md={3} xs={6} className="border-end">
-                    <div className="extra-small text-muted text-uppercase fw-bold">Monthly Gross</div>
-                    <div className="fs-6 fw-bold text-primary mt-0.5">
-                      ₹ {computedGross > 0 ? Number(computedGross).toLocaleString("en-IN") : "—"}
-                    </div>
-                  </Col>
-                  <Col md={3} xs={6} className="border-end">
-                    <div className="extra-small text-muted text-uppercase fw-bold">Monthly Deductions</div>
-                    <div className="fs-6 fw-bold text-danger mt-0.5">
-                      - ₹ {computedDeductions > 0 ? Number(computedDeductions).toLocaleString("en-IN") : "0"}
-                    </div>
-                  </Col>
-                  <Col md={3} xs={6}>
-                    <div className="extra-small text-muted text-uppercase fw-bold">Net In-Hand (Est.)</div>
-                    <div className="fs-6 fw-bold text-success mt-0.5">
-                      ₹ {computedNet > 0 ? Number(computedNet).toLocaleString("en-IN") : "—"} / mo
-                    </div>
-                  </Col>
-                </>
-              )}
-
-              {compType === "STIPEND" && (
-                <>
-                  <Col md={4} xs={6} className="border-end">
-                    <div className="extra-small text-muted text-uppercase fw-bold">Monthly Stipend</div>
-                    <div className="fs-6 fw-bold text-success mt-0.5">
-                      ₹ {comp.stipendAmount ? Number(comp.stipendAmount).toLocaleString("en-IN") : "—"}
-                    </div>
-                  </Col>
-                  <Col md={4} xs={6} className="border-end">
-                    <div className="extra-small text-muted text-uppercase fw-bold">Duration</div>
-                    <div className="fs-6 fw-bold text-dark mt-0.5">
-                      {comp.stipendDurationMonths ? `${comp.stipendDurationMonths} Months` : "Standard Duration"}
-                    </div>
-                  </Col>
-                  <Col md={4} xs={12}>
-                    <div className="extra-small text-muted text-uppercase fw-bold">Payment Frequency</div>
-                    <div className="fs-6 fw-bold text-primary mt-0.5">
-                      {comp.payFrequency || "Monthly Cycle"}
-                    </div>
-                  </Col>
-                </>
-              )}
-
-              {compType === "CONTRACT_PAYMENT" && (
-                <>
-                  <Col md={4} xs={6} className="border-end">
-                    <div className="extra-small text-muted text-uppercase fw-bold">Contract Fee / Rate</div>
-                    <div className="fs-6 fw-bold text-primary mt-0.5">
-                      ₹ {comp.contractRate ? Number(comp.contractRate).toLocaleString("en-IN") : "—"}
-                    </div>
-                  </Col>
-                  <Col md={4} xs={6} className="border-end">
-                    <div className="extra-small text-muted text-uppercase fw-bold">TDS Withholding</div>
-                    <div className="fs-6 fw-bold text-warning mt-0.5">
-                      {comp.contractTdsRate || "10"}% (u/s 194J)
-                    </div>
-                  </Col>
-                  <Col md={4} xs={12}>
-                    <div className="extra-small text-muted text-uppercase fw-bold">Net Payout (Est.)</div>
-                    <div className="fs-6 fw-bold text-success mt-0.5">
-                      ₹ {computedNet > 0 ? Number(computedNet).toLocaleString("en-IN") : "—"}
-                    </div>
-                  </Col>
-                </>
-              )}
-            </Row>
-          </div>
-        )}
-
-        {/* ── Section 1: Engagement Terms & Structure Setup ── */}
-        <div className="p-3 bg-white border rounded-3 mb-3">
-          <div className="extra-small text-uppercase fw-bold text-muted mb-3 d-flex align-items-center justify-content-between pb-2 border-bottom">
-            <span className="d-flex align-items-center gap-1.5">
-              <FaFileContract className="text-primary" /> Salary Model & Terms
-            </span>
-            <Badge
-              bg={isMandatory ? "danger-subtle" : "secondary-subtle"}
-              className={`${isMandatory ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
-            >
-              {isMandatory ? "Mandatory" : "Optional"}
-            </Badge>
-          </div>
-
-          <Row className="g-3">
-            <Col md={3} sm={6}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-uppercase">Salary / Pay Type {isMandatory && <span className="text-danger">*</span>}</Form.Label>
-                {isEditMode && !readOnly ? (
-                  <Form.Select
-                    size="sm"
-                    value={compType}
-                    onChange={(e) => handleFieldUpdate("compensationType", e.target.value)}
-                  >
-                    <option value="SALARY">Salary (Standard Payroll)</option>
-                    <option value="STIPEND">Stipend (Intern / Trainee)</option>
-                    <option value="UNPAID">Unpaid (Intern / Trainee)</option>
-                    <option value="CONTRACT_PAYMENT">Contract Payment (Consultant)</option>
-                  </Form.Select>
-                ) : (
-                  <div className="fw-semibold text-dark small">{compType === "UNPAID" ? "Unpaid (Intern / Trainee)" : compType.replace(/_/g, " ")}</div>
-                )}
-              </Form.Group>
-            </Col>
-
-            <Col md={3} sm={6}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-uppercase">Pay Frequency</Form.Label>
-                {isEditMode && !readOnly ? (
-                  <Form.Select
-                    size="sm"
-                    value={comp.payFrequency || "MONTHLY"}
-                    onChange={(e) => handleFieldUpdate("payFrequency", e.target.value)}
-                    disabled={isUnpaid}
-                  >
-                    <option value="MONTHLY">Monthly</option>
-                    <option value="WEEKLY">Weekly</option>
-                    <option value="DAILY">Daily</option>
-                    <option value="HOURLY">Hourly</option>
-                    <option value="ONE_TIME">One Time</option>
-                    <option value="NONE">None</option>
-                  </Form.Select>
-                ) : (
-                  <div className="fw-semibold text-dark small">{comp.payFrequency ? comp.payFrequency.replace(/_/g, " ") : "Monthly"}</div>
-                )}
-              </Form.Group>
-            </Col>
-
-            <Col md={3} sm={6}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-uppercase">Currency</Form.Label>
-                {isEditMode && !readOnly ? (
-                  <Form.Select
-                    size="sm"
-                    value={comp.currency || "INR"}
-                    onChange={(e) => handleFieldUpdate("currency", e.target.value)}
-                    disabled={isUnpaid}
-                  >
-                    <option value="INR">INR (₹ - Indian Rupee)</option>
-                    <option value="USD">USD ($ - US Dollar)</option>
-                    <option value="EUR">EUR (€ - Euro)</option>
-                    <option value="GBP">GBP (£ - British Pound)</option>
-                    <option value="AED">AED (UAE Dirham)</option>
-                  </Form.Select>
-                ) : (
-                  <div className="fw-semibold text-dark small">{comp.currency || "INR (₹)"}</div>
-                )}
-              </Form.Group>
-            </Col>
-
-            <Col md={3} sm={6}>
-              <Form.Group>
-                <Form.Label className="extra-small fw-bold text-uppercase">Effective Date</Form.Label>
-                {isEditMode && !readOnly ? (
-                  <Form.Control
-                    size="sm"
-                    type="date"
-                    value={comp.effectiveDate ? new Date(comp.effectiveDate).toISOString().split("T")[0] : ""}
-                    onChange={(e) => handleFieldUpdate("effectiveDate", e.target.value)}
-                  />
-                ) : (
-                  <div className="fw-semibold text-dark small">
-                    {comp.effectiveDate ? new Date(comp.effectiveDate).toLocaleDateString() : "Immediate"}
-                  </div>
-                )}
-              </Form.Group>
-            </Col>
-          </Row>
-        </div>
-
-        {/* ── Case 1: UNPAID Engagement Notice ── */}
-        {isUnpaid && (
-          <div className="p-4 bg-warning-subtle border border-warning-subtle rounded-3 text-dark mb-3">
-            <div className="d-flex align-items-start gap-3">
-              <div className="p-2 bg-warning text-white rounded-circle flex-shrink-0">
-                <FaInfoCircle size={20} />
-              </div>
-              <div>
-                <h6 className="fw-bold text-warning-emphasis mb-1">Unpaid (Intern / Trainee) Engagement</h6>
-                <p className="text-muted extra-small mb-2" style={{ maxWidth: 650 }}>
-                  This candidate is registered with an unpaid engagement agreement (such as an academic internship, volunteering, or honorary role).
-                  All salary computations, tax deductions, and bank account verifications are exempted.
-                </p>
-                <div className="d-flex align-items-center gap-2">
-                  <Badge bg="success-subtle" className="text-success border border-success-subtle px-2.5 py-1 extra-small">
-                    <FaCheckCircle className="me-1" /> Bank Details Exempted
-                  </Badge>
-                  <Badge bg="info-subtle" className="text-info-emphasis border border-info-subtle px-2.5 py-1 extra-small">
-                    Statutory Exemption Active
-                  </Badge>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── Case 2: SALARY Structure ── */}
-        {!isUnpaid && compType === "SALARY" && (
-          <div>
-            {/* Earnings & Allowances */}
-            <div className="p-3 bg-white border rounded-3 mb-3">
-              <div className="extra-small text-uppercase fw-bold text-muted mb-3 pb-2 border-bottom d-flex align-items-center justify-content-between">
-                <span className="d-flex align-items-center gap-1.5 text-success">
-                  <FaCoins /> Fixed Earnings & Salary Components (Monthly)
-                </span>
-                <span className="extra-small text-muted font-monospace">All figures in {comp.currency || "INR"}</span>
-              </div>
-
-              <Row className="g-3">
-                <Col md={4} sm={6}>
-                  <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Annual CTC (Cost to Company) {isMandatory && <span className="text-danger">*</span>}</Form.Label>
-                    {isEditMode && !readOnly ? (
-                      <div>
-                        <InputGroup size="sm">
-                          <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                          <Form.Control
-                            placeholder="e.g. 600000"
-                            value={comp.annualCtc || ""}
-                            isInvalid={Boolean(errors.annualCtc || errors.compensationAmount || errors.salary)}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const num = parseFloat(raw) || 0;
-                              const extra = num > 0 ? { monthlyGross: String(Math.round(num / 12)) } : {};
-                              handleFieldUpdate("annualCtc", raw, extra);
-                            }}
-                          />
-                        </InputGroup>
-                        {(errors.annualCtc || errors.compensationAmount || errors.salary) && (
-                          <Form.Control.Feedback type="invalid" className="d-block extra-small mt-1">
-                            {errors.annualCtc || errors.compensationAmount || errors.salary}
-                          </Form.Control.Feedback>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="fw-bold text-dark small">₹ {comp.annualCtc ? Number(comp.annualCtc).toLocaleString("en-IN") : "—"}</div>
-                    )}
-                  </Form.Group>
-                </Col>
-
-                <Col md={4} sm={6}>
-                  <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Monthly Gross Salary {isMandatory && <span className="text-danger">*</span>}</Form.Label>
-                    {isEditMode && !readOnly ? (
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 50000"
-                          value={comp.monthlyGross || ""}
-                          onChange={(e) => handleFieldUpdate("monthlyGross", e.target.value)}
-                        />
-                      </InputGroup>
-                    ) : (
-                      <div className="fw-bold text-primary small">₹ {comp.monthlyGross ? Number(comp.monthlyGross).toLocaleString("en-IN") : "—"}</div>
-                    )}
-                  </Form.Group>
-                </Col>
-
-                <Col md={4} sm={6}>
-                  <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Basic Salary {isMandatory && <span className="text-danger">*</span>}</Form.Label>
-                    {isEditMode && !readOnly ? (
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 25000"
-                          value={comp.basicSalary || ""}
-                          onChange={(e) => handleFieldUpdate("basicSalary", e.target.value)}
-                        />
-                      </InputGroup>
-                    ) : (
-                      <div className="fw-semibold text-dark small">₹ {comp.basicSalary ? Number(comp.basicSalary).toLocaleString("en-IN") : "—"}</div>
-                    )}
-                  </Form.Group>
-                </Col>
-
-                <Col md={4} sm={6}>
-                  <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">House Rent Allowance (HRA)</Form.Label>
-                    {isEditMode && !readOnly ? (
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 10000"
-                          value={comp.hra || ""}
-                          onChange={(e) => handleFieldUpdate("hra", e.target.value)}
-                        />
-                      </InputGroup>
-                    ) : (
-                      <div className="fw-semibold text-dark small">₹ {comp.hra ? Number(comp.hra).toLocaleString("en-IN") : "0"}</div>
-                    )}
-                  </Form.Group>
-                </Col>
-
-                <Col md={4} sm={6}>
-                  <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Conveyance Allowance</Form.Label>
-                    {isEditMode && !readOnly ? (
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 1600"
-                          value={comp.conveyanceAllowance || ""}
-                          onChange={(e) => handleFieldUpdate("conveyanceAllowance", e.target.value)}
-                        />
-                      </InputGroup>
-                    ) : (
-                      <div className="fw-semibold text-dark small">₹ {comp.conveyanceAllowance ? Number(comp.conveyanceAllowance).toLocaleString("en-IN") : "0"}</div>
-                    )}
-                  </Form.Group>
-                </Col>
-
-                <Col md={4} sm={6}>
-                  <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Medical Allowance</Form.Label>
-                    {isEditMode && !readOnly ? (
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 1250"
-                          value={comp.medicalAllowance || ""}
-                          onChange={(e) => handleFieldUpdate("medicalAllowance", e.target.value)}
-                        />
-                      </InputGroup>
-                    ) : (
-                      <div className="fw-semibold text-dark small">₹ {comp.medicalAllowance ? Number(comp.medicalAllowance).toLocaleString("en-IN") : "0"}</div>
-                    )}
-                  </Form.Group>
-                </Col>
-
-                <Col md={4} sm={6}>
-                  <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Special Allowance</Form.Label>
-                    {isEditMode && !readOnly ? (
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 12150"
-                          value={comp.specialAllowance || ""}
-                          onChange={(e) => handleFieldUpdate("specialAllowance", e.target.value)}
-                        />
-                      </InputGroup>
-                    ) : (
-                      <div className="fw-semibold text-dark small">₹ {comp.specialAllowance ? Number(comp.specialAllowance).toLocaleString("en-IN") : "0"}</div>
-                    )}
-                  </Form.Group>
-                </Col>
-
-                <Col md={4} sm={6}>
-                  <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Other Fixed Allowances</Form.Label>
-                    {isEditMode && !readOnly ? (
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 0"
-                          value={comp.otherAllowances || ""}
-                          onChange={(e) => handleFieldUpdate("otherAllowances", e.target.value)}
-                        />
-                      </InputGroup>
-                    ) : (
-                      <div className="fw-semibold text-dark small">₹ {comp.otherAllowances ? Number(comp.otherAllowances).toLocaleString("en-IN") : "0"}</div>
-                    )}
-                  </Form.Group>
-                </Col>
-
-                <Col md={4} sm={6}>
-                  <Form.Group>
-                    <Form.Label className="extra-small fw-bold text-uppercase">Variable Pay / Performance (Annual)</Form.Label>
-                    {isEditMode && !readOnly ? (
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 50000"
-                          value={comp.variablePay || ""}
-                          onChange={(e) => handleFieldUpdate("variablePay", e.target.value)}
-                        />
-                      </InputGroup>
-                    ) : (
-                      <div className="fw-semibold text-dark small">₹ {comp.variablePay ? Number(comp.variablePay).toLocaleString("en-IN") : "0"}</div>
-                    )}
-                  </Form.Group>
-                </Col>
-              </Row>
-            </div>
-          </div>
-        )}
-
-        {/* ── Case 3: STIPEND Structure ── */}
-        {!isUnpaid && compType === "STIPEND" && (
-          <div className="p-3 bg-white border rounded-3 mb-3">
-            <div className="extra-small text-uppercase fw-bold text-muted mb-3 pb-2 border-bottom d-flex align-items-center gap-1.5 text-info">
-              <FaUserGraduate /> Internship & Trainee Stipend Terms
-            </div>
-
-            <Row className="g-3">
-              <Col md={4} sm={6}>
-                <Form.Group>
-                  <Form.Label className="extra-small fw-bold text-uppercase">Monthly Stipend Amount {isMandatory && <span className="text-danger">*</span>}</Form.Label>
-                  {isEditMode && !readOnly ? (
-                    <div>
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 15000"
-                          value={comp.stipendAmount || data.compensationAmount || ""}
-                          isInvalid={Boolean(errors.stipendAmount)}
-                          onChange={(e) => handleFieldUpdate("stipendAmount", e.target.value)}
-                        />
-                      </InputGroup>
-                      {errors.stipendAmount && (
-                        <Form.Control.Feedback type="invalid" className="d-block extra-small mt-1">
-                          {errors.stipendAmount}
-                        </Form.Control.Feedback>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="fw-bold text-dark small">₹ {comp.stipendAmount ? Number(comp.stipendAmount).toLocaleString("en-IN") : "—"}</div>
-                  )}
-                </Form.Group>
-              </Col>
-
-              <Col md={4} sm={6}>
-                <Form.Group>
-                  <Form.Label className="extra-small fw-bold text-uppercase">Internship Duration (Months)</Form.Label>
-                  {isEditMode && !readOnly ? (
-                    <Form.Control
-                      size="sm"
-                      placeholder="e.g. 6"
-                      value={comp.stipendDurationMonths || ""}
-                      onChange={(e) => handleFieldUpdate("stipendDurationMonths", e.target.value)}
-                    />
-                  ) : (
-                    <div className="fw-semibold text-dark small">{comp.stipendDurationMonths ? `${comp.stipendDurationMonths} Months` : "—"}</div>
-                  )}
-                </Form.Group>
-              </Col>
-
-              <Col md={4} sm={6}>
-                <Form.Group>
-                  <Form.Label className="extra-small fw-bold text-uppercase">Performance Bonus / Incentive (₹)</Form.Label>
-                  {isEditMode && !readOnly ? (
-                    <InputGroup size="sm">
-                      <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                      <Form.Control
-                        placeholder="e.g. 5000"
-                        value={comp.bonus || ""}
-                        onChange={(e) => handleFieldUpdate("bonus", e.target.value)}
-                      />
-                    </InputGroup>
-                  ) : (
-                    <div className="fw-semibold text-dark small">₹ {comp.bonus ? Number(comp.bonus).toLocaleString("en-IN") : "0"}</div>
-                  )}
-                </Form.Group>
-              </Col>
-            </Row>
-          </div>
-        )}
-
-        {/* ── Case 4: CONTRACT_PAYMENT Structure ── */}
-        {!isUnpaid && compType === "CONTRACT_PAYMENT" && (
-          <div className="p-3 bg-white border rounded-3 mb-3">
-            <div className="extra-small text-uppercase fw-bold text-muted mb-3 pb-2 border-bottom d-flex align-items-center gap-1.5 text-primary">
-              <FaHandHoldingUsd /> Contract Payment & Professional Fee Structure
-            </div>
-
-            <Row className="g-3">
-              <Col md={4} sm={6}>
-                <Form.Group>
-                  <Form.Label className="extra-small fw-bold text-uppercase">Contract Fee / Rate Amount {isMandatory && <span className="text-danger">*</span>}</Form.Label>
-                  {isEditMode && !readOnly ? (
-                    <div>
-                      <InputGroup size="sm">
-                        <InputGroup.Text className="bg-light text-muted">₹</InputGroup.Text>
-                        <Form.Control
-                          placeholder="e.g. 75000"
-                          value={comp.contractRate || data.compensationAmount || ""}
-                          isInvalid={Boolean(errors.contractRate)}
-                          onChange={(e) => handleFieldUpdate("contractRate", e.target.value)}
-                        />
-                      </InputGroup>
-                      {errors.contractRate && (
-                        <Form.Control.Feedback type="invalid" className="d-block extra-small mt-1">
-                          {errors.contractRate}
-                        </Form.Control.Feedback>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="fw-bold text-dark small">₹ {comp.contractRate ? Number(comp.contractRate).toLocaleString("en-IN") : "—"}</div>
-                  )}
-                </Form.Group>
-              </Col>
-
-              <Col md={4} sm={6}>
-                <Form.Group>
-                  <Form.Label className="extra-small fw-bold text-uppercase">Billing Terms / Structure</Form.Label>
-                  {isEditMode && !readOnly ? (
-                    <Form.Select
-                      size="sm"
-                      value={comp.contractPaymentTerms || "MONTHLY_FIXED"}
-                      onChange={(e) => handleFieldUpdate("contractPaymentTerms", e.target.value)}
-                    >
-                      <option value="MONTHLY_FIXED">Monthly Fixed Retainer</option>
-                      <option value="MILESTONE_BASED">Milestone-based Invoicing</option>
-                      <option value="HOURLY_RATE">Hourly / Time-Material Rate</option>
-                    </Form.Select>
-                  ) : (
-                    <div className="fw-semibold text-dark small">{(comp.contractPaymentTerms || "MONTHLY_FIXED").replace(/_/g, " ")}</div>
-                  )}
-                </Form.Group>
-              </Col>
-
-              <Col md={4} sm={6}>
-                <Form.Group>
-                  <Form.Label className="extra-small fw-bold text-uppercase">TDS Rate (%)</Form.Label>
-                  {isEditMode && !readOnly ? (
-                    <InputGroup size="sm">
-                      <Form.Control
-                        placeholder="e.g. 10"
-                        value={comp.contractTdsRate || "10"}
-                        onChange={(e) => handleFieldUpdate("contractTdsRate", e.target.value)}
-                      />
-                      <InputGroup.Text className="bg-light text-muted">%</InputGroup.Text>
-                    </InputGroup>
-                  ) : (
-                    <div className="fw-semibold text-dark small">{comp.contractTdsRate || "10"}%</div>
-                  )}
-                </Form.Group>
-              </Col>
-            </Row>
-          </div>
-        )}
-      </Card.Body>
-    </Card>
+      )}
+    </div>
   );
 };
 

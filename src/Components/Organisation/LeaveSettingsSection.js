@@ -1241,14 +1241,25 @@ function LeaveSettingsSection({ lockedBranchId }) {
               className="mt-2"
             />
             {policyFormData.carryForwardEnabled && (
-              <Form.Control
-                type="number"
-                min="0"
-                placeholder="Carry Forward Limit (Days)"
-                value={policyFormData.carryForwardLimit}
-                onChange={(e) => setPolicyFormData({ ...policyFormData, carryForwardLimit: Number(e.target.value) })}
-                className="mt-2"
-              />
+              <>
+                <Form.Label htmlFor="carryForwardLimit" className="small fw-semibold mt-2 mb-1">
+                  Most days that can move to next year
+                </Form.Label>
+                <Form.Control
+                  id="carryForwardLimit"
+                  type="number"
+                  min="0"
+                  placeholder="e.g. 15"
+                  value={policyFormData.carryForwardLimit}
+                  onChange={(e) => setPolicyFormData({ ...policyFormData, carryForwardLimit: Number(e.target.value) })}
+                />
+                <Form.Text className="text-muted">
+                  Unused leave moves over on 1 January, up to this many days.
+                  {Number(policyFormData.carryForwardLimit) > 0
+                    ? ` Up to ${policyFormData.carryForwardLimit} day(s) will move.`
+                    : ` Left at 0, up to one year's quota (${policyFormData.entitlement || 0} days) moves.`}
+                </Form.Text>
+              </>
             )}
           </Col>
           <Col md={6}>

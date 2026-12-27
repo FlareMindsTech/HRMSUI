@@ -929,7 +929,7 @@
   .auth-card {
     width: 100%;
     max-width: 420px;
-    height: 620px;
+    height: 640px;
   }
 
   /* Horizontal diagonal slant on small screens */
@@ -942,32 +942,65 @@
   }
 
   .auth-card[data-mode="signin"][data-phase="idle"] .auth-layer-cream {
-    clip-path: polygon(0 0, 100% 0, 100% 66%, 0 54%);
+    clip-path: polygon(0 0, 100% 0, 100% 74%, 0 68%);
   }
 
   .auth-card[data-mode="signin"][data-phase="idle"] .auth-layer-dark {
-    clip-path: polygon(0 54%, 100% 66%, 100% 100%, 0 100%);
+    clip-path: polygon(0 68%, 100% 74%, 100% 100%, 0 100%);
   }
 
-  .auth-brand-content {
-    position: relative;
-    width: 100%;
-    left: 0 !important;
-    right: 0 !important;
-    padding: 2rem 1.75rem;
-  }
-
+  /* Text panels fill the card width on phones (desktop caps them at 46%). */
+  .auth-brand-content,
   .auth-form-container {
-    position: relative;
     width: 100%;
+    max-width: 100%;
     left: 0 !important;
     right: 0 !important;
-    padding: 2rem 1.75rem;
+    padding: 1.5rem 1.75rem;
+  }
+
+  /* Sign in: form in the top (cream) part, brand line in the bottom (dark) part. */
+  .auth-card[data-mode="signin"] .auth-form-container {
+    top: 0;
+    bottom: 30%;
+  }
+
+  .auth-card[data-mode="signin"] .auth-brand-content {
+    top: 74%;
+    bottom: 0;
+    justify-content: center;
+  }
+
+  /* Create account: brand on top, form below. */
+  .auth-card[data-mode="signup"] .auth-brand-content {
+    top: 0;
+    bottom: 64%;
+  }
+
+  .auth-card[data-mode="signup"] .auth-form-container {
+    top: 34%;
+    bottom: 0;
+  }
+
+  /* Keep the bottom brand line short on phones. */
+  .auth-card[data-mode="signin"] .auth-brand-body,
+  .auth-card[data-mode="signup"] .auth-brand-body {
+    display: none;
+  }
+
+  .auth-brand-headline {
+    font-size: 1.35rem;
   }
 
   .auth-form {
     height: auto;
     gap: 16px;
+  }
+
+  .auth-remember-row {
+    flex-wrap: nowrap;
+    gap: 12px;
+    white-space: nowrap;
   }
 }
 

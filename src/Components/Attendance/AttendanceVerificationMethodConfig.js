@@ -431,7 +431,8 @@ const AttendanceVerificationMethodConfig = ({
             Register the public static IP address(es) of your office network. Attendance check-ins are verified at the backend against this list.
           </div>
 
-          <Form onSubmit={handleAddIp} className="verification-ip-form mb-3">
+          {/* A div, not a form: this sits inside the settings form. Enter still adds the IP. */}
+          <div className="verification-ip-form mb-3">
             <Form.Group className="verification-ip-input-wrap">
               <Form.Control
                 type="text"
@@ -442,11 +443,15 @@ const AttendanceVerificationMethodConfig = ({
                   setNewIpInput(e.target.value);
                   if (ipError) setIpError("");
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleAddIp(e);
+                }}
                 disabled={disabled}
                 isInvalid={Boolean(ipError)}
               />
               <Button
-                type="submit"
+                type="button"
+                onClick={handleAddIp}
                 variant="primary"
                 size="sm"
                 disabled={disabled || !newIpInput.trim()}
@@ -460,7 +465,7 @@ const AttendanceVerificationMethodConfig = ({
                 <FaExclamationTriangle size={11} /> {ipError}
               </div>
             )}
-          </Form>
+          </div>
 
           {/* List of Allowed IPs */}
           <div className="verification-ip-list-title">

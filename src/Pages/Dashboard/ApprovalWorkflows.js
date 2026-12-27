@@ -20,7 +20,8 @@ import {
   MdAddCircle,
   MdRefresh,
   MdLayers,
-  MdWarningAmber
+  MdWarningAmber,
+  MdChevronRight,
 } from 'react-icons/md';
 import { LuArrowRight } from 'react-icons/lu';
 import { FaQuestionCircle } from 'react-icons/fa';
@@ -30,7 +31,7 @@ import DataTable from '../../Components/Common/DataTable';
 import StatusBadge from '../../Components/Common/StatusBadge';
 import LoadingSpinner from '../../Components/Common/LoadingSpinner';
 import EmptyState from '../../Components/Common/EmptyState';
-import FeedbackAlert from '../../Components/Common/FeedbackAlert';
+import { toastAlert } from '../../Components/Common/StateToast';
 import {
   configureWorkflow,
   getWorkflows,
@@ -189,6 +190,12 @@ function ApprovalWorkflows({ inboxMode = false, moduleFilter = null, inboxTitle 
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(false);
   const [alert, setAlert] = useState(null);
+  useEffect(() => {
+    if (alert) {
+      toastAlert(alert);
+      setAlert(null);
+    }
+  }, [alert]);
 
   // Available branches: Owners see every branch, Branch Admins only their assigned branches.
   const availableBranches = useMemo(() => {
@@ -491,40 +498,44 @@ function ApprovalWorkflows({ inboxMode = false, moduleFilter = null, inboxTitle 
   const workflowColumns = [
     {
       key: 'module',
-      header: 'Module',
-      render: (row) => <span className="workflow-module-badge">{row.module}</span>,
+      header: 'Request type',
+      render: (row) => {
+        const label = String(row.module || '')
+          .toLowerCase()
+          .replace(/_/g, ' ')
+          .replace(/^./, (c) => c.toUpperCase());
+        const autoDesc = /^Configurable reporting-manager approval workflow/i.test(row.description || '');
+        return (
+          <div className="workflow-type-cell">
+            <div className="workflow-type-name">{label}</div>
+            {row.description && !autoDesc && (
+              <div className="workflow-type-desc">{row.description}</div>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'branch',
-      header: 'Branch',
+      header: 'Applies to',
       render: (row) => {
         const branchObj = typeof row.branchId === 'object' && row.branchId !== null ? row.branchId : null;
         if (!row.branchId) {
-          return <span className="badge bg-secondary">All Branches (Org Default)</span>;
+          return <span className="workflow-scope-chip">All branches</span>;
         }
         return (
-          <span className="badge bg-light text-dark border">
-            {branchObj?.branchName || branchObj?.branchCode || 'Assigned Branch'}
+          <span className="workflow-scope-chip is-branch">
+            {branchObj?.branchName || branchObj?.branchCode || 'One branch'}
           </span>
         );
       },
     },
     {
-      key: 'title',
-      header: 'Workflow Name',
-      render: (row) => (
-        <div>
-          <div className="fw-semibold">{row.title}</div>
-          <small className="text-muted">{row.description || 'Standard approval sequence'}</small>
-        </div>
-      ),
-    },
-    {
       key: 'levels',
-      header: 'Approval Steps',
+      header: 'Who approves (in order)',
       render: (row) => (
-        <div>
-          {row.approvalLevels?.map((l) => {
+        <div className="workflow-steps-chain">
+          {row.approvalLevels?.map((l, idx) => {
             const isReportingManager = l.approverType === 'REPORTING_MANAGER';
             const roleObj = typeof l.requiredRole === 'object' && l.requiredRole !== null ? l.requiredRole : null;
             const roleIdStr = roleObj?._id || l.requiredRole || l.roleId;
@@ -533,18 +544,17 @@ function ApprovalWorkflows({ inboxMode = false, moduleFilter = null, inboxTitle 
               ? 'Reporting Manager'
               : roleObj?.roleName || matchedRole?.roleName || l.roleName || 'Selected role';
             return (
-              <span key={l.level} className="badge bg-light text-dark border me-1">
-                Step {l.level}: {displayRole}
-              </span>
+              <React.Fragment key={l.level}>
+                {idx > 0 && <MdChevronRight className="workflow-steps-arrow" />}
+                <span className="workflow-step-chip">
+                  <span className="workflow-step-num">{l.level}</span>
+                  {displayRole}
+                </span>
+              </React.Fragment>
             );
           })}
         </div>
       ),
-    },
-    {
-      key: 'selfApproval',
-      header: 'Self-Approval',
-      render: (row) => (row.allowSelfApproval ? <span className="text-success">Allowed</span> : <span className="text-muted">Prohibited</span>),
     },
     {
       key: 'status',
@@ -695,7 +705,7 @@ function ApprovalWorkflows({ inboxMode = false, moduleFilter = null, inboxTitle 
         title={inboxMode ? inboxTitle || 'My Approvals' : "Approval Workflows"}
         subtitle={inboxMode
           ? inboxSubtitle || 'Requests from your team that are waiting for your decision.'
-          : 'Configure ordered approval steps and process requests routed to you.'}
+          : 'Decide who approves each request (leave, reimbursement and more) and in what order. Requests waiting for you are in Pending Approvals.'}
         actions={
           <div className="d-flex gap-2">
             <Button variant="outline" onClick={loadData} className="d-flex align-items-center gap-1">
@@ -732,7 +742,6 @@ function ApprovalWorkflows({ inboxMode = false, moduleFilter = null, inboxTitle 
         }
       />
 
-        {alert && <FeedbackAlert variant={alert.type} message={alert.message} onClose={() => setAlert(null)} />}
 
         <Card className="approval-workflows-card">
           <Tab.Container activeKey={activeTab} onSelect={(k) => setActiveTab(k)}>

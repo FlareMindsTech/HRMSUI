@@ -97,27 +97,9 @@ export default function SettingsPage() {
 
   return (
     <PageShell className="settings-page-shell">
-      {/* ── 1. Top Executive Header Bar ── */}
-      <div className="settings-breadcrumb mb-2">
-        <span
-          className="settings-breadcrumb-root clickable"
-          onClick={() => navigate("/dashboard")}
-          role="button"
-          tabIndex={0}
-        >
-          Dashboard
-        </span>
-        <span className="mx-1">/</span>
-        <span className="settings-breadcrumb-current">Settings</span>
-        <span className="mx-1">/</span>
-        <span className="settings-breadcrumb-current">
-          {activeTab === "branches" ? "Branch Settings" : "Organization Settings"}
-        </span>
-      </div>
-
       <PageHeader
-        title="Enterprise Settings"
-        subtitle="Configure organizational rules, appearance theme, attendance enforcement, and branch-level settings."
+        title="Settings"
+        subtitle="Rules that apply to the whole organisation, and overrides for a single branch."
       />
 
       {/* ── 2. Segment Navigation Tabs Bar ── */}
@@ -131,7 +113,7 @@ export default function SettingsPage() {
             onClick={() => handleTabChange("organization")}
           >
             <FaBuilding className="settings-tab-icon" />
-            <span>Organization Settings</span>
+            <span>Organisation</span>
           </button>
         )}
 
@@ -144,7 +126,7 @@ export default function SettingsPage() {
             onClick={() => handleTabChange("branches")}
           >
             <FaCodeBranch className="settings-tab-icon" />
-            <span>Branch Settings</span>
+            <span>Branch overrides</span>
           </button>
         )}
       </div>
@@ -160,6 +142,7 @@ export default function SettingsPage() {
           </div>
         ) : activeTab === "branches" ? (
           <BranchSettingsSection
+            embedded
             lockedBranchId={lockedBranchId}
             onNavigateTab={handleNavigateOrgTab}
           />

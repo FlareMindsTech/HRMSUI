@@ -15,7 +15,10 @@ import {
   MdWorkHistory
 } from 'react-icons/md';
 import { useSelector } from 'react-redux';
-import { selectAuthUser, selectIsSystemAdmin } from '../../redux/slices/authSlice';
+import { selectAuthUser, selectIsSystemAdmin, useHasPermission } from '../../redux/slices/authSlice';
+import SettlementModal from '../../Components/Offboarding/SettlementModal';
+import ProbationPanel from '../../Components/Lifecycle/ProbationPanel';
+import { MdVerifiedUser } from 'react-icons/md';
 import DataTable from '../../Components/Common/DataTable';
 import StatusBadge from '../../Components/Common/StatusBadge';
 import LoadingSpinner from '../../Components/Common/LoadingSpinner';
@@ -79,7 +82,15 @@ function LifecycleManagement() {
   const userRole = currentUser?.roleCode || currentUser?.role?.roleCode || '';
   const isHrOrAdmin = isSystemAdmin || ['OWNER', 'ADMIN', 'HR', 'HR_MANAGER'].includes(userRole);
 
-  const [activeTab, setActiveTab] = useState(isHrOrAdmin ? 'resignations' : 'my-resignation');
+  // Full & final settlement (permission-based: same right that runs offboarding)
+  const hasPermission = useHasPermission();
+  const canSettle = hasPermission('user.manage_status');
+  const [activeTab, setActiveTab] = useState(() => {
+    // Probation reminders link here with ?tab=probation.
+    const fromLink = new URLSearchParams(window.location.search).get('tab');
+    if (fromLink === 'probation' && canSettle) return 'probation';
+    return isHrOrAdmin ? 'resignations' : 'my-resignation';
+  });
 
   // Resignations state
   const [resignations, setResignations] = useState([]);
@@ -134,6 +145,7 @@ function LifecycleManagement() {
 
   // Complete Offboarding Confirmation
   const [completeTarget, setCompleteTarget] = useState(null);
+  const [settlementTarget, setSettlementTarget] = useState(null);
 
   // Load Resignations
   const loadResignations = useCallback(async () => {
@@ -392,7 +404,10 @@ function LifecycleManagement() {
     {
       key: 'lastWorkingDate',
       header: 'LWD',
-      render: (row) => (row.lastWorkingDate ? new Date(row.lastWorkingDate).toLocaleDateString() : 'N/A'),
+      render: (row) => {
+        const lwd = row.lastWorkingDay || row.lastWorkingDate;
+        return lwd ? new Date(lwd).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A';
+      },
     },
     {
       key: 'clearances',
@@ -475,6 +490,15 @@ function LifecycleManagement() {
       header: 'Actions',
       render: (row) => (
         <div className="d-flex gap-2">
+          {canSettle && row.status !== 'CANCELLED' && row.status !== 'REJECTED' && (
+            <Button
+              size="sm"
+              variant={row.settlement?.status === 'PAID' ? 'outline-secondary' : 'outline-dark'}
+              onClick={() => setSettlementTarget(row)}
+            >
+              {row.settlement?.status === 'PAID' ? 'Settlement paid' : row.settlement?.status && row.settlement.status !== 'NONE' ? 'Settlement' : 'F&F settlement'}
+            </Button>
+          )}
           {isHrOrAdmin && row.status !== 'COMPLETED' && (
             <>
               <Button
@@ -556,6 +580,13 @@ function LifecycleManagement() {
                 <Nav.Item>
                   <Nav.Link eventKey="offboardings">
                     <MdAssignmentTurnedIn className="me-1" /> Offboarding & Clearances
+                  </Nav.Link>
+                </Nav.Item>
+              )}
+              {canSettle && (
+                <Nav.Item>
+                  <Nav.Link eventKey="probation">
+                    <MdVerifiedUser className="me-1" /> Probation
                   </Nav.Link>
                 </Nav.Item>
               )}
@@ -652,6 +683,12 @@ function LifecycleManagement() {
                       onPageChange={(p) => setOffPage(p)}
                     />
                   )}
+                </Tab.Pane>
+              )}
+
+              {canSettle && (
+                <Tab.Pane eventKey="probation">
+                  {activeTab === 'probation' && <ProbationPanel />}
                 </Tab.Pane>
               )}
 
@@ -868,7 +905,16 @@ function LifecycleManagement() {
           onConfirm={handleCompleteConfirm}
           onCancel={() => setCompleteTarget(null)}
         />
-      </Container>
+              <SettlementModal
+          show={Boolean(settlementTarget)}
+          offboarding={settlementTarget}
+          onClose={() => setSettlementTarget(null)}
+          onSaved={(status) => {
+            setAlert({ type: 'success', message: status === 'PAID' ? 'Settlement marked as paid.' : status === 'APPROVED' ? 'Settlement approved.' : 'Settlement draft saved.' });
+            loadOffboardings();
+          }}
+        />
+</Container>
     </div>
   );
 }

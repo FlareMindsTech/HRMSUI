@@ -44,8 +44,8 @@ function ReimbursementManagement() {
   // Backend 7.4 split: submit -> reimbursement.submit, list -> reimbursement.read,
   // pay -> reimbursement.pay (+ APPROVED-settlement gate server-side).
   // Role-code fallback kept for pre-seed backends without the module.
-  const canSubmit = hasPermission('reimbursement.submit') || !!currentUser;
-  const canReadAll = hasPermission('reimbursement.read') || isSystemAdmin || ['OWNER', 'ADMIN', 'HR', 'HR_MANAGER', 'FINANCE'].includes(userRole);
+  const canSubmit = hasPermission('reimbursement.submit') || hasPermission('finance.reimbursements.create');
+  const canReadAll = hasPermission('reimbursement.read') || hasPermission('reimbursement.read.all') || isSystemAdmin || ['OWNER', 'ADMIN', 'HR', 'HR_MANAGER', 'FINANCE'].includes(userRole);
   const canPay = hasPermission('reimbursement.pay') || isSystemAdmin || ['OWNER', 'ADMIN', 'FINANCE'].includes(userRole);
   // Employees are self-service even though their seed includes the generic
   // `reimbursement.read` code: they must not see or download other people's
@@ -481,9 +481,11 @@ function ReimbursementManagement() {
                 </Button>
               )
             ) : (
-              <Button variant="primary" onClick={() => setShowSubmitModal(true)} className="d-flex align-items-center gap-1">
-                <MdAddCircle /> Submit Claim
-              </Button>
+              canSubmit && (
+                <Button variant="primary" onClick={() => setShowSubmitModal(true)} className="d-flex align-items-center gap-1">
+                  <MdAddCircle /> Submit Claim
+                </Button>
+              )
             )}
           </div>
         }

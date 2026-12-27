@@ -17,3 +17,112 @@
   border-bottom-color: currentColor;
   background: transparent;
 }
+
+.my-account-photo {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-secondary-bg, #eef0f3);
+  color: var(--bs-secondary-color, #5b6472);
+  font-weight: 600;
+  font-size: 1.25rem;
+}
+
+.my-account-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* My Settings: reuses the Organization Settings two-column layout. */
+.my-settings-nav-hint {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--color-secondary-text, #64748b);
+}
+
+@media (max-width: 768px) {
+  .my-settings-layout {
+    flex-direction: column !important;
+  }
+  .my-settings-layout .org-settings-sidebar {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    flex-direction: row !important;
+    overflow-x: auto;
+    border-right: 0 !important;
+    border-bottom: 1px solid var(--ink-border, #e2e8f0) !important;
+  }
+}
+
+.my-settings-layout .org-settings-content > .card {
+  box-shadow: none !important;
+  border: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+/* ── My Settings: professional profile layout ── */
+.my-settings-page .org-settings-content { background: transparent; padding: 0; border: none; box-shadow: none; }
+.my-panel-stack { display: flex; flex-direction: column; gap: 16px; }
+.my-card {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 20px 24px;
+}
+.my-card-title { font-size: 15px; font-weight: 700; color: #0F172A; margin: 0 0 4px; }
+.my-card-desc { font-size: 13px; color: #64748B; margin: 0 0 16px; }
+.my-card-note { font-size: 12.5px; color: #64748B; margin: 16px 0 0; }
+
+.my-id-card { display: flex; align-items: center; gap: 20px; }
+.my-id-photo-wrap { position: relative; flex-shrink: 0; }
+.my-id-photo { width: 84px !important; height: 84px !important; font-size: 28px; }
+.my-id-photo-btn {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid #FFFFFF;
+  border-radius: 50%;
+  background: var(--th-nav-bg, #1E293B);
+  color: #FFFFFF;
+  cursor: pointer;
+}
+.my-id-photo-btn:disabled { opacity: 0.6; cursor: wait; }
+.my-id-photo-status { font-size: 11.5px; color: #64748B; margin-top: 6px; text-align: center; }
+.my-id-photo-alert { position: absolute; top: 100%; left: 0; width: 280px; margin-top: 8px; z-index: 5; }
+.my-id-name { font-size: 20px; font-weight: 700; color: #0F172A; margin: 0; }
+.my-id-sub { font-size: 13.5px; color: #475569; margin-top: 2px; }
+.my-id-chip {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #F1F5F9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.my-field-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin: 12px 0 0;
+}
+.my-field-grid dt { font-size: 12px; font-weight: 500; color: #64748B; }
+.my-field-grid dd { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: #0F172A; word-break: break-word; }
+
+@media (max-width: 992px) { .my-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 576px) { .my-field-grid { grid-template-columns: 1fr; } .my-id-card { flex-direction: column; text-align: center; } }

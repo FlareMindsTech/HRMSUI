@@ -305,9 +305,10 @@ function App() {
               )
             }
           />
-          {/* Signup — dedicated Light Mode Only screen (no dark theme card) */}
+          {/* Company registration (new owner only). Staff get their login from HR. */}
+          <Route path="/signup" element={<Navigate to="/register-company" replace />} />
           <Route
-            path="/signup"
+            path="/register-company"
             element={
               isAuthenticated ? (
                 <Navigate to={mustChangePassword ? '/change-password' : getAuthenticatedRedirect()} replace />
@@ -411,6 +412,17 @@ function App() {
               <Route path="/my-approvals" element={<Navigate to="/resignation-approvals" replace />} />
               <Route path="/my-resignation" element={<MyResignationPage />} />
               <Route
+                path="/claim-approvals"
+                element={
+                  <ApprovalWorkflows
+                    inboxMode
+                    moduleFilter="REIMBURSEMENT"
+                    inboxTitle="Claim Approvals"
+                    inboxSubtitle="Expense claims from your team waiting for your decision."
+                  />
+                }
+              />
+              <Route
                 path="/resignation-approvals"
                 element={
                   <ApprovalWorkflows
@@ -434,6 +446,9 @@ function App() {
               <Route path="/platform/plans" element={<PlatformPlans />} />
               <Route path="/platform/audit-logs" element={<PlatformAuditLogs />} />
               <Route path="/platform/*" element={<Navigate to="/platform" replace />} />
+              <Route path="/my-settings" element={<Navigate to="/my-account" replace />} />
+              {/* Unknown URL inside the app: send to the dashboard instead of a blank page. */}
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Route>
             )
           ) : (

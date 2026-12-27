@@ -36,6 +36,13 @@ import ConfirmModal from "../Common/ConfirmModal";
 import CrudModal from "../Common/CrudModal";
 import "./FinancialYearsSection.css";
 
+// 01 Apr 2026, so a day-first reader never mistakes it for 4 January.
+const prettyDate = (value) => {
+  if (!value) return "";
+  const d = new Date(String(value).length === 10 ? `${value}T00:00:00Z` : value);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+};
+
 function FinancialYearsSection({ lockedBranchId }) {
   const hasPermission = useHasPermission(); const isSystemAdmin = useSelector(selectIsSystemAdmin);
   const authUser = useSelector(selectAuthUser);
@@ -123,9 +130,22 @@ function FinancialYearsSection({ lockedBranchId }) {
       .catch((e) => console.warn("Failed to load branches dropdown:", e));
   }, []);
 
+  // Suggest the first April-March year not already used by the selected scope.
+  const suggestNextYear = (branchId = "") => {
+    const used = new Set(
+      (financialYears || [])
+        .filter((fy) => String(fy.branchId?._id || fy.branchId || "") === String(branchId || ""))
+        .map((fy) => (fy.startDate ? new Date(fy.startDate).getUTCFullYear() : null))
+        .filter(Boolean)
+    );
+    let start = new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+    while (used.has(start)) start += 1;
+    return { name: `FY ${start}-${start + 1}`, startDate: `${start}-04-01`, endDate: `${start + 1}-03-31` };
+  };
+
   const handleOpenCreate = () => {
     setEditingFY(null);
-    setFormData({ ...initialForm, branchId: lockedBranchId || "" });
+    setFormData({ ...initialForm, branchId: lockedBranchId || "", ...suggestNextYear(lockedBranchId || "") });
     setModalError("");
     setShowModal(true);
   };
@@ -344,8 +364,8 @@ function FinancialYearsSection({ lockedBranchId }) {
               header: "Period Range",
               render: (fy) => (
                 <div className="font-monospace small">
-                  {fy.startDate ? new Date(fy.startDate).toLocaleDateString() : "N/A"} &rarr;{" "}
-                  {fy.endDate ? new Date(fy.endDate).toLocaleDateString() : "N/A"}
+                  {fy.startDate ? prettyDate(fy.startDate) : "N/A"} &rarr;{" "}
+                  {fy.endDate ? prettyDate(fy.endDate) : "N/A"}
                 </div>
               ),
             },
@@ -486,24 +506,28 @@ function FinancialYearsSection({ lockedBranchId }) {
 
               <Col md={3}>
                 <Form.Group>
-                  <Form.Label>Start Date <span className="text-danger">*</span></Form.Label>
+                  <Form.Label htmlFor="fy-start-date">Start Date <span className="text-danger">*</span></Form.Label>
                   <Form.Control
+                    id="fy-start-date"
                     type="date"
                     required
                     value={formData.startDate}
                     onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
                   />
+                  <Form.Text>{prettyDate(formData.startDate)}</Form.Text>
                 </Form.Group>
               </Col>
               <Col md={3}>
                 <Form.Group>
-                  <Form.Label>End Date <span className="text-danger">*</span></Form.Label>
+                  <Form.Label htmlFor="fy-end-date">End Date <span className="text-danger">*</span></Form.Label>
                   <Form.Control
+                    id="fy-end-date"
                     type="date"
                     required
                     value={formData.endDate}
                     onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
                   />
+                  <Form.Text>{prettyDate(formData.endDate)}</Form.Text>
                 </Form.Group>
               </Col>
 

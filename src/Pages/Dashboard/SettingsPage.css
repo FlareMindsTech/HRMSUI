@@ -171,3 +171,51 @@
 .settings-content-viewport {
   width: 100%;
 }
+
+/* ── Simple underline tabs (replaces the big card tabs) ── */
+.settings-tabs-bar {
+  display: flex !important;
+  gap: 4px !important;
+  padding: 0 !important;
+  margin: 0 0 20px !important;
+  border: none !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  width: 100% !important;
+}
+
+.settings-tab-btn {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+  padding: 10px 14px !important;
+  margin-bottom: -1px !important;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #64748B !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+}
+
+.settings-tab-btn:hover {
+  color: #0F172A !important;
+  background: transparent !important;
+}
+
+.settings-tab-btn.active {
+  color: #0F172A !important;
+  border-bottom-color: var(--th-nav-bg, #1E293B) !important;
+  background: transparent !important;
+}
+
+.settings-tab-icon {
+  margin: 0 !important;
+  font-size: 13px !important;
+}

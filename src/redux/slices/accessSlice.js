@@ -37,10 +37,20 @@ const initialState = {
 // endpoint no longer fails the whole batch.
 export const fetchAccessMasters = createAsyncThunk(
   'access/fetchMasters',
-  async ({ force = false } = {}, { rejectWithValue }) => {
+  async ({ force = false } = {}, { rejectWithValue, getState }) => {
     try {
+      // The full role list needs one of the role/workflow permissions the
+      // server checks; skip it otherwise so HR pages do not log a 403.
+      const auth = getState()?.auth || {};
+      const codes = (auth.permissions || []).map((p) => (typeof p === 'string' ? p : p?.code)).filter(Boolean);
+      const canListRoles =
+        auth.user?.isOwner === true ||
+        auth.user?.isPlatformAdmin === true ||
+        codes.includes('*') ||
+        ['role.read', 'approval.configure', 'approval.manage', 'workflow.manage', 'workflow.configure', 'leave.policy.manage']
+          .some((c) => codes.includes(c));
       const [roles, assignableRoles, permissionCatalog, menus] = await Promise.all([
-        fetchAllRoles().catch(() => []),
+        canListRoles ? fetchAllRoles().catch(() => []) : Promise.resolve([]),
         fetchAssignableRoles().catch(() => []),
         fetchPermissionCatalog().catch(() => ({})),
         fetchAllMenus().catch(() => []),

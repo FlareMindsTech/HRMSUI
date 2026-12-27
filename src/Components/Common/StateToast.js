@@ -98,6 +98,16 @@ export const toast = {
 
 export const useStateToast = () => toast;
 
+// Show an inline-alert style object ({ type|variant, message }) as a toast.
+export const toastAlert = (alert) => {
+  if (!alert || !alert.message) return;
+  const kind = String(alert.type || alert.variant || "info").toLowerCase();
+  if (kind === "success") toast.success(alert.message);
+  else if (kind === "danger" || kind === "error") toast.error(alert.message);
+  else if (kind === "warning") toast.warning(alert.message);
+  else toast.info(alert.message);
+};
+
 function StateToastCard({ item }) {
   const { id, kind, title, description, duration } = item;
   const [paused, setPaused] = useState(false);

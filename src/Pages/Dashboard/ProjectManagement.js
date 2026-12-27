@@ -82,6 +82,9 @@ import {
   matchesEmployeeSearchAndRole,
 } from '../../utils/employeeDisplay';
 import './ProjectManagement.css';
+import ProjectCardsGrid from './Projects/ProjectCardsGrid';
+import TaskKanbanBoard from './Projects/TaskKanbanBoard';
+import { LuKanban, LuList } from 'react-icons/lu';
 
 // ============================================================
 // Constants - Empty form templates & status/priority options
@@ -181,6 +184,7 @@ function ProjectManagement() {
   // Active Workspace Tab
   const [activeTab, setActiveTab] = useState('overview');
   const [projectSearch, setProjectSearch] = useState('');
+  const [taskView, setTaskView] = useState('board'); // 'board' | 'list'
 
   // Responsive / Mobile
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
@@ -1520,6 +1524,19 @@ function ProjectManagement() {
               </Col>
             </Row>
 
+            {/* ALL PROJECTS: card grid with search, filter chips, progress and due state */}
+            <ProjectCardsGrid
+              projects={projects}
+              search={projectSearch}
+              onSearchChange={setProjectSearch}
+              filter={dashboardCategoryFilter}
+              onFilterChange={setDashboardCategoryFilter}
+              currentUserId={user?.id || user?._id || ''}
+              onOpen={selectProject}
+              canCreate={canCreateProject}
+              onCreate={openCreateProject}
+            />
+
             {/* ROW 2: PROJECT ANALYTICS (LEFT) | SPRINTS (MIDDLE) | PROJECT LIST (RIGHT) */}
             <Row className="g-3">
               {/* Project Analytics Capsule Chart */}
@@ -1560,7 +1577,7 @@ function ProjectManagement() {
               </Col>
 
               {/* Sprints Widget (Showing Real Sprints, No Dummy Meeting, Theme Styled) */}
-              <Col xs={12} md={6} lg={3}>
+              <Col xs={12} md={12} lg={6}>
                 <div className="pm-card-box">
                   <div className="pm-sprints-box">
                     <div className="pm-card-box-header mb-2">
@@ -1636,68 +1653,6 @@ function ProjectManagement() {
                 </div>
               </Col>
 
-              {/* Project Mini List (Real Data Only) */}
-              <Col xs={12} md={6} lg={3}>
-                <div className="pm-card-box">
-                  <div className="pm-card-box-header">
-                    <div className="d-flex align-items-center gap-2">
-                      <h4 className="pm-card-box-title">
-                        Projects {dashboardCategoryFilter !== 'all' && (
-                          <span className="small fw-normal text-muted">
-                            ({dashboardCategoryFilter === 'ended' ? 'Ended' : dashboardCategoryFilter === 'running' ? 'Running' : 'Pending'})
-                          </span>
-                        )}
-                      </h4>
-                      {dashboardCategoryFilter !== 'all' && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="p-0 text-decoration-none small"
-                          style={{ fontSize: '0.72rem', color: 'var(--color-primary)' }}
-                          onClick={() => setDashboardCategoryFilter('all')}
-                        >
-                          Show All
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-
-                  {filteredProjects.length > 0 ? (
-                    <div className="pm-project-mini-list">
-                      {filteredProjects.slice(0, 6).map((item, idx) => {
-                        const ProjectBadgeIcons = [LuLayers, LuCircle, LuPlus, LuActivity, LuFolder, LuLayers];
-                        const bgs = ['#EAF0FC', '#E6F6F0', '#FEF3F2', '#FFFBEB', '#F3E8FF', '#ECFDF5'];
-                        const cols = ['#2563EB', '#059669', '#E11D48', '#D97706', '#9333EA', '#10B981'];
-                        const iconBg = bgs[idx % bgs.length];
-                        const iconCol = cols[idx % cols.length];
-                        const BadgeIcon = ProjectBadgeIcons[idx % ProjectBadgeIcons.length];
-
-                        return (
-                          <div
-                            key={item._id || idx}
-                            className="pm-project-mini-item"
-                            onClick={() => selectProject(item)}
-                          >
-                            <div className="pm-mini-badge-icon" style={{ backgroundColor: iconBg, color: iconCol, fontWeight: 'bold' }}>
-                              <BadgeIcon size={14} aria-hidden="true" />
-                            </div>
-                            <div className="flex-grow-1 min-w-0">
-                              <p className="pm-mini-project-name text-truncate">{item.projectName}</p>
-                              <p className="pm-mini-project-due">
-                                Due: {item.endDate ? formatDate(item.endDate) : 'No due date'}
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="d-flex flex-column align-items-center justify-content-center py-4 text-center">
-                      <p className="text-muted small mb-2">No projects created yet.</p>
-                    </div>
-                  )}
-                </div>
-              </Col>
             </Row>
 
             {/* ROW 3: TEAM COLLABORATION (LEFT) | PROJECT PROGRESS GAUGE (MIDDLE) | TIME TRACKER (RIGHT) */}
@@ -1707,6 +1662,7 @@ function ProjectManagement() {
                 <div className="pm-card-box">
                   <div className="pm-card-box-header">
                     <h4 className="pm-card-box-title">Team Collaboration</h4>
+                    {hasPermission('project.add_member') && (
                     <Button
                       variant="secondary"
                       size="sm"
@@ -1715,6 +1671,7 @@ function ProjectManagement() {
                     >
                       Add Member
                     </Button>
+                    )}
                   </div>
 
                   {companyUsers.length > 0 ? (
@@ -2013,7 +1970,17 @@ function ProjectManagement() {
                         <Card className="border-0 shadow-sm mb-3">
                           <Card.Body className="p-3">
                             <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                              <h6 className="fw-bold mb-0 text-uppercase small text-muted">Tasks</h6>
+                              <div className="d-flex align-items-center gap-3">
+                                <h6 className="fw-bold mb-0 text-uppercase small text-muted">Tasks</h6>
+                                <div className="pr-view-toggle" role="group" aria-label="Task view">
+                                  <button type="button" className={taskView === 'board' ? 'is-active' : ''} aria-pressed={taskView === 'board'} onClick={() => setTaskView('board')}>
+                                    <LuKanban size={13} aria-hidden="true" /> Board
+                                  </button>
+                                  <button type="button" className={taskView === 'list' ? 'is-active' : ''} aria-pressed={taskView === 'list'} onClick={() => setTaskView('list')}>
+                                    <LuList size={13} aria-hidden="true" /> List
+                                  </button>
+                                </div>
+                              </div>
                               {canManageTasks && (
                                 <Button
                                   size="sm" variant="outline" className="pm-outline-btn d-flex align-items-center gap-1 rounded-pill"
@@ -2068,7 +2035,22 @@ function ProjectManagement() {
                               <p className="text-muted small mb-0">No tasks match this view.</p>
                             )}
 
-                            {!tasksLoading && filteredTasks.length > 0 && (
+                            {!tasksLoading && filteredTasks.length > 0 && taskView === 'board' && (
+                              <TaskKanbanBoard
+                                tasks={filteredTasks}
+                                statuses={TASK_STATUS_OPTIONS}
+                                canChangeStatus={(task) => {
+                                  const isMyTask = task.assignedTo && getId(task.assignedTo) === user?.id;
+                                  return !isReadOnlyProjectViewer && Boolean(isMyTask || canManageTasks);
+                                }}
+                                onStatusChange={quickStatusChange}
+                                onOpenTask={canManageTasks ? openEditTask : undefined}
+                                getAssigneeName={(task) => (task.assignedTo ? getDisplayName(task.assignedTo) : '')}
+                                getSprintName={getSprintName}
+                              />
+                            )}
+
+                            {!tasksLoading && filteredTasks.length > 0 && taskView === 'list' && (
                               <div className="table-responsive">
                                 <DataTable
                                   hover

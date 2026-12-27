@@ -124,12 +124,7 @@ export const BRANCH_NAV_GROUPS = [
       { key: "leave-settings", label: "Leave Settings", icon: FaCalendarCheck, perm: "leave.policy.manage" },
     ],
   },
-  {
-    groupId: "settings",
-    groupTitle: "Settings",
-    groupIcon: FaCog,
-    tabs: [{ key: "settings", label: "Branch Settings", icon: FaCog, perm: "branch.view" }],
-  },
+  // Branch settings live in one place: Control > Settings > Branch overrides.
 ];
 
 /* ───────────────────────── Legacy URL aliases ───────────────────────── */

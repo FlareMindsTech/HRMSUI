@@ -1,182 +1,311 @@
-import React from 'react';
-import PageShell from '../../Components/Common/PageShell';
-import PageHeader from '../../Components/Common/PageHeader';
-import { useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useSelector } from "react-redux";
+import { Nav } from "react-bootstrap";
+import { MdReceipt, MdDownload, MdInfoOutline } from "react-icons/md";
+import PageShell from "../../Components/Common/PageShell";
+import PageHeader from "../../Components/Common/PageHeader";
+import Button from "../../Components/Common/Button";
+import FeedbackAlert from "../../Components/Common/FeedbackAlert";
+import LoadingSpinner from "../../Components/Common/LoadingSpinner";
+import { selectAuthUser, useHasPermission } from "../../redux/slices/authSlice";
 import {
-  MdReceipt,
-  MdDashboard,
-  MdPeople,
-  MdAccessTime,
-  MdArrowForward,
-  MdChevronRight,
-  MdPayments,
-  MdCalculate,
-  MdReceiptLong,
-  MdAccountBalanceWallet
-} from 'react-icons/md';
-import { FaInfoCircle } from 'react-icons/fa';
-import './PlaceholderModules.css';
+  currentMonthKey,
+  downloadCsv,
+  formatINR,
+  getEmployeePayslipApi,
+  getMyPayslipApi,
+  getSalaryRegisterApi,
+  monthLabel,
+} from "../../Api/Finance/financeBasicApi";
+import PayslipView from "./Finance/PayslipView";
+import TaxDeclarations from "./Finance/TaxDeclarations";
+import PayrollRun from "./Finance/PayrollRun";
+import "./Finance/FinanceBasic.css";
 
-function Payslip() {
-  const navigate = useNavigate();
-
-  const shortcuts = [
-    {
-      title: 'Dashboard',
-      path: '/dashboard',
-      desc: 'Overview & metrics',
-      icon: <MdDashboard />
-    },
-    {
-      title: 'User Management',
-      path: '/users',
-      desc: 'Employee directory',
-      icon: <MdPeople />
-    },
-    {
-      title: 'Attendance',
-      path: '/attendance',
-      desc: 'Work hours & timesheets',
-      icon: <MdAccessTime />
-    }
-  ];
-
-  const plannedScopes = [
-    {
-      title: 'Monthly Salary Statements',
-      desc: 'Downloadable official monthly payslips, earnings breakdowns, and payout notifications.',
-      icon: <MdReceiptLong />
-    },
-    {
-      title: 'Tax Deductions & TDS',
-      desc: 'Income tax deductions, professional tax calculations, and quarterly TDS summaries.',
-      icon: <MdCalculate />
-    },
-    {
-      title: 'Reimbursements & Allowances',
-      desc: 'Approved reimbursement claims, travel allowances, and supplementary payout statements.',
-      icon: <MdPayments />
-    },
-    {
-      title: 'Compensation & CTC Structure',
-      desc: 'Detailed annual compensation structure, salary revisions, and gross-to-net calculators.',
-      icon: <MdAccountBalanceWallet />
-    }
-  ];
-
+function MonthPicker({ value, onChange }) {
   return (
-    <PageShell className="placeholder-page-shell">
-      {/* ── Breadcrumb & Page Header ── */}
-      <div className="placeholder-breadcrumb">
-        <span
-          className="clickable"
-          onClick={() => navigate('/dashboard')}
-          role="link"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              navigate('/dashboard');
-            }
-          }}
-        >
-          Dashboard
-        </span>
-        <MdChevronRight />
-        <span>Payslip</span>
-      </div>
-
-      <PageHeader
-        title="Payslip Management"
-        subtitle="Employee salary and payslip information workspace."
-        actions={
-          <div className="placeholder-status-badge">
-            <span className="placeholder-status-dot"></span>
-            Payroll Integration Pending
-          </div>
-        }
+    <label className="fin-month">
+      Month
+      <input
+        type="month"
+        value={value}
+        max={currentMonthKey()}
+        onChange={(e) => e.target.value && onChange(e.target.value)}
       />
-
-      {/* ── Main Workspace Card ── */}
-      <div className="placeholder-workspace-card">
-        {/* Hero Section */}
-        <div className="placeholder-hero">
-          <div className="placeholder-hero-icon-wrapper payslip">
-            <MdReceipt />
-          </div>
-          <h2 className="placeholder-hero-title">Payslip & Payroll Workspace</h2>
-          <p className="placeholder-hero-text">
-            This module provides a secure portal for monthly salary statements, tax breakdown summaries, and compensation slips.
-            Integration with the backend payroll engine and automated disbursement records is currently scheduled.
-          </p>
-
-          {/* Notice Box */}
-          <div className="placeholder-notice-box">
-            <FaInfoCircle className="placeholder-notice-icon" />
-            <div>
-              <div className="placeholder-notice-title">Integration Status: Awaiting Payroll Engine</div>
-              <p className="placeholder-notice-desc">
-                The interface framework is prepared. Once payroll calculation pipelines and slip generation services are integrated, authenticated employees and administrators will be able to view and download salary statements here.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Planned Capabilities Section */}
-        <div className="placeholder-scope-section">
-          <div className="placeholder-section-heading">
-            <MdPayments />
-            Planned Payroll Features
-          </div>
-          <div className="placeholder-scope-grid">
-            {plannedScopes.map((scope, idx) => (
-              <div key={idx} className="placeholder-scope-item">
-                <div className="placeholder-scope-item-icon">
-                  {scope.icon}
-                </div>
-                <div className="placeholder-scope-item-title">{scope.title}</div>
-                <p className="placeholder-scope-item-desc">{scope.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* ── Quick Navigation Shortcuts ── */}
-      <div className="placeholder-shortcuts-card">
-        <div className="placeholder-shortcuts-header">
-          <div>
-            <h3 className="placeholder-shortcuts-title">Active HRMS Modules</h3>
-            <span className="placeholder-shortcuts-subtitle">
-              Jump directly to currently available modules in the application
-            </span>
-          </div>
-        </div>
-
-        <div className="placeholder-shortcuts-grid">
-          {shortcuts.map((sc, idx) => (
-            <button
-              key={idx}
-              className="placeholder-shortcut-btn"
-              onClick={() => navigate(sc.path)}
-              type="button"
-            >
-              <div className="placeholder-shortcut-left">
-                <div className="placeholder-shortcut-icon">
-                  {sc.icon}
-                </div>
-                <div>
-                  <div className="placeholder-shortcut-name">{sc.title}</div>
-                  <div className="placeholder-shortcut-target">{sc.path}</div>
-                </div>
-              </div>
-              <MdArrowForward className="placeholder-shortcut-arrow" />
-            </button>
-          ))}
-        </div>
-      </div>
-    </PageShell>
+    </label>
   );
 }
 
-export default Payslip;
+function BasicNote() {
+  return (
+    <div className="fin-note">
+      <MdInfoOutline size={18} aria-hidden="true" />
+      <div>
+        Live estimate from each employee's salary structure, pro-rated for joining or exit and reduced by loss of pay
+        (absent working days and unpaid leave). The final figures are set in the Payroll run tab.
+      </div>
+    </div>
+  );
+}
+
+function MyPayslip({ organizationName }) {
+  const [month, setMonth] = useState(currentMonthKey());
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    getMyPayslipApi(month)
+      .then((result) => !cancelled && setData(result))
+      .catch((err) => !cancelled && setError(err.message))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [month]);
+
+  return (
+    <>
+      <div className="fin-toolbar fin-no-print">
+        <MonthPicker value={month} onChange={setMonth} />
+      </div>
+      {error && <FeedbackAlert variant="danger" message={error} className="mb-3" />}
+      {loading ? (
+        <div className="d-flex justify-content-center py-5"><LoadingSpinner /></div>
+      ) : (
+        data && <PayslipView data={data} organizationName={organizationName} />
+      )}
+    </>
+  );
+}
+
+function SalaryRegister({ organizationName }) {
+  const [month, setMonth] = useState(currentMonthKey());
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [openSlip, setOpenSlip] = useState(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    getSalaryRegisterApi(month)
+      .then(setData)
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, [month]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = data?.rows || [];
+    if (!q) return list;
+    return list.filter(
+      (r) => r.employee.name.toLowerCase().includes(q) || r.employee.employeeCode.toLowerCase().includes(q)
+    );
+  }, [data, search]);
+
+  const openPayslip = async (row) => {
+    try {
+      setOpenSlip(await getEmployeePayslipApi(row.employee._id, month));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  if (openSlip) {
+    return <PayslipView data={openSlip} organizationName={organizationName} onBack={() => setOpenSlip(null)} />;
+  }
+
+  const exportCsv = () =>
+    downloadCsv(
+      `salary-register-${month}.csv`,
+      ["Employee ID", "Name", "Department", "Branch", "LOP days", "Paid days", "Gross", "Deductions", "Net pay"],
+      (data?.rows || []).map((r) => [
+        r.employee.employeeCode,
+        r.employee.name,
+        r.employee.department,
+        r.employee.branch,
+        r.lopDays ?? 0,
+        r.paidDays ?? r.payableDays,
+        r.gross,
+        r.totalDeductions,
+        r.netPay,
+      ])
+    );
+
+  return (
+    <>
+      <div className="fin-toolbar">
+        <div className="d-flex align-items-center gap-3 flex-wrap">
+          <MonthPicker value={month} onChange={setMonth} />
+          <input
+            type="search"
+            className="form-control form-control-sm"
+            style={{ width: 220 }}
+            placeholder="Search name or ID"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search employees"
+          />
+        </div>
+        <Button variant="secondary" onClick={exportCsv} disabled={!data?.rows?.length}>
+          <MdDownload className="me-1" aria-hidden="true" /> Export CSV
+        </Button>
+      </div>
+      <BasicNote />
+      {error && <FeedbackAlert variant="danger" message={error} className="mb-3" />}
+
+      {data && (
+        <div className="fin-kpis">
+          <div className="fin-kpi">
+            <div className="fin-kpi-label">Employees</div>
+            <div className="fin-kpi-value">{data.employees}</div>
+            <div className="fin-kpi-sub">{monthLabel(data.month)}</div>
+          </div>
+          <div className="fin-kpi">
+            <div className="fin-kpi-label">Gross salary</div>
+            <div className="fin-kpi-value">{formatINR(data.totals.gross)}</div>
+          </div>
+          <div className="fin-kpi">
+            <div className="fin-kpi-label">Deductions</div>
+            <div className="fin-kpi-value">{formatINR(data.totals.totalDeductions)}</div>
+          </div>
+          <div className="fin-kpi">
+            <div className="fin-kpi-label">Net pay</div>
+            <div className="fin-kpi-value">{formatINR(data.totals.netPay)}</div>
+          </div>
+          {data.missingStructure > 0 && (
+            <div className="fin-kpi">
+              <div className="fin-kpi-label">No salary structure</div>
+              <div className="fin-kpi-value text-danger">{data.missingStructure}</div>
+              <div className="fin-kpi-sub">Add it in the employee profile</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="fin-card">
+        {loading ? (
+          <div className="d-flex justify-content-center py-4"><LoadingSpinner /></div>
+        ) : rows.length === 0 ? (
+          <div className="fin-empty">No employees on payroll for this month.</div>
+        ) : (
+          <div className="table-responsive">
+            <table className="fin-table">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Department</th>
+                  <th className="num">LOP days</th>
+                  <th className="num">Paid days</th>
+                  <th className="num">Gross</th>
+                  <th className="num">Deductions</th>
+                  <th className="num">Net pay</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr
+                    key={r.employee._id}
+                    className="is-clickable"
+                    onClick={() => openPayslip(r)}
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === "Enter" && openPayslip(r)}
+                    title="Open payslip"
+                  >
+                    <td>
+                      <div className="fw-semibold">{r.employee.name}</div>
+                      <div className="small text-muted">{r.employee.employeeCode}</div>
+                    </td>
+                    <td>{r.employee.department || "-"}</td>
+                    <td className={`num ${r.lopDays > 0 ? "text-danger" : ""}`}>{r.lopDays ?? 0}</td>
+                    <td className="num">{r.paidDays ?? r.payableDays}</td>
+                    {r.hasStructure ? (
+                      <>
+                        <td className="num">{formatINR(r.gross)}</td>
+                        <td className="num">{formatINR(r.totalDeductions)}</td>
+                        <td className="num fw-semibold">{formatINR(r.netPay)}</td>
+                      </>
+                    ) : (
+                      <td colSpan={3} className="num">
+                        <span className="fin-pill fin-pill--warn">No salary structure</span>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Finance > Payslip (basic v1). Tabs: own payslip, salary register (payroll
+ * managers), tax declarations. Tabs are addressable with ?tab=.
+ */
+export default function Payslip() {
+  const user = useSelector(selectAuthUser);
+  const hasPermission = useHasPermission();
+  const canManage = hasPermission("finance.payroll.manage");
+  // Read-only payroll viewers (e.g. Chairman) see the register and tax list, no review buttons.
+  const canViewRegister = canManage || hasPermission("finance.payroll.view");
+  const hasOwnPayslip = user?.isOwner !== true && hasPermission("finance.payslips.view");
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const tabs = useMemo(() => {
+    const list = [];
+    if (hasOwnPayslip) list.push({ key: "mine", label: "My payslip" });
+    if (canViewRegister) list.push({ key: "run", label: "Payroll run" });
+    if (canViewRegister) list.push({ key: "register", label: "Salary register" });
+    list.push({ key: "tax", label: "Tax declarations" });
+    return list;
+  }, [hasOwnPayslip, canViewRegister]);
+
+  const requested = searchParams.get("tab");
+  const activeTab = tabs.some((t) => t.key === requested) ? requested : tabs[0].key;
+  const organizationName = user?.organizationName || "";
+
+  return (
+    <PageShell>
+      <PageHeader
+        title={activeTab === "tax" ? "Tax Declarations" : "Payslip"}
+        subtitle={
+          activeTab === "tax"
+            ? "Declare your investments for the financial year; HR reviews them."
+            : canViewRegister
+            ? "Monthly salary with loss of pay. Run, review and lock payroll each month."
+            : "Your monthly salary statement. Download it as PDF or print it."
+        }
+        icon={<MdReceipt size={20} />}
+      />
+      <Nav
+        variant="tabs"
+        className="mb-3 fin-no-print"
+        activeKey={activeTab}
+        onSelect={(key) => setSearchParams({ tab: key }, { replace: true })}
+      >
+        {tabs.map((tab) => (
+          <Nav.Item key={tab.key}>
+            <Nav.Link eventKey={tab.key}>{tab.label}</Nav.Link>
+          </Nav.Item>
+        ))}
+      </Nav>
+      {activeTab === "mine" && <MyPayslip organizationName={organizationName} />}
+      {activeTab === "run" && <PayrollRun canManage={canManage} isOwner={user?.isOwner === true} />}
+      {activeTab === "register" && <SalaryRegister organizationName={organizationName} />}
+      {activeTab === "tax" && <TaxDeclarations canReview={canManage} canView={canViewRegister} canDeclare={hasOwnPayslip} />}
+    </PageShell>
+  );
+}

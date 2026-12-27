@@ -942,14 +942,16 @@ const Login = ({ onLogin, initialMode }) => {
 
                   {/* Footer Text */}
                   <div className="auth-footer-text auth-stagger-item stagger-form-6">
-                    <span>New to {SAAS_NAME}? </span>
+                    {/* Staff never self-register: HR creates their login.
+                        Only a new company (its owner) registers, on its own page. */}
+                    <span>New company? </span>
                     <button
                       type="button"
                       className="auth-mode-link"
-                      onClick={() => switchMode('signup')}
+                      onClick={() => navigate('/register-company')}
                       disabled={phase !== 'idle'}
                     >
-                      Create an account
+                      Register your company
                     </button>
                   </div>
                 </form>

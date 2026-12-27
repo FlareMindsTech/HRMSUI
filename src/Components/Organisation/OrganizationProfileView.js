@@ -214,10 +214,10 @@ export default function OrganizationProfileView({ onNavigateTab, onOrgUpdated = 
     }
 
     setStats({
-      branches: orgStructure?.branches?.length ?? active?.stats?.branchCount ?? 1,
-      departments: orgStructure?.departments?.length ?? active?.stats?.departmentCount ?? 1,
-      employees: active?.stats?.employeeCount ?? 1,
-      users: active?.stats?.userCount ?? 1,
+      branches: orgStructure?.stats?.branchCount ?? orgStructure?.branches?.length ?? active?.stats?.branchCount ?? 0,
+      departments: orgStructure?.stats?.departmentCount ?? orgStructure?.departments?.length ?? active?.stats?.departmentCount ?? 0,
+      employees: orgStructure?.stats?.employeeCount ?? active?.stats?.employeeCount ?? 0,
+      users: orgStructure?.stats?.employeeCount ?? active?.stats?.userCount ?? 0,
     });
   }, [orgProfile, orgStructure, organization, populateForm]);
 

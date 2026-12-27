@@ -46,6 +46,7 @@ import {
   fetchEffectiveLeaveViewConfigApi
 } from "../../Api/leave/leave";
 import "./LeaveRequest.css";
+import { formatShortDate } from '../../utils/dateFormatter';
 
 const entitlementHelperText = (balance) => {
   const basis = balance?.entitlementBasis || {};
@@ -199,13 +200,21 @@ function LeaveRequest({ page = "my-leave" }) {
   }, [successMsg]);
 
   // Form State
-  const todayStr = new Date().toISOString().split("T")[0];
+  // Local date (toISOString is UTC and shows yesterday before 05:30 IST).
+  const localKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const todayStr = localKey(new Date());
+  // Default the form to the next weekday so a weekend visit does not open on an error.
+  const defaultLeaveDate = (() => {
+    const d = new Date();
+    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+    return localKey(d);
+  })();
   const [availableLeaveTypes, setAvailableLeaveTypes] = useState([]);
   const [formData, setFormData] = useState({
     leaveType: "",
     leaveTypeId: null,
-    startDate: todayStr,
-    endDate: todayStr,
+    startDate: defaultLeaveDate,
+    endDate: defaultLeaveDate,
     isHalfDay: false,
     halfDayPeriod: "Morning",
     reason: ""
@@ -675,8 +684,8 @@ function LeaveRequest({ page = "my-leave" }) {
       setSuccessMsg("Leave application submitted successfully!");
       setFormData((prev) => ({
         ...prev,
-        startDate: todayStr,
-        endDate: todayStr,
+        startDate: defaultLeaveDate,
+        endDate: defaultLeaveDate,
         isHalfDay: false,
         halfDayPeriod: "Morning",
         reason: ""
@@ -952,7 +961,8 @@ function LeaveRequest({ page = "my-leave" }) {
             dynamicBalancesList.map((item) => {
               const code = item.leaveType?.code || "LEAVE";
               const name = item.leaveType?.name || code;
-              const allocated = item.balance?.allocated ?? 0;
+              const carried = Number(item.balance?.carriedForward || 0);
+              const allocated = Number(item.balance?.allocated ?? 0) + carried + Number(item.balance?.adjusted || 0);
               const remaining = item.balance?.available ?? 0;
               const used = item.balance?.used ?? 0;
               const color = item.leaveType?.color || "#3B82F6";
@@ -974,6 +984,11 @@ function LeaveRequest({ page = "my-leave" }) {
                           )}
                         </h5>
                         <span className="extra-small text-muted">{used} day(s) used</span>
+                        {carried > 0 && (
+                          <div className="extra-small text-success mt-1">
+                            Includes {carried} day(s) carried from {item.balance?.carryForwardMeta?.fromYear || "last year"}
+                          </div>
+                        )}
                         {helper && (
                           <div className="extra-small text-muted mt-1">{helper}</div>
                         )}
@@ -1207,21 +1222,21 @@ function LeaveRequest({ page = "my-leave" }) {
                                 <div className="d-flex justify-content-between align-items-center mb-1 extra-small text-muted">
                                   <span>Date Range:</span>
                                   <span className="d-inline-flex align-items-center gap-1">
-                                    <span>{calculationPreview.startDate}</span>
+                                    <span>{formatShortDate(calculationPreview.startDate)}</span>
                                     <LuArrowRight size={11} aria-hidden="true" />
-                                    <span>{calculationPreview.endDate} ({calculationPreview.totalCalendarDays} cal days)</span>
+                                    <span>{formatShortDate(calculationPreview.endDate)} ({calculationPreview.totalCalendarDays} cal days)</span>
                                   </span>
                                 </div>
                                 {calculationPreview.excludedWeeklyOffs?.length > 0 && (
                                   <div className="extra-small text-secondary mb-1">
                                     Weekly Offs ({calculationPreview.excludedWeeklyOffs.length}):{" "}
-                                    {calculationPreview.excludedWeeklyOffs.map((o) => `${o.date} (${o.dayName})`).join(", ")}
+                                    {calculationPreview.excludedWeeklyOffs.map((o) => `${formatShortDate(o.date)} (${o.dayName})`).join(", ")}
                                   </div>
                                 )}
                                 {calculationPreview.excludedHolidays?.length > 0 && (
                                   <div className="extra-small text-success mb-1">
                                     Holidays ({calculationPreview.excludedHolidays.length}):{" "}
-                                    {calculationPreview.excludedHolidays.map((h) => `${h.date} (${h.title})`).join(", ")}
+                                    {calculationPreview.excludedHolidays.map((h) => `${formatShortDate(h.date)} (${h.title})`).join(", ")}
                                   </div>
                                 )}
                                 {calculationPreview.balance && (

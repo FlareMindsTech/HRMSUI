@@ -43,6 +43,7 @@ import {
   selectHolidayCalendarsDropdown,
 } from '../../redux/slices/organizationSlice';
 import FeedbackAlert from "../Common/FeedbackAlert";
+import { toast } from "../Common/StateToast";
 import ThemeCustomizationSection from "./ThemeCustomizationSection";
 import AttendanceVerificationMethodConfig from "../Attendance/AttendanceVerificationMethodConfig";
 import { getLegacyOfficeRuleNotice } from "../../utils/attendanceWorkType";
@@ -120,6 +121,19 @@ function OrganizationSettingsSection({ onNavigateTab }) {
   const [saveLoading, setSaveLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  // Save results show as toasts, not inline banners.
+  useEffect(() => {
+    if (success) {
+      toast.success(success);
+      setSuccess("");
+    }
+  }, [success]);
+  useEffect(() => {
+    if (error) {
+      toast.error(error);
+      setError("");
+    }
+  }, [error]);
 
   const [showAdvancedAttendance, setShowAdvancedAttendance] = useState(false);
   const [attendanceConfiguredOnServer, setAttendanceConfiguredOnServer] = useState(false);
@@ -237,6 +251,14 @@ function OrganizationSettingsSection({ onNavigateTab }) {
       // F-22: never let a failed/partial read leave hardcoded defaults on an
       // editable form. Both settings and the attendance policy must be known.
       if (!sett || !pol) {
+        // A guarded fetch can be skipped while another screen is already
+        // loading the same resource (first visit right after setup). Read
+        // again once with force instead of showing a false error.
+        const skipped = [settRes, polRes].some((r) => r?.meta?.condition === true);
+        if (skipped && !force) {
+          await loadData({ force: true });
+          return;
+        }
         setLoadState("error");
         setLoadError(
           "We could not load the organization settings. Editing is disabled until a successful read completes."
@@ -574,20 +596,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
 
   return (
     <div className="org-section-container">
-      {/* ── Section Header ── */}
-      <div className="org-section-header">
-        <div>
-          <h3 className="org-section-title">
-            <FaCog className="text-success me-2" /> Global Organization Settings
-          </h3>
-          <p className="org-section-sub">
-            Configure enterprise rules, time formats, appearance theme, attendance enforcement, approval workflows, payroll cycle defaults, and employee code generation.
-          </p>
-        </div>
-      </div>
 
-      <FeedbackAlert variant="danger" dismissible onClose={() => setError("")} message={error} />
-      <FeedbackAlert variant="success" dismissible onClose={() => setSuccess("")} message={success} />
 
       <div className="org-settings-layout">
         {/* ── Sidebar Navigation Tabs ── */}
@@ -597,7 +606,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
             className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "general" ? "active" : ""}`}
             onClick={() => setActiveTab("general")}
           >
-            <FaClock className="me-2 text-primary" />
+            <FaClock className="org-settings-nav-icon" />
             <span>General &amp; Localization</span>
             {!canUpdateGeneral && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
           </button>
@@ -606,7 +615,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
             className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "appearance" ? "active" : ""}`}
             onClick={() => setActiveTab("appearance")}
           >
-            <FaPalette className="me-2 text-warning" />
+            <FaPalette className="org-settings-nav-icon" />
             <span>Appearance &amp; Theme</span>
             {!canUpdateTheme && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
           </button>
@@ -615,7 +624,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
             className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "attendance" ? "active" : ""}`}
             onClick={() => setActiveTab("attendance")}
           >
-            <FaCalendarCheck className="me-2 text-success" />
+            <FaCalendarCheck className="org-settings-nav-icon" />
             <span>Attendance &amp; Shifts</span>
             {!canUpdateAttendance && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
           </button>
@@ -624,8 +633,8 @@ function OrganizationSettingsSection({ onNavigateTab }) {
             className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "leave" ? "active" : ""}`}
             onClick={() => setActiveTab("leave")}
           >
-            <FaShieldAlt className="me-2 text-warning" />
-            <span>Leave &amp; Approvals</span>
+            <FaShieldAlt className="org-settings-nav-icon" />
+            <span>Leave &amp; Holidays</span>
             {!canUpdateLeave && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
           </button>
           <button
@@ -633,7 +642,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
             className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "payroll" ? "active" : ""}`}
             onClick={() => setActiveTab("payroll")}
           >
-            <FaIdCard className="me-2 text-info" />
+            <FaIdCard className="org-settings-nav-icon" />
             <span>Payroll Defaults</span>
             {!canUpdatePayroll && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
           </button>
@@ -642,7 +651,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
             className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "system" ? "active" : ""}`}
             onClick={() => setActiveTab("system")}
           >
-            <FaFileAlt className="me-2 text-primary" />
+            <FaFileAlt className="org-settings-nav-icon" />
             <span>ID Codes &amp; Standards</span>
             {!canUpdateSystem && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
           </button>
@@ -651,7 +660,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
             className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "alerts" ? "active" : ""}`}
             onClick={() => setActiveTab("alerts")}
           >
-            <FaBell className="me-2 text-secondary" />
+            <FaBell className="org-settings-nav-icon" />
             <span>Notification Alerts</span>
             {!canUpdateAlerts && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
           </button>
@@ -667,7 +676,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
               {activeTab === "general" && (
                 <div>
                   <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    <FaClock className="text-primary" /> Regional & Localization Defaults
+                    Regional & Localization Defaults
                   </h5>
                   <p className="text-muted small mb-4">
                     Standardize global timezone, default currency symbols, date/time formatting, and weekly work hours.
@@ -765,6 +774,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                           type="number"
                           min="1"
                           max="24"
+                          step="0.5"
                           value={formData.defaultWorkingHours}
                           onChange={(e) => setFormData({ ...formData, defaultWorkingHours: e.target.value })}
                           disabled={!canUpdateGeneral}
@@ -781,7 +791,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                   <div className="d-flex justify-content-between align-items-center mb-3">
                     <div>
                       <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                        <FaCalendarCheck className="text-success" /> Attendance Policy &amp; Verification Methods
+                        Attendance Policy &amp; Verification Methods
                       </h5>
                       <p className="text-muted small mb-0">
                         Define organization-wide attendance verification requirements, default shift schedules, punctuality tolerances, and overtime thresholds.
@@ -1106,51 +1116,23 @@ function OrganizationSettingsSection({ onNavigateTab }) {
               {activeTab === "leave" && (
                 <div>
                   <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    <FaShieldAlt className="text-warning" /> Leave Policies & Approval Hierarchy
+                    Leave &amp; holidays
                   </h5>
-                  <p className="text-muted small mb-4">
-                    Set up approval authority hierarchy for employee leave requests, notice periods, and link default holiday catalogs.
+                  <p className="text-muted small mb-3">
+                    Organisation-wide leave defaults. Leave types, yearly days and carry-forward are set per branch.
                   </p>
+                  <div className="org-settings-linkbox mb-4">
+                    <div>
+                      <strong>Who approves leave?</strong> Set it in{" "}
+                      <a href="/approval-workflows">Approval Workflows</a>.
+                    </div>
+                    <div>
+                      <strong>Leave types and yearly days?</strong> Set them in{" "}
+                      <a href="/settings/branches?tab=leave">Branch Settings</a> or the branch's Leave Settings.
+                    </div>
+                  </div>
 
                   <Row className="g-3">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Leave Approval Workflow</Form.Label>
-                        <Form.Select
-                          value={formData.leaveApprovalMode}
-                          onChange={(e) => setFormData({ ...formData, leaveApprovalMode: e.target.value })}
-                          disabled={!canUpdateLeave}
-                        >
-                          <option value="SINGLE_LEVEL">Single-Level (Direct Reporting Manager Only)</option>
-                          <option value="MULTI_LEVEL">Multi-Level (Reporting Manager + HR / HOD)</option>
-                          <option value="AUTO_APPROVE">Auto Approve (Instant Validation)</option>
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Minimum Notice Period (Days)</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="0"
-                          value={formData.leaveNoticeDays}
-                          onChange={(e) => setFormData({ ...formData, leaveNoticeDays: e.target.value })}
-                          disabled={!canUpdateLeave}
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Annual Carry-Forward Limit (Days)</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="0"
-                          value={formData.carryForwardLimit}
-                          onChange={(e) => setFormData({ ...formData, carryForwardLimit: e.target.value })}
-                          disabled={!canUpdateLeave}
-                        />
-                      </Form.Group>
-                    </Col>
                     <Col md={6}>
                       <Form.Group>
                         <Form.Label className="small fw-semibold">Default Holiday Catalog</Form.Label>
@@ -1186,7 +1168,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
               {activeTab === "payroll" && (
                 <div>
                   <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    <FaIdCard className="text-info" /> Payroll Cycles & Processing Dates
+                    Payroll Cycles & Processing Dates
                   </h5>
                   <p className="text-muted small mb-4">
                     Configure recurring payroll frequencies, processing cutoffs, payout disbursement dates, and overtime policies.
@@ -1281,7 +1263,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
               {activeTab === "system" && (
                 <div>
                   <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    <FaFileAlt className="text-primary" /> Employee Code Format & Security Standards
+                    Employee Code Format & Security Standards
                   </h5>
                   <p className="text-muted small mb-4">
                     Control automatic employee code generation sequence, file upload thresholds, and session timeout policies.
@@ -1373,7 +1355,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
               {activeTab === "alerts" && (
                 <div>
                   <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    <FaBell className="text-secondary" /> Automated Communications & Alerts
+                    Automated Communications & Alerts
                   </h5>
                   <p className="text-muted small mb-4">
                     Toggle automatic dispatch channels for leave request approvals, attendance alerts, and payroll notices.

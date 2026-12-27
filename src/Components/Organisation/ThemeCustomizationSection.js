@@ -16,6 +16,7 @@ import {
   getLuminance,
 } from "../../utils/themeEngine";
 import AvengersSnapTransition from "../Common/AvengersSnapTransition";
+import { toast } from "../Common/StateToast";
 import { SAAS_NAME, SAAS_TAGLINE } from "../../config/brand";
 import "./ThemeCustomizationSection.css";
 
@@ -84,11 +85,13 @@ export default function ThemeCustomizationSection() {
     setIsSnapActive(false);
     setPendingTheme(null);
     pendingThemeRef.current = null;
+    toast.success("Theme saved");
   }, []);
 
   const handleResetDefault = () => {
     handleSelectPreset(0);
     applyTwoColorTheme(defaultTheme.ink, defaultTheme.brand, true, defaultTheme.btnText);
+    toast.success("Theme reset to default");
   };
 
   // Derive contrast ratio for the preview
@@ -101,10 +104,10 @@ export default function ThemeCustomizationSection() {
       <div className="th-studio-header mb-4 pb-3 border-bottom d-flex align-items-center justify-content-between flex-wrap gap-3">
         <div>
           <h4 className="fw-bold mb-1 d-flex align-items-center gap-2 text-dark">
-            <MdPalette className="text-brand fs-4" /> Appearance &amp; Global Theme Studio
+            Theme
           </h4>
           <p className="text-muted small mb-0">
-            Customize TopNavbar and Sidebar colors using four curated enterprise palettes without altering inside-page buttons, cards, or typography.
+            Pick the colours for the top bar and side menu. Page content keeps its standard look.
           </p>
         </div>
         <div className="d-flex align-items-center gap-2">
@@ -113,14 +116,14 @@ export default function ThemeCustomizationSection() {
             className="btn btn-outline-secondary btn-sm px-3 fw-semibold d-flex align-items-center gap-1.5"
             onClick={handleResetDefault}
           >
-            <MdRefresh size={15} /> Reset Default (Theme 1)
+            <MdRefresh size={15} /> Reset to default
           </button>
           <button
             type="button"
             className="btn btn-primary btn-sm px-4 fw-semibold d-flex align-items-center gap-2 shadow-xs"
             onClick={handleApplyChanges}
           >
-            <MdAutoAwesome size={15} /> Apply Changes (Snap)
+            <MdAutoAwesome size={15} /> Save theme
           </button>
         </div>
       </div>
@@ -128,7 +131,7 @@ export default function ThemeCustomizationSection() {
       {/* ── 1. The Four Curated Enterprise Themes ── */}
       <div className="th-studio-section mb-4">
         <div className="th-studio-section-title">
-          <MdPalette /> 1. CURATED ENTERPRISE THEMES (FOUR NEW COMBINATIONS)
+          Choose a theme
         </div>
         <div className="row g-3">
           {PRESET_THEMES.map((preset, index) => {
@@ -193,7 +196,7 @@ export default function ThemeCustomizationSection() {
       <div className="th-studio-section mb-4">
         <div className="th-studio-section-title d-flex justify-content-between align-items-center">
           <span>
-            <MdAutoAwesome className="me-1" /> 2. LIVE HRMS RUNTIME PREVIEW (INDEPENDENCE VERIFICATION)
+            Preview
           </span>
           <span
             className={`th-contrast-status-pill ${
@@ -201,7 +204,7 @@ export default function ThemeCustomizationSection() {
             }`}
           >
             <MdCheckCircle size={14} />
-            <span>Active Pill Contrast: {contrastRatio}:1 ({contrastPass ? "WCAG AA Pass" : "Low Contrast"})</span>
+            <span>{contrastPass ? "Easy to read" : "Hard to read"} ({contrastRatio}:1)</span>
           </span>
         </div>
 
@@ -389,7 +392,7 @@ export default function ThemeCustomizationSection() {
           className="btn btn-primary px-4 fw-semibold d-flex align-items-center gap-2 shadow-xs"
           onClick={handleApplyChanges}
         >
-          <MdAutoAwesome size={16} /> Apply Changes (Snap)
+          <MdAutoAwesome size={16} /> Save theme
         </button>
       </div>
 

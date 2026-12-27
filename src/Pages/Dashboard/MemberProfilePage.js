@@ -913,12 +913,14 @@ function MemberProfilePage() {
           <KVField label="Work Calendar" value={workCalName} />
           <KVField label="Holiday Calendar" value={holidayCalName} />
           <KVField label="Joining Date" value={formatDateIN(member.joiningDate || onboarding?.joiningDate)} />
-          {(member.probationMonths || onboarding?.probationMonths || member.probationEndDate) && (
+          {(member.probationStatus === "CONFIRMED" || member.probationMonths || onboarding?.probationMonths || member.probationEndDate) && (
             <KVField
               label="Probation"
               value={
-                member.probationEndDate
-                  ? `Ends ${formatDateIN(member.probationEndDate)}`
+                member.probationStatus === "CONFIRMED"
+                  ? `Confirmed${member.confirmationDate ? ` on ${formatDateIN(member.confirmationDate)}` : ""}`
+                  : member.probationEndDate
+                  ? `Ends ${formatDateIN(member.probationEndDate)}${member.probationStatus === "EXTENDED" ? " (extended)" : ""}`
                   : `${member.probationMonths || onboarding?.probationMonths} month(s)`
               }
             />
@@ -1105,7 +1107,10 @@ function MemberProfilePage() {
                         </span>
                       </div>
                       <div className="extra-small text-muted d-flex justify-content-between">
-                        <span>Allocated: {b.allocated ?? b.total ?? 0}</span>
+                        <span>
+                          Allocated: {b.allocated ?? b.total ?? 0}
+                          {Number(b.carriedForward || 0) > 0 ? ` + ${b.carriedForward} carried` : ""}
+                        </span>
                         <span>Used: {b.used ?? 0}</span>
                       </div>
                     </div>

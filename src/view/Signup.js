@@ -196,12 +196,12 @@ export default function Signup() {
                 <span className="auth-brand-tag">{SAAS_NAME}</span>
               </div>
               <div className="auth-brand-headline">
-                <span>Start your</span>
+                <span>Register your</span>
                 <br />
-                <span className="auth-italic-gold">organization.</span>
+                <span className="auth-italic-gold">company.</span>
               </div>
               <p className="auth-brand-body">
-                One account for every person, process and policy. Your credentials are created here only — setup never asks for a password again.
+                For company owners setting up {SAAS_NAME} for their organization. Employees do not register here: your HR team creates your login.
               </p>
             </div>
           </div>
@@ -213,7 +213,7 @@ export default function Signup() {
             <div className="auth-form-container is-right">
               <form onSubmit={handleSubmit} className="auth-form" noValidate>
                 <div className="auth-form-header auth-stagger-item stagger-form-0">
-                  <h2 className="auth-form-title">Create account</h2>
+                  <h2 className="auth-form-title">Register your company</h2>
                   <div className="auth-form-bar auth-stagger-item stagger-form-1" />
                 </div>
 
@@ -358,16 +358,16 @@ export default function Signup() {
                 {/* Rounded gold pill button — identical to /login */}
                 <div className="auth-stagger-item stagger-form-6">
                   <button type="submit" className="auth-submit-btn" disabled={loading}>
-                    {loading ? "Creating account…" : "Create account"}
+                    {loading ? "Registering…" : "Register company"}
                   </button>
                 </div>
 
                 <p className="signup-auth-note auth-stagger-item stagger-form-6">
-                  {"Your account becomes the permanent Owner — setup won't ask for a password again."}
+                  {"You become the company Owner. Next you will set up the organization."}
                 </p>
 
                 <div className="auth-footer-text auth-stagger-item stagger-form-7">
-                  <span>Already have an account? </span>
+                  <span>Employee or already registered? </span>
                   <Link className="auth-mode-link" to="/login">Sign in</Link>
                 </div>
               </form>

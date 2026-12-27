@@ -17,9 +17,11 @@ import { buildAccessContext, canSeeNavItem, canUseApprovalInbox } from '../../co
 import { useBranch } from '../../context/BranchContext';
 import {
   fetchTodayAttendance,
+  fetchAttendanceByMonth,
   fetchTeamAttendanceToday,
 } from '../../Api/Attendance/attendance';
 import { fetchOnboardings } from '../../Api/Hr/hr';
+import { fetchEmployeesDropdown } from '../../services/organizationService';
 import SetupChecklist from '../../Components/Organisation/SetupChecklist';
 import NoticePeriodCard from '../../Components/Common/NoticePeriodCard';
 import { toast } from '../../Components/Common/StateToast';
@@ -70,16 +72,18 @@ function Dashboard() {
     [user, menus, permissions]
   );
   const navigate = useNavigate();
-  const { organization, branches } = useBranch();
+  const { branches } = useBranch();
 
   // Real Data States (the self punch state comes from useSelfPunch)
   const [resolvedShift, setResolvedShift] = useState(null);
+  const [myDayOff, setMyDayOff] = useState(null);
   const [teamAttendance, setTeamAttendance] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [pendingApprovals, setPendingApprovals] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [leaveBalances, setLeaveBalances] = useState(null);
   const [allLeaves, setAllLeaves] = useState([]);
+  const [myWeekRecords, setMyWeekRecords] = useState([]);
   const [myProjects, setMyProjects] = useState([]);
   const [loadingRealData, setLoadingRealData] = useState(true);
   const [showWelcomeTour, setShowWelcomeTour] = useState(false);
@@ -142,7 +146,8 @@ function Dashboard() {
     message: punchMessage,
   } = useSelfPunch();
   const canPunch = canPunchIn || canPunchOut;
-  const canReadOwnAttendance = hasPermission('attendance.read.own');
+  // The owner does not mark attendance, so has no personal week to show.
+  const canReadOwnAttendance = !isOwnerUser && hasPermission('attendance.read.own');
   // Approvers see what waits for them: admins via Approval Workflows, any
   // reporting manager (any role) via Leave / Resignation Approvals.
   const canOpenWorkflowAdmin = isOwnerOrAdmin ||
@@ -153,15 +158,22 @@ function Dashboard() {
     const module = String(item?.module || '').toUpperCase();
     if (module === 'RESIGNATION') return '/resignation-approvals';
     if (module === 'LEAVE') return '/leave/approvals';
+    if (module === 'REIMBURSEMENT') return '/claim-approvals';
     return '/resignation-approvals';
   };
   // Anyone who works on projects (e.g. Project Manager) gets a "My projects"
   // card on the common dashboard instead of a separate project-only layout.
   const canReadProjects = !isOwnerOrAdmin && hasPermission('project.read');
-  const canViewLeave = isOwnerOrAdmin || hasMenu('LEAVE_MGMT');
+  // Permission-first: the /leave route itself is gated on leave.read.own.
+  const canViewLeave = isOwnerOrAdmin || hasMenu('LEAVE_MGMT') || hasPermission('leave.read.own');
   const canApplyLeave = !isOwnerOrAdmin && canViewLeave &&
     (hasPermission('leave.create.own') || hasPermission('leave.apply'));
   const canViewMembers = isOwnerOrAdmin || hasMenu('USER_MANAGEMENT');
+  // Team-level cards (present today, on leave today, headcount) need team data;
+  // a plain employee would only see their own record dressed up as a team.
+  const canSeeTeamPresence = isOwnerOrAdmin || canReadTeamAttendance;
+  const canSeeTeamLeave = isOwnerOrAdmin || hasPermission('leave.read.all') || hasPermission('leave.read.team');
+  const canSeeHeadcount = isOwnerOrAdmin || hasPermission('user.read');
   const canReadOnboarding =
     isOwnerOrAdmin ||
     hasPermission('onboarding.read') ||
@@ -261,8 +273,11 @@ function Dashboard() {
   const loadAllRealData = useCallback(async () => {
     setLoadingRealData(true);
     try {
-      // 0. Projects assigned to this person (project.read only).
-      if (canReadProjects) {
+      // The sections below are independent, so they load in parallel
+      // (they used to run one after another, about 10 seconds in total).
+      const loadProjects = async () => {
+        // 0. Projects assigned to this person (project.read only).
+        if (!canReadProjects) return;
         const projectRes = await Promise.resolve(getMyProjectsApi()).catch(() => null);
         // apiFetch resolves to { ok, data }, and the project endpoint wraps
         // its records again as { success, data }. Accept both shapes.
@@ -274,76 +289,121 @@ function Dashboard() {
           ? projectRes.data.data
           : [];
         setMyProjects(list);
-      }
+      };
 
-      // 1. Shift for the "Your day" card. The punch state itself comes from
-      // useSelfPunch so the drawer, dashboard and My Attendance stay in sync.
-      const attRes = typeof fetchTodayAttendance === 'function' ? await Promise.resolve(fetchTodayAttendance()).catch(() => null) : null;
-      if (attRes) setResolvedShift(attRes.shift || null);
+      const loadTodayShift = async () => {
+        // 1. Shift for the "Your day" card. The punch state itself comes from
+        // useSelfPunch so the drawer, dashboard and My Attendance stay in sync.
+        const attRes = hasPermission('attendance.read.own') && typeof fetchTodayAttendance === 'function' ? await Promise.resolve(fetchTodayAttendance()).catch(() => null) : null;
+        if (attRes) {
+          setResolvedShift(attRes.shift || null);
+          setMyDayOff(attRes.dayType || null);
+        }
+      };
 
-      // 1b. Real organization-wide team attendance for Owner & Admin roles
-      if (canReadTeamAttendance && typeof fetchTeamAttendanceToday === 'function') {
+      const loadMyWeek = async () => {
+        // 1a. Own attendance for the "Your week" chart (this month and, early in
+        // the month, the previous one).
+        if (!(hasPermission('attendance.read.own') && typeof fetchAttendanceByMonth === 'function')) return;
+        const now = new Date();
+        const months = [[now.getMonth() + 1, now.getFullYear()]];
+        if (now.getDate() < 8) {
+          const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+          months.push([prev.getMonth() + 1, prev.getFullYear()]);
+        }
+        const lists = await Promise.all(
+          months.map(([m, y]) => Promise.resolve(fetchAttendanceByMonth(m, y)).catch(() => null))
+        );
+        setMyWeekRecords(lists.flatMap((r) => (Array.isArray(r?.data) ? r.data : Array.isArray(r) ? r : [])));
+      };
+
+      const loadTeamToday = async () => {
+        // 1b. Real organization-wide team attendance for Owner & Admin roles
+        if (!(canReadTeamAttendance && typeof fetchTeamAttendanceToday === 'function')) return;
         const teamRes = await Promise.resolve(fetchTeamAttendanceToday()).catch(() => null);
         if (teamRes) {
           const tData = teamRes.data || teamRes;
           setTeamAttendance(tData);
         }
-      }
+      };
 
-      // 2. Real pending approval workflows (only when role has approval workflow visibility)
-      const approvalsRes =
-        canViewApprovals && typeof getPendingApprovals === 'function'
-          ? await Promise.resolve(getPendingApprovals()).catch(() => null)
-          : null;
-      if (approvalsRes) {
-        const list = Array.isArray(approvalsRes)
-          ? approvalsRes
-          : Array.isArray(approvalsRes.data)
-          ? approvalsRes.data
-          : [];
-        setPendingApprovals(list);
-      }
+      const loadApprovals = async () => {
+        // 2. Real pending approval workflows (only when role has approval workflow visibility)
+        const approvalsRes =
+          canViewApprovals && typeof getPendingApprovals === 'function'
+            ? await Promise.resolve(getPendingApprovals()).catch(() => null)
+            : null;
+        if (approvalsRes) {
+          const list = Array.isArray(approvalsRes)
+            ? approvalsRes
+            : Array.isArray(approvalsRes.data)
+            ? approvalsRes.data
+            : [];
+          setPendingApprovals(list);
+        }
+      };
 
-      // 3. Real employees / onboardings (only when role holds onboarding.read)
-      const empRes =
-        canReadOnboarding && typeof fetchOnboardings === 'function'
-          ? await Promise.resolve(fetchOnboardings()).catch(() => null)
-          : null;
-      if (empRes) {
-        const empList = Array.isArray(empRes)
-          ? empRes
-          : Array.isArray(empRes.data)
-          ? empRes.data
-          : [];
-        setEmployees(empList);
-      }
+      const loadPeople = async () => {
+        // 3. Real headcount: the active employee list (user.read), else onboardings.
+        if (hasPermission('user.read')) {
+          const people = await Promise.resolve(fetchEmployeesDropdown({ limit: 500 })).catch(() => null);
+          if (Array.isArray(people)) {
+            // The owner runs the company and is not counted as staff.
+            setEmployees(people.filter((p) => p.isOwner !== true));
+          }
+          return;
+        }
+        const empRes =
+          canReadOnboarding && typeof fetchOnboardings === 'function'
+            ? await Promise.resolve(fetchOnboardings()).catch(() => null)
+            : null;
+        if (empRes) {
+          const empList = Array.isArray(empRes)
+            ? empRes
+            : Array.isArray(empRes.data)
+            ? empRes.data
+            : [];
+          setEmployees(empList);
+        }
+      };
 
-      // 4. Real leave balances
-      const balRes =
-        (canReadOwnLeaves || canViewLeave) && typeof fetchLeaveBalanceApi === 'function'
-          ? await Promise.resolve(fetchLeaveBalanceApi()).catch(() => null)
-          : null;
-      if (balRes) {
-        const bal = balRes.data?.balance || balRes.data?.balances || balRes.data || balRes;
-        setLeaveBalances(bal);
-      }
+      const loadBalances = async () => {
+        // 4. Real leave balances
+        const balRes =
+          (canReadOwnLeaves || canViewLeave) && typeof fetchLeaveBalanceApi === 'function'
+            ? await Promise.resolve(fetchLeaveBalanceApi()).catch(() => null)
+            : null;
+        if (balRes) {
+          // /leave/balance returns { balances: [{ leaveType, balance }] }.
+          const list = Array.isArray(balRes.data?.balances) ? balRes.data.balances : [];
+          setLeaveBalances(list);
+        }
+      };
 
-      // 5. Real leaves for leave count (all-org only when permitted; personal otherwise)
-      let leavesRes = null;
-      if (canReadAllLeaves && typeof fetchAllLeavesApi === 'function') {
-        leavesRes = await Promise.resolve(fetchAllLeavesApi()).catch(() => null);
-      }
-      if (!leavesRes && (canReadOwnLeaves || canViewLeave) && typeof fetchMyLeavesApi === 'function') {
-        leavesRes = await Promise.resolve(fetchMyLeavesApi()).catch(() => null);
-      }
-      if (leavesRes) {
-        const lList = Array.isArray(leavesRes)
-          ? leavesRes
-          : Array.isArray(leavesRes.data)
-          ? leavesRes.data
-          : [];
-        setAllLeaves(lList);
-      }
+      const loadLeaves = async () => {
+        // 5. Real leaves for leave count (all-org only when permitted; personal otherwise)
+        let leavesRes = null;
+        if (canReadAllLeaves && typeof fetchAllLeavesApi === 'function') {
+          leavesRes = await Promise.resolve(fetchAllLeavesApi()).catch(() => null);
+        }
+        if (!leavesRes && (canReadOwnLeaves || canViewLeave) && typeof fetchMyLeavesApi === 'function') {
+          leavesRes = await Promise.resolve(fetchMyLeavesApi()).catch(() => null);
+        }
+        if (leavesRes) {
+          const lList = Array.isArray(leavesRes)
+            ? leavesRes
+            : Array.isArray(leavesRes.data)
+            ? leavesRes.data
+            : [];
+          setAllLeaves(lList);
+        }
+      };
+
+      await Promise.all(
+        [loadProjects, loadTodayShift, loadMyWeek, loadTeamToday, loadApprovals, loadPeople, loadBalances, loadLeaves].map(
+          (task) => task().catch((err) => console.warn('Dashboard section failed to load:', err))
+        )
+      );
     } catch (err) {
       console.warn('Real data loading notice:', err);
     } finally {
@@ -357,6 +417,7 @@ function Dashboard() {
     canReadAllLeaves,
     canReadOwnLeaves,
     canViewLeave,
+    hasPermission,
   ]);
 
   useEffect(() => {
@@ -412,6 +473,8 @@ function Dashboard() {
     ? 'Checked In'
     : selfPunchStatus === 'checked_out'
     ? 'Checked Out'
+    : myDayOff
+    ? myDayOff.label
     : 'Not Clocked In';
 
   // Real total employees count (fallback to 1 for current active account)
@@ -428,6 +491,8 @@ function Dashboard() {
     (isCheckedIn ? 1 : 0);
   const inTodayCount = isOwnerOrAdmin ? orgPresentCount : (isCheckedIn ? 1 : 0);
   const notInYetCount = Math.max(totalEmployeesCount - inTodayCount, 0);
+  // Weekly off / holiday for the organization: not clocking in is expected.
+  const orgDayOff = teamAttendance?.dayType || null;
 
   // Real leaves today
   const todayDateStr = currentTime.toISOString().split('T')[0];
@@ -444,7 +509,7 @@ function Dashboard() {
   const currentYearMonth = `${currentTime.getFullYear()}-${String(currentTime.getMonth() + 1).padStart(2, '0')}`;
   const newJoinersThisMonth = useMemo(() => {
     return (Array.isArray(employees) ? employees : []).filter((e) => {
-      const d = e.createdAt || e.dateOfJoining || e.joiningDate;
+      const d = e.joiningDate || e.dateOfJoining || e.createdAt;
       return d && String(d).startsWith(currentYearMonth);
     });
   }, [employees, currentYearMonth]);
@@ -454,14 +519,14 @@ function Dashboard() {
     const counts = {};
     const empArr = Array.isArray(employees) ? employees : [];
     if (empArr.length === 0) {
-      return [{ name: 'Executive Operations', count: 1, color: 'var(--theme-sidebar-bg, #1E293B)' }];
+      return [];
     }
     empArr.forEach((emp) => {
       const deptName =
         emp.department?.name ||
         emp.departmentName ||
         emp.department ||
-        'General';
+        'No department';
       counts[deptName] = (counts[deptName] || 0) + 1;
     });
     const palette = [
@@ -473,30 +538,91 @@ function Dashboard() {
       '#EC4899',
       '#8B5CF6',
     ];
-    return Object.entries(counts).map(([name, count], idx) => ({
-      name,
-      count,
-      color: palette[idx % palette.length],
-    }));
+    return Object.entries(counts)
+      .sort(([aName, a], [bName, b]) =>
+        aName === 'No department' ? 1 : bName === 'No department' ? -1 : b - a
+      )
+      .map(([name, count], idx) => ({
+        name,
+        count,
+        color: name === 'No department' ? '#CBD5E1' : palette[idx % palette.length],
+      }));
   }, [employees]);
 
-  // Real leave balances (Casual, Sick, Earned)
+  // Real leave balances: the first three paid leave types the employee holds.
   const realLeaveStats = useMemo(() => {
-    const casualUsed = leaveBalances?.casual?.used ?? leaveBalances?.casualLeave?.used ?? 0;
-    const casualTotal = leaveBalances?.casual?.quota ?? leaveBalances?.casualLeave?.total ?? 12;
-
-    const sickUsed = leaveBalances?.sick?.used ?? leaveBalances?.sickLeave?.used ?? 0;
-    const sickTotal = leaveBalances?.sick?.quota ?? leaveBalances?.sickLeave?.total ?? 8;
-
-    const earnedUsed = leaveBalances?.earned?.used ?? leaveBalances?.privilegeLeave?.used ?? 0;
-    const earnedTotal = leaveBalances?.earned?.quota ?? leaveBalances?.privilegeLeave?.total ?? 18;
-
-    return {
-      casual: { used: casualUsed, total: casualTotal },
-      sick: { used: sickUsed, total: sickTotal },
-      earned: { used: earnedUsed, total: earnedTotal },
-    };
+    const colors = ['var(--theme-sidebar-bg, #1E293B)', '#2563EB', '#D97706'];
+    return (Array.isArray(leaveBalances) ? leaveBalances : [])
+      .filter((row) => row?.leaveType && row.leaveType.isPaid !== false)
+      .slice(0, 3)
+      .map((row, idx) => {
+        const allocated = Number(row.balance?.allocated || 0) + Number(row.balance?.carriedForward || 0) + Number(row.balance?.adjusted || 0);
+        return {
+          key: String(row.leaveType._id || row.leaveType.code || idx),
+          label: String(row.leaveType.name || row.leaveType.code || 'Leave').replace(/\s*Leave$/i, ''),
+          used: Number(row.balance?.used || 0),
+          total: allocated,
+          available: Number(row.balance?.available ?? Math.max(allocated - Number(row.balance?.used || 0), 0)),
+          color: colors[idx % colors.length],
+        };
+      });
   }, [leaveBalances]);
+
+  // Coming up: upcoming pending / approved leave (own, or everyone's for org-wide readers).
+  const upcomingLeaves = useMemo(() => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    return (Array.isArray(allLeaves) ? allLeaves : [])
+      .filter((l) => {
+        const status = String(l.status || '');
+        const start = String(l.startDate || '').slice(0, 10);
+        const mine = canReadAllLeaves || !user?._id || !l.employeeId || String(l.employeeId?._id || l.employeeId) === String(user._id || user.id);
+        return mine && (status === 'Pending' || status === 'Approved') && start >= todayKey;
+      })
+      .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
+      .slice(0, 3);
+  }, [allLeaves, user, canReadAllLeaves]);
+
+  // Your week: the last five weekdays from real attendance and approved leave.
+  const myWeek = useMemo(() => {
+    const keyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const byDay = {};
+    (Array.isArray(myWeekRecords) ? myWeekRecords : []).forEach((r) => {
+      const k = String(r.date || r.attendanceDate || r.punchIn || '').slice(0, 10);
+      if (k) byDay[k] = r;
+    });
+    const leaveDays = new Set();
+    (Array.isArray(allLeaves) ? allLeaves : []).forEach((l) => {
+      if (String(l.status) !== 'Approved') return;
+      const mine = !l.employeeId || String(l.employeeId?._id || l.employeeId) === String(user?._id || user?.id);
+      if (!mine) return;
+      const start = new Date(String(l.startDate).slice(0, 10) + 'T00:00:00');
+      const end = new Date(String(l.endDate || l.startDate).slice(0, 10) + 'T00:00:00');
+      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) leaveDays.add(keyOf(d));
+    });
+    const days = [];
+    const cursor = new Date();
+    while (days.length < 5) {
+      const dow = cursor.getDay();
+      if (dow !== 0 && dow !== 6) days.unshift(new Date(cursor));
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    const todayKey = keyOf(new Date());
+    return days.map((d) => {
+      const k = keyOf(d);
+      const rec = byDay[k];
+      let state = 'none';
+      if (leaveDays.has(k) || rec?.status === 'Leave') state = 'leave';
+      else if (rec && (rec.isLate || rec.status === 'Late')) state = 'late';
+      else if (rec && ['Present', 'Half Day', 'Working'].includes(rec.status)) state = 'present';
+      else if (rec && rec.status === 'Absent') state = 'absent';
+      return {
+        key: k,
+        label: k === todayKey ? 'Today' : d.toLocaleDateString([], { weekday: 'short' }),
+        isToday: k === todayKey,
+        state,
+      };
+    });
+  }, [myWeekRecords, allLeaves, user]);
 
   // Currency format helper
   const formatINR = (val) =>
@@ -519,7 +645,7 @@ function Dashboard() {
                 textTransform: 'uppercase',
               }}
             >
-              {isOwnerUser
+              {isOwnerUser || user?.accessLevel === 'ORGANIZATION' || user?.scope === 'ORGANIZATION'
                 ? 'DASHBOARD  ·  ORGANIZATION OVERVIEW'
                 : assignedBranchName
                 ? `DASHBOARD  ·  ${assignedBranchName.toUpperCase()}${
@@ -532,11 +658,13 @@ function Dashboard() {
             </h1>
             <p className="th-cd-subtitle">
               {dayName}, {dateNum} {monthName}.{' '}
-              {canViewApprovals && pendingApprovals.length > 0
-                ? `${pendingApprovals.length} pending ${pendingApprovals.length === 1 ? 'request requires' : 'requests require'} management sign-off today.`
+              {loadingRealData
+                ? 'Loading today\'s numbers...'
+                : canViewApprovals && pendingApprovals.length > 0
+                ? `${pendingApprovals.length} ${pendingApprovals.length === 1 ? 'request is' : 'requests are'} waiting for your approval.`
                 : canViewApprovals
-                ? 'All workflows processed and operational telemetry is clear.'
-                : 'Your workspace is up to date.'}
+                ? 'Nothing is waiting for your approval.'
+                : 'You are all up to date.'}
             </p>
           </div>
           <div className="th-cd-header-actions">
@@ -545,7 +673,7 @@ function Dashboard() {
               icon={MdManageAccounts}
               onClick={() => navigate('/my-account')}
             >
-              My Account
+              My Settings
             </Button>
             {canApplyLeave && (
               <Button
@@ -592,12 +720,11 @@ function Dashboard() {
                   </span>
                 </div>
                 <p className="th-cd-hero-desc">
-                  {resolvedShift?.shiftName
+                  {myDayOff && !isCheckedIn
+                    ? `${myDayOff.label} today. Enjoy your day off.`
+                    : resolvedShift?.shiftName
                     ? `${resolvedShift.shiftName}, ${resolvedShift.startTime} to ${resolvedShift.endTime}.`
-                    : 'No shift assigned.'}{' '}
-                  {organization?.organizationName
-                    ? `Verified roster at ${organization.organizationName}.`
-                    : 'Verified by biometric geofence.'}
+                    : 'No shift assigned yet.'}
                 </p>
               </div>
 
@@ -652,14 +779,14 @@ function Dashboard() {
               </div>
 
               <div className="th-cd-timeline-labels">
-                {dayTimeline.labels.map(({ pct, text }) => {
+                {dayTimeline.labels.map(({ pct, text }, labelIndex) => {
                   // Hide a label that would sit under the "Now" label.
                   const hidden = isCheckedIn && Math.abs(pct - timelinePercent) < 9;
                   const edge = pct <= 0 ? 'is-start' : pct >= 100 ? 'is-end' : '';
                   return (
                     <span
                       key={`${pct}-${text}`}
-                      className={`th-cd-label-hour ${edge}`}
+                      className={`th-cd-label-hour ${edge} ${labelIndex % 2 ? 'is-odd' : ''}`}
                       style={{ left: `${pct}%`, opacity: hidden ? 0 : 1 }}
                     >
                       {text}
@@ -693,12 +820,12 @@ function Dashboard() {
               </div>
               <div className="th-cd-h-stat-col">
                 <span className="th-cd-h-stat-lbl">Expected out</span>
-                <span className="th-cd-h-stat-val">{resolvedShift?.endTime || '—'}</span>
+                <span className="th-cd-h-stat-val">{myDayOff && !isCheckedIn ? '—' : resolvedShift?.endTime || '—'}</span>
               </div>
               <div className="th-cd-h-stat-col">
                 <span className="th-cd-h-stat-lbl">This week</span>
                 <span className="th-cd-h-stat-val">
-                  {selfAttendance?.totalHours ? `${selfAttendance.totalHours}h logged` : 'Active Roster'}
+                  {selfAttendance?.totalHours ? `${selfAttendance.totalHours}h logged` : '0h logged'}
                 </span>
               </div>
             </div>
@@ -708,6 +835,7 @@ function Dashboard() {
         {/* ── 3. Four Metric / KPI Cards (Real Data) ── */}
         <Row className="g-3 mb-4">
           {/* Card 1: In Today / Employees Present Today */}
+          {canSeeTeamPresence && (
           <Col xs={12} sm={6} lg={3}>
             <div
               className="th-kpi-card th-kpi-mint"
@@ -730,16 +858,21 @@ function Dashboard() {
                 </span>
               </div>
               <div className="th-kpi-big">
-                <span className="th-kpi-num">{inTodayCount}</span>
-                <span className="th-kpi-denom">of {totalEmployeesCount}</span>
+                <span className="th-kpi-num">{loadingRealData ? '-' : inTodayCount}</span>
+                {!loadingRealData && <span className="th-kpi-denom">of {totalEmployeesCount}</span>}
               </div>
               <div className="th-kpi-sub">
-                {notInYetCount === 0
+                {loadingRealData
+                  ? 'Loading...'
+                  : orgDayOff
+                  ? `${orgDayOff.label} today, no one is expected in`
+                  : notInYetCount === 0
                   ? 'All employees clocked in today'
                   : `${notInYetCount} ${notInYetCount === 1 ? 'person' : 'people'} not clocked in yet`}
               </div>
             </div>
           </Col>
+          )}
 
           {/* Card 2: Waiting for You (approval workflows) */}
           {canViewApprovals && (
@@ -763,18 +896,18 @@ function Dashboard() {
                 </span>
               </div>
               <div className="th-kpi-big">
-                <span className="th-kpi-num">{pendingApprovals.length}</span>
+                <span className="th-kpi-num">{loadingRealData ? '-' : pendingApprovals.length}</span>
                 <span className="th-kpi-denom">{pendingApprovals.length === 1 ? 'request' : 'requests'}</span>
               </div>
               <div className="th-kpi-sub">
-                {pendingApprovals.length === 0 ? 'Zero pending approvals' : 'Awaiting management review'}
+                {loadingRealData ? 'Loading...' : pendingApprovals.length === 0 ? 'Nothing waiting' : 'Waiting for your approval'}
               </div>
             </div>
           </Col>
           )}
 
           {/* Card 3: On Leave Today */}
-          {canViewLeave && (
+          {canSeeTeamLeave && (
           <Col xs={12} sm={6} lg={3}>
             <div
               className="th-kpi-card th-kpi-sky"
@@ -795,13 +928,15 @@ function Dashboard() {
                 </span>
               </div>
               <div className="th-kpi-big">
-                <span className="th-kpi-num">{leavesTodayCount}</span>
+                <span className="th-kpi-num">{loadingRealData ? '-' : leavesTodayCount}</span>
                 <span className="th-kpi-denom">{leavesTodayCount === 1 ? 'person' : 'people'}</span>
               </div>
               <div className="th-kpi-sub">
-                {leavesTodayCount === 0
-                  ? 'No active leaves today'
-                  : `${leavesTodayCount} ${leavesTodayCount === 1 ? 'person' : 'people'} on authorized leave`}
+                {loadingRealData
+                  ? 'Loading...'
+                  : leavesTodayCount === 0
+                  ? 'No one is on leave today'
+                  : `${leavesTodayCount} ${leavesTodayCount === 1 ? 'person' : 'people'} on approved leave`}
               </div>
             </div>
           </Col>
@@ -829,11 +964,13 @@ function Dashboard() {
                 </span>
               </div>
               <div className="th-kpi-big">
-                <span className="th-kpi-num">{newJoinersThisMonth.length}</span>
+                <span className="th-kpi-num">{loadingRealData ? '-' : newJoinersThisMonth.length}</span>
                 <span className="th-kpi-denom">{newJoinersThisMonth.length === 1 ? 'person' : 'people'}</span>
               </div>
               <div className="th-kpi-sub">
-                {newJoinersThisMonth.length === 0
+                {loadingRealData
+                  ? 'Loading...'
+                  : newJoinersThisMonth.length === 0
                   ? 'No new joiners scheduled'
                   : `${newJoinersThisMonth.length} new ${newJoinersThisMonth.length === 1 ? 'joiner' : 'joiners'} scheduled`}
               </div>
@@ -874,7 +1011,7 @@ function Dashboard() {
         <Row className="g-3 mb-4">
           {/* Left Panel: Needs your attention (approval reviewers only) */}
           {canViewApprovals && (
-          <Col xs={12} lg={6}>
+          <Col xs={12} lg={canReadOwnAttendance ? 6 : 12}>
             <div className="th-surface-card h-100 d-flex flex-column justify-content-between">
               <div>
                 <div className="th-card-header-row mb-3">
@@ -889,26 +1026,38 @@ function Dashboard() {
                   </Button>
                 </div>
 
-                {pendingApprovals.length === 0 ? (
+                {loadingRealData ? (
+                  <div className="text-center text-muted small py-4 my-auto" role="status">Loading requests...</div>
+                ) : pendingApprovals.length === 0 ? (
                   <div className="th-empty-attention text-center py-4 my-auto">
                     <div className="th-empty-check-wrap mb-2">
                       <MdCheck size={26} className="text-success" />
                     </div>
                     <div className="fw-bold text-dark mb-1">All caught up!</div>
                     <p className="text-muted small mb-0">
-                      Zero pending approvals or actions require your sign-off today.
+                      Nothing is waiting for your approval today.
                     </p>
                   </div>
                 ) : (
                   <div className="th-attention-list">
                     {pendingApprovals.slice(0, 4).map((item, idx) => {
+                      const requesterName = item.requester?.firstName
+                        ? `${item.requester.firstName} ${item.requester.lastName || ''}`.trim()
+                        : '';
+                      const moduleLabel = {
+                        LEAVE: 'Leave request',
+                        RESIGNATION: 'Resignation',
+                        REIMBURSEMENT: 'Expense claim',
+                        OFFBOARDING: 'Offboarding',
+                      }[String(item.module || '').toUpperCase()];
                       const reqName =
+                        requesterName ||
                         item.employeeName ||
                         item.userName ||
                         item.requestedBy?.name ||
                         item.requestedBy?.email?.split('@')[0] ||
                         'Employee Request';
-                      const detail = item.workflowType || item.requestType || item.title || 'Approval Request';
+                      const detail = moduleLabel || item.workflowType || item.requestType || item.title || 'Approval Request';
                       const dateStr = item.createdAt
                         ? new Date(item.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })
                         : 'Today';
@@ -953,80 +1102,32 @@ function Dashboard() {
           </Col>
           )}
 
-          {/* Right Panel: Attendance Trend */}
+          {/* Right Panel: Your week (only for people who mark attendance) */}
+          {canReadOwnAttendance && (
           <Col xs={12} lg={canViewApprovals ? 6 : 12}>
             <div className="th-surface-card h-100 d-flex flex-column justify-content-between">
               <div>
                 <div className="th-card-header-row mb-3">
-                  <h2 className="th-card-header-title">Attendance trend</h2>
-                  <span className="th-card-sub-label">Weekly active summary</span>
+                  <h2 className="th-card-header-title">Your week</h2>
+                  <span className="th-card-sub-label">Last five working days</span>
                 </div>
 
                 <div className="th-trend-chart-wrap py-2">
                   <div className="th-trend-bars-container">
-                    <div className="th-trend-col">
-                      <div className="th-trend-stacked-bar">
-                        <div className="th-bar-leave" style={{ height: '6%' }} />
-                        <div className="th-bar-late" style={{ height: '8%' }} />
-                        <div className="th-bar-ontime" style={{ height: '86%' }} />
+                    {myWeek.map((day) => (
+                      <div className="th-trend-col" key={day.key} title={`${day.key}: ${day.state === 'none' ? 'no record' : day.state}`}>
+                        <div className="th-trend-stacked-bar">
+                          <div className="th-bar-leave" style={{ height: day.state === 'leave' ? '100%' : '0%' }} />
+                          <div className="th-bar-late" style={{ height: day.state === 'late' ? '100%' : '0%' }} />
+                          <div className="th-bar-ontime" style={{ height: day.state === 'present' ? '100%' : '0%' }} />
+                        </div>
+                        <span className={`th-trend-day${day.isToday ? ' fw-bold text-dark' : ''}`}>{day.label}</span>
                       </div>
-                      <span className="th-trend-day">Mon</span>
-                    </div>
-
-                    <div className="th-trend-col">
-                      <div className="th-trend-stacked-bar">
-                        <div className="th-bar-leave" style={{ height: '10%' }} />
-                        <div className="th-bar-late" style={{ height: '12%' }} />
-                        <div className="th-bar-ontime" style={{ height: '78%' }} />
-                      </div>
-                      <span className="th-trend-day">Tue</span>
-                    </div>
-
-                    <div className="th-trend-col">
-                      <div className="th-trend-stacked-bar">
-                        <div className="th-bar-leave" style={{ height: '5%' }} />
-                        <div className="th-bar-late" style={{ height: '8%' }} />
-                        <div className="th-bar-ontime" style={{ height: '87%' }} />
-                      </div>
-                      <span className="th-trend-day">Wed</span>
-                    </div>
-
-                    <div className="th-trend-col">
-                      <div className="th-trend-stacked-bar">
-                        <div className="th-bar-leave" style={{ height: '8%' }} />
-                        <div className="th-bar-late" style={{ height: '10%' }} />
-                        <div className="th-bar-ontime" style={{ height: '82%' }} />
-                      </div>
-                      <span className="th-trend-day">Thu</span>
-                    </div>
-
-                    <div className="th-trend-col">
-                      <div className="th-trend-stacked-bar">
-                        <div
-                          className="th-bar-leave"
-                          style={{
-                            height: totalEmployeesCount > 0
-                              ? `${Math.min(Math.round((leavesTodayCount / totalEmployeesCount) * 100), 40)}%`
-                              : '0%'
-                          }}
-                        />
-                        <div
-                          className="th-bar-late"
-                          style={{ height: '0%' }}
-                        />
-                        <div
-                          className="th-bar-ontime"
-                          style={{
-                            height: inTodayCount > 0 && totalEmployeesCount > 0
-                              ? `${Math.min(Math.round((inTodayCount / totalEmployeesCount) * 100), 100)}%`
-                              : '12%',
-                            opacity: inTodayCount > 0 ? 1 : 0.35,
-                          }}
-                        />
-                      </div>
-                      <span className="th-trend-day fw-bold text-dark">Today</span>
-                    </div>
+                    ))}
                   </div>
+                  {myWeek.every((d) => d.state === 'none') && (
+                    <div className="small text-muted text-center mt-2">No attendance recorded this week yet.</div>
+                  )}
                 </div>
               </div>
 
@@ -1044,11 +1145,13 @@ function Dashboard() {
               </div>
             </div>
           </Col>
+          )}
         </Row>
 
         {/* ── 5. Bottom Section: Headcount + Real Organization Overview / Leave + Real Events ── */}
         <Row className="g-3">
           {/* Card 1: Real Headcount Breakdown */}
+          {canSeeHeadcount && (
           <Col xs={12} md={6} lg={4}>
             <div className="th-surface-card h-100">
               <h3 className="th-card-header-title mb-3">Headcount</h3>
@@ -1057,19 +1160,37 @@ function Dashboard() {
                 <div className="th-donut-wrap">
                   <svg viewBox="0 0 100 100" className="th-donut-svg">
                     <circle cx="50" cy="50" r="38" fill="none" stroke="var(--ink-border, #F1F5F9)" strokeWidth="11" />
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r="38"
-                      fill="none"
-                      stroke="var(--theme-sidebar-bg, #1E293B)"
-                      strokeWidth="11"
-                      strokeDasharray="238"
-                      strokeDashoffset="0"
-                    />
+                    {/* One arc per department, sized by its headcount. */}
+                    {(() => {
+                      const circumference = 2 * Math.PI * 38;
+                      const total = departmentBreakdown.reduce((sum, d) => sum + d.count, 0);
+                      if (loadingRealData || total === 0) return null;
+                      let offset = 0;
+                      return departmentBreakdown.map((dept) => {
+                        const length = (dept.count / total) * circumference;
+                        const arc = (
+                          <circle
+                            key={dept.name}
+                            cx="50"
+                            cy="50"
+                            r="38"
+                            fill="none"
+                            stroke={dept.color}
+                            strokeWidth="11"
+                            strokeDasharray={`${length} ${circumference - length}`}
+                            strokeDashoffset={-offset}
+                            transform="rotate(-90 50 50)"
+                          >
+                            <title>{`${dept.name}: ${dept.count}`}</title>
+                          </circle>
+                        );
+                        offset += length;
+                        return arc;
+                      });
+                    })()}
                   </svg>
                   <div className="th-donut-center">
-                    <span className="th-donut-total">{totalEmployeesCount}</span>
+                    <span className="th-donut-total">{loadingRealData ? '-' : totalEmployeesCount}</span>
                     <span className="th-donut-lbl">{totalEmployeesCount === 1 ? 'person' : 'people'}</span>
                   </div>
                 </div>
@@ -1088,6 +1209,7 @@ function Dashboard() {
               </div>
             </div>
           </Col>
+          )}
 
           {/* Card 2: Workforce Overview (for Owner/Admin) OR Your Leave (for roles with leave access) */}
           {(isOwnerOrAdmin || canViewLeave) && (
@@ -1110,16 +1232,16 @@ function Dashboard() {
                   <div className="th-wf-overview-body">
                     <div className="th-wf-stat-grid mb-3">
                       <div className="th-wf-grid-item">
-                        <span className="th-wf-grid-val text-success">{inTodayCount}</span>
+                        <span className="th-wf-grid-val text-success">{loadingRealData ? '-' : inTodayCount}</span>
                         <span className="th-wf-grid-label">Present</span>
                       </div>
                       <div className="th-wf-grid-item">
-                        <span className="th-wf-grid-val text-primary">{leavesTodayCount}</span>
+                        <span className="th-wf-grid-val text-primary">{loadingRealData ? '-' : leavesTodayCount}</span>
                         <span className="th-wf-grid-label">On Leave</span>
                       </div>
                       <div className="th-wf-grid-item">
-                        <span className="th-wf-grid-val text-muted">{notInYetCount}</span>
-                        <span className="th-wf-grid-label">Not In</span>
+                        <span className="th-wf-grid-val text-muted">{orgDayOff || loadingRealData ? '-' : notInYetCount}</span>
+                        <span className="th-wf-grid-label">{orgDayOff ? orgDayOff.label : 'Not in'}</span>
                       </div>
                     </div>
 
@@ -1160,7 +1282,7 @@ function Dashboard() {
 
                 <div className="th-wf-footer pt-2 border-top">
                   <div className="d-flex justify-content-between align-items-center small text-muted">
-                    <span>Departments: <strong>{departmentBreakdown.length}</strong></span>
+                    <span>Departments: <strong>{departmentBreakdown.filter((d) => d.name !== 'No department').length}</strong></span>
                     <span>New Joiners: <strong>{newJoinersThisMonth.length}</strong></span>
                   </div>
                 </div>
@@ -1178,85 +1300,38 @@ function Dashboard() {
                   </Button>
                 </div>
 
+                {realLeaveStats.length === 0 ? (
+                  <div className="small text-muted">No leave balance yet. Your HR team sets up the leave policy.</div>
+                ) : (
                 <div className="th-leave-gauges-row">
-                  {/* Casual Leave */}
-                  <div className="th-gauge-col">
-                    <div className="th-radial-box">
-                      <svg viewBox="0 0 60 60" className="th-radial-svg">
-                        <circle cx="30" cy="30" r="24" fill="none" stroke="#F1F5F9" strokeWidth="6" />
-                        <circle
-                          cx="30"
-                          cy="30"
-                          r="24"
-                          fill="none"
-                          stroke="var(--theme-sidebar-bg, #1E293B)"
-                          strokeWidth="6"
-                          strokeDasharray="150"
-                          strokeDashoffset={Math.max(150 - (realLeaveStats.casual.used / realLeaveStats.casual.total) * 150, 0)}
-                          strokeLinecap="round"
-                          transform="rotate(-90 30 30)"
-                        />
-                      </svg>
-                      <div className="th-radial-center">
-                        <span className="th-radial-val">{realLeaveStats.casual.used}</span>
-                        <span className="th-radial-denom">of {realLeaveStats.casual.total}</span>
+                  {realLeaveStats.map((stat) => (
+                    <div className="th-gauge-col" key={stat.key}>
+                      <div className="th-radial-box">
+                        <svg viewBox="0 0 60 60" className="th-radial-svg">
+                          <circle cx="30" cy="30" r="24" fill="none" stroke="#F1F5F9" strokeWidth="6" />
+                          <circle
+                            cx="30"
+                            cy="30"
+                            r="24"
+                            fill="none"
+                            stroke={stat.color}
+                            strokeWidth="6"
+                            strokeDasharray="150"
+                            strokeDashoffset={stat.total > 0 ? Math.max(150 - (stat.available / stat.total) * 150, 0) : 150}
+                            strokeLinecap="round"
+                            transform="rotate(-90 30 30)"
+                          />
+                        </svg>
+                        <div className="th-radial-center">
+                          <span className="th-radial-val">{stat.available}</span>
+                          <span className="th-radial-denom">of {stat.total}</span>
+                        </div>
                       </div>
+                      <span className="th-gauge-label">{stat.label} left</span>
                     </div>
-                    <span className="th-gauge-label">Casual</span>
-                  </div>
-
-                  {/* Sick Leave */}
-                  <div className="th-gauge-col">
-                    <div className="th-radial-box">
-                      <svg viewBox="0 0 60 60" className="th-radial-svg">
-                        <circle cx="30" cy="30" r="24" fill="none" stroke="#F1F5F9" strokeWidth="6" />
-                        <circle
-                          cx="30"
-                          cy="30"
-                          r="24"
-                          fill="none"
-                          stroke="#2563EB"
-                          strokeWidth="6"
-                          strokeDasharray="150"
-                          strokeDashoffset={Math.max(150 - (realLeaveStats.sick.used / realLeaveStats.sick.total) * 150, 0)}
-                          strokeLinecap="round"
-                          transform="rotate(-90 30 30)"
-                        />
-                      </svg>
-                      <div className="th-radial-center">
-                        <span className="th-radial-val">{realLeaveStats.sick.used}</span>
-                        <span className="th-radial-denom">of {realLeaveStats.sick.total}</span>
-                      </div>
-                    </div>
-                    <span className="th-gauge-label">Sick</span>
-                  </div>
-
-                  {/* Earned Leave */}
-                  <div className="th-gauge-col">
-                    <div className="th-radial-box">
-                      <svg viewBox="0 0 60 60" className="th-radial-svg">
-                        <circle cx="30" cy="30" r="24" fill="none" stroke="#F1F5F9" strokeWidth="6" />
-                        <circle
-                          cx="30"
-                          cy="30"
-                          r="24"
-                          fill="none"
-                          stroke="#D97706"
-                          strokeWidth="6"
-                          strokeDasharray="150"
-                          strokeDashoffset={Math.max(150 - (realLeaveStats.earned.used / realLeaveStats.earned.total) * 150, 0)}
-                          strokeLinecap="round"
-                          transform="rotate(-90 30 30)"
-                        />
-                      </svg>
-                      <div className="th-radial-center">
-                        <span className="th-radial-val">{realLeaveStats.earned.used}</span>
-                        <span className="th-radial-denom">of {realLeaveStats.earned.total}</span>
-                      </div>
-                    </div>
-                    <span className="th-gauge-label">Earned</span>
-                  </div>
+                  ))}
                 </div>
+                )}
               </div>
             )}
           </Col>
@@ -1269,29 +1344,30 @@ function Dashboard() {
               <h3 className="th-card-header-title mb-3">Coming up</h3>
 
               <div className="th-coming-up-list">
-                <div className="th-event-item">
-                  <div className="th-event-date-box date-navy">
-                    <span className="th-event-month">{monthName.slice(0, 3)}</span>
-                    <span className="th-event-day">30</span>
-                  </div>
-                  <div className="th-event-content">
-                    <div className="th-event-title">Payroll cycle processing</div>
-                    <div className="th-event-sub">Monthly attendance verification lock</div>
-                  </div>
-                </div>
-
-                <div className="th-event-item">
-                  <div className="th-event-date-box date-navy">
-                    <span className="th-event-month">
-                      {new Date(currentTime.getFullYear(), currentTime.getMonth() + 1, 1).toLocaleDateString([], { month: 'short' })}
-                    </span>
-                    <span className="th-event-day">1</span>
-                  </div>
-                  <div className="th-event-content">
-                    <div className="th-event-title">New month roster initialization</div>
-                    <div className="th-event-sub">Shift schedules & holiday calendars apply</div>
-                  </div>
-                </div>
+                {upcomingLeaves.length === 0 ? (
+                  <div className="small text-muted">{canReadAllLeaves ? 'No upcoming leave across the team.' : 'Nothing coming up. Your upcoming leave will show here.'}</div>
+                ) : (
+                  upcomingLeaves.map((l) => {
+                    const start = new Date(l.startDate);
+                    const end = l.endDate ? new Date(l.endDate) : start;
+                    const sameDay = start.toDateString() === end.toDateString();
+                    return (
+                      <div className="th-event-item" key={String(l._id)}>
+                        <div className="th-event-date-box date-navy">
+                          <span className="th-event-month">{start.toLocaleDateString([], { month: 'short' })}</span>
+                          <span className="th-event-day">{start.getDate()}</span>
+                        </div>
+                        <div className="th-event-content">
+                          <div className="th-event-title">{canReadAllLeaves && l.employeeId?.firstName ? `${l.employeeId.firstName} ${l.employeeId.lastName || ''} · ` : ''}{l.leaveTypeId?.name || l.leaveType?.name || 'Leave'} ({l.status})</div>
+                          <div className="th-event-sub">
+                            {sameDay ? start.toLocaleDateString([], { day: 'numeric', month: 'short' }) : `${start.toLocaleDateString([], { day: 'numeric', month: 'short' })} to ${end.toLocaleDateString([], { day: 'numeric', month: 'short' })}`}
+                            {l.totalDays ? ` · ${l.totalDays} day(s)` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           </Col>

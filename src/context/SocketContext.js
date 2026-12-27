@@ -17,7 +17,8 @@ import {
   markAllNotificationsRead as markAllNotificationsReadApi,
   markNotificationRead as markNotificationReadApi,
 } from '../services/notificationService';
-import { logout, selectIsAuthenticated } from '../redux/slices/authSlice';
+import { logout, selectAuthUser, selectIsAuthenticated } from '../redux/slices/authSlice';
+import { getPopupAlertsEnabled } from '../utils/notificationPrefs';
 import { toast } from '../Components/Common/StateToast';
 import './SocketContext.css';
 
@@ -63,6 +64,9 @@ export function SocketProvider({ children }) {
   // "Open" button reads navigate through a ref.
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+  const authUser = useSelector(selectAuthUser);
+  const userIdRef = useRef(null);
+  userIdRef.current = authUser?.id || authUser?._id || null;
 
   const [socket, setSocket] = useState(null);
   const [connected, setConnected] = useState(false);
@@ -83,6 +87,8 @@ export function SocketProvider({ children }) {
       notificationIds.current = new Set(items.map((item) => String(item._id || item.id)));
       setNotifications(items);
     } catch (error) {
+      // Before the first-login password change every API answers 403 by design.
+      if (/change your password/i.test(String(error?.message || ''))) return;
       console.error('[Notifications] Refresh failed:', error);
     }
   }, []);
@@ -178,6 +184,7 @@ export function SocketProvider({ children }) {
         const link = typeof notification.link === 'string' && notification.link.startsWith('/')
           ? notification.link
           : null;
+        if (!getPopupAlertsEnabled(userIdRef.current)) return;
         toast.info(notification.title || 'New notification', notification.message || '', {
           id: `notification-${id}`,
           action: link ? { label: 'Open', onClick: () => navigateRef.current(link) } : undefined,

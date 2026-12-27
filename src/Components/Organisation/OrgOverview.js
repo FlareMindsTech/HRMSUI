@@ -43,6 +43,7 @@ import FeedbackAlert from "../Common/FeedbackAlert";
 import { formatFinancialYearPeriod } from "../../utils/employeeDisplay";
 import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
+import { useNavigate } from "react-router-dom";
 
 const ORG_STATUSES = ["ACTIVE", "SUSPENDED", "INACTIVE"];
 
@@ -104,6 +105,7 @@ const getStr = (val, fallback = "") => {
 };
 
 function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal, onEditModalHandled, onOrgUpdated }) {
+  const navigate = useNavigate();
   const hasPermission = useHasPermission();
   const user = useSelector(selectAuthUser);
   const { organization, branches, refreshOrganization, refreshBranches } = useBranch();
@@ -415,23 +417,31 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
   };
 
   const stats = useMemo(() => {
+    // Real counts from the structure endpoint; never a placeholder number.
+    const live = structureData?.stats || {};
+    const pick = (...values) => {
+      const found = values.find((v) => typeof v === "number" && Number.isFinite(v));
+      return found ?? 0;
+    };
     return {
-      branches: (Array.isArray(branches) && branches.length > 0) ? branches.length : (activeOrg?.stats?.branchCount ?? structureData?.branches?.length ?? (hasOrgData ? 1 : 0)),
-      departments: activeOrg?.stats?.departmentCount ?? structureData?.departments?.length ?? (hasOrgData ? 1 : 0),
-      employees: activeOrg?.stats?.employeeCount ?? (hasOrgData ? 1 : 0),
-      teams:
-        activeOrg?.stats?.teamCount ??
-        structureData?.teamCount ??
-        (Array.isArray(structureData?.departments)
+      branches: pick(live.branchCount, Array.isArray(branches) && branches.length > 0 ? branches.length : undefined, structureData?.branches?.length, activeOrg?.stats?.branchCount),
+      departments: pick(live.departmentCount, structureData?.departments?.length, activeOrg?.stats?.departmentCount),
+      employees: pick(live.employeeCount, activeOrg?.stats?.employeeCount),
+      teams: pick(
+        live.teamCount,
+        structureData?.teamCount,
+        Array.isArray(structureData?.departments)
           ? structureData.departments.reduce(
               (total, dept) => total + (Array.isArray(dept.teams) ? dept.teams.length : 0),
               0
             )
-          : 0),
-      locations: activeOrg?.stats?.locationCount ?? structureData?.locations?.length ?? (hasOrgData ? 1 : 0),
-      shifts: activeOrg?.stats?.shiftCount ?? (hasOrgData ? 1 : 0),
+          : undefined,
+        activeOrg?.stats?.teamCount
+      ),
+      locations: pick(live.locationCount, activeOrg?.stats?.locationCount),
+      shifts: pick(live.shiftCount, activeOrg?.stats?.shiftCount),
     };
-  }, [activeOrg, structureData, hasOrgData, branches]);
+  }, [activeOrg, structureData, branches]);
 
   if (loading) {
     return (
@@ -515,7 +525,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                 <div className="org-kpi-label">Branches & Facilities</div>
               </div>
               <div className="org-kpi-footer">
-                <span>Manage Hub</span>
+                <span>Manage branches</span>
                 <FaChevronRight size={9} />
               </div>
             </div>
@@ -532,12 +542,12 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                 <div className="org-kpi-label">Departments</div>
               </div>
               <div className="org-kpi-footer">
-                <span>Configure</span>
+                <span>Manage departments</span>
                 <FaChevronRight size={9} />
               </div>
             </div>
 
-            <div className="org-kpi-card" onClick={() => onNavigateTab("reporting-hierarchy")} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onNavigateTab("reporting-hierarchy"); } }} title="View reporting hierarchy">
+            <div className="org-kpi-card" onClick={() => navigate("/people")} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate("/people"); } }} title="Open the employee directory">
               <div className="org-kpi-top">
                 <div className="org-kpi-icon-wrap slate">
                   <LuUsers size={16} />
@@ -549,7 +559,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                 <div className="org-kpi-label">Total Employees</div>
               </div>
               <div className="org-kpi-footer">
-                <span>Directory</span>
+                <span>View employees</span>
                 <FaChevronRight size={9} />
               </div>
             </div>
@@ -566,7 +576,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                 <div className="org-kpi-label">Active Teams</div>
               </div>
               <div className="org-kpi-footer">
-                <span>View Squads</span>
+                <span>View teams</span>
                 <FaChevronRight size={9} />
               </div>
             </div>
@@ -583,7 +593,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                 <div className="org-kpi-label">Work Locations</div>
               </div>
               <div className="org-kpi-footer">
-                <span>Perimeters</span>
+                <span>Manage locations</span>
                 <FaChevronRight size={9} />
               </div>
             </div>
@@ -600,7 +610,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                 <div className="org-kpi-label">Active Shifts</div>
               </div>
               <div className="org-kpi-footer">
-                <span>Schedules</span>
+                <span>Manage shifts</span>
                 <FaChevronRight size={9} />
               </div>
             </div>
@@ -719,7 +729,7 @@ function OrgOverview({ orgData: initialOrgData, onNavigateTab, triggerEditModal,
                             <LuShield size={16} />
                           </div>
                           <div>
-                            <h4 className="org-bento-title">Tax & Regulatory Compliance Vault</h4>
+                            <h4 className="org-bento-title">Tax and registration details</h4>
                             <div className="org-bento-sub">{filledCount} of {statEntries.length} statutory filings recorded</div>
                           </div>
                         </div>

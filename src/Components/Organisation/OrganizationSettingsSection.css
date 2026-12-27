@@ -185,3 +185,68 @@ button.org-settings-nav-item svg {
     border-bottom: 1px solid var(--ink-border, #E2E8F0) !important;
   }
 }
+
+/* ── Compact, aligned settings navigation (Control > Settings) ── */
+.org-settings-sidebar {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  padding: 12px !important;
+}
+
+.org-settings-nav-item,
+button.org-settings-nav-item {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 10px !important;
+  min-height: 40px !important;
+  height: auto !important;
+  padding: 9px 12px !important;
+  border: none !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #334155 !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  text-align: left !important;
+}
+
+.org-settings-nav-item:hover,
+button.org-settings-nav-item:hover {
+  background: #F1F5F9 !important;
+  color: #0F172A !important;
+}
+
+.org-settings-nav-item.active,
+button.org-settings-nav-item.active {
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  font-weight: 600 !important;
+  box-shadow: inset 3px 0 0 var(--th-nav-bg, #1E293B), 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+}
+
+.org-settings-nav-icon {
+  flex-shrink: 0;
+  margin: 0 !important;
+  font-size: 14px;
+  color: #64748B;
+}
+
+.org-settings-nav-item.active .org-settings-nav-icon {
+  color: var(--th-nav-bg, #1E293B);
+}
+
+.org-settings-linkbox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background: #F8FAFC;
+  font-size: 13px;
+  color: #334155;
+}

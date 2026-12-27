@@ -82,7 +82,8 @@ export function useSelfPunch() {
   const [disabledReason, setDisabledReason] = useState(null);
 
   const load = useCallback(async () => {
-    if (!allowed) return null;
+    // /attendance/today needs attendance.read.own; skip it (no 403 noise) without it.
+    if (!allowed || !hasCode(access, 'attendance.read.own')) return null;
     try {
       const res = await fetchTodayAttendance();
       const payload = res?.success ? (res.data || null) : (res?.data || null);
@@ -95,7 +96,7 @@ export function useSelfPunch() {
       console.warn('Today attendance load:', error?.message);
       return null;
     }
-  }, [allowed]);
+  }, [allowed, access]);
 
   useEffect(() => {
     load();

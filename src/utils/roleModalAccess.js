@@ -13,12 +13,34 @@ export const MENU_TO_MODULES = {
   ORGANISATION: ["ORGANIZATION", "ORGANISATION"],
   LEAVE_MGMT: ["LEAVE_MGMT", "LEAVE"],
   REIMBURSEMENT: ["REIMBURSEMENT"],
-  USER_MANAGEMENT: ["USER_MANAGEMENT", "USER", "ONBOARDING"],
+  USER_MANAGEMENT: ["USER_MANAGEMENT", "USER", "ONBOARDING", "DOCUMENT", "FAMILY"],
   ROLE_MANAGEMENT: ["ROLE_MANAGEMENT", "ROLE", "APPROVAL"],
   ASSETS: ["ASSET", "ASSETS"],
   PAYSLIP: ["PAYSLIP"],
   EPFO: ["EPFO"],
   MIS: ["MIS"],
+};
+
+// The server files every finance.* permission under one FINANCE module, but
+// the app shows Payroll, EPFO and MIS as separate menus. Split FINANCE into
+// those menu keys (by permission code) so each menu lists its own actions.
+const FINANCE_SPLIT = [
+  { key: "EPFO", test: (code) => code.startsWith("finance.epfo.") },
+  { key: "MIS", test: (code) => code.startsWith("finance.mis.") },
+  { key: "PAYSLIP", test: () => true },
+];
+
+export const splitFinanceCatalog = (catalog = {}) => {
+  const finance = catalog?.FINANCE;
+  if (!Array.isArray(finance) || finance.length === 0) return catalog || {};
+  const next = { ...catalog };
+  delete next.FINANCE;
+  finance.forEach((permission) => {
+    const code = String(permission?.permissionCode || "").toLowerCase();
+    const bucket = FINANCE_SPLIT.find((entry) => entry.test(code)).key;
+    next[bucket] = [...(next[bucket] || []), permission];
+  });
+  return next;
 };
 
 const normToken = (value) =>

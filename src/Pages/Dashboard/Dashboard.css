@@ -1180,3 +1180,46 @@
     padding: 14px 16px;
   }
 }
+
+/* Workforce overview: number above its label (was rendering as "0Present") */
+.th-wf-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.th-wf-grid-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.th-wf-grid-val {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.th-wf-grid-label {
+  font-size: 0.75rem;
+  color: var(--color-text-muted, #64748b);
+}
+
+/* Phones: show every other hour on the "Your day" track so labels never touch. */
+@media (max-width: 575px) {
+  .th-cd-label-hour.is-odd:not(.is-end) {
+    display: none;
+  }
+}
+
+/* Headcount legend: keep the count apart from long department names. */
+.th-hc-row {
+  gap: 10px;
+}
+.th-hc-name {
+  min-width: 0;
+}
+.th-hc-count {
+  flex-shrink: 0;
+  margin-left: auto;
+}

@@ -1,29 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
-import {
-  Alert,
-  Button,
-  Form,
-  InputGroup,
-  OverlayTrigger,
-  Tooltip,
-} from "react-bootstrap";
+import { Button, Form, OverlayTrigger, Tooltip } from "react-bootstrap";
 import {
   FaArrowLeft,
   FaBuilding,
+  FaCalendarCheck,
+  FaChartBar,
+  FaCheck,
   FaCheckCircle,
-  FaCheckSquare,
+  FaChevronDown,
   FaCodeBranch,
   FaCog,
+  FaCopy,
+  FaFileInvoiceDollar,
   FaKey,
+  FaLandmark,
+  FaLayerGroup,
+  FaMapMarkerAlt,
   FaQuestionCircle,
+  FaReceipt,
   FaSave,
   FaSearch,
   FaShieldAlt,
-  FaSquare,
+  FaThLarge,
   FaUserCheck,
-  FaUserPlus,
   FaUsers,
 } from "react-icons/fa";
 import { toast } from "../../Components/Common/StateToast";
@@ -46,6 +47,7 @@ import {
   modulesForMenu,
   scopeCatalogKeys,
   scopeRoleMenus,
+  splitFinanceCatalog,
 } from "../../utils/roleModalAccess";
 import "./RoleBuilder.css";
 
@@ -55,14 +57,52 @@ const ACCESS_LEVEL_OPTIONS = [
   {
     value: "BRANCH",
     label: "Own branch only",
-    helper: "Which branches' employees and records this role can see.",
+    helper: "Sees employees and records of the branch the person works in.",
+    Icon: FaMapMarkerAlt,
   },
   {
     value: "ORGANIZATION",
     label: "All branches",
-    helper: "Which branches' employees and records this role can see.",
+    helper: "Sees employees and records of every branch in the organization.",
+    Icon: FaBuilding,
   },
 ];
+
+// One plain line under each area so a client knows what it covers.
+const MENU_HINTS = {
+  DASHBOARD: "Home page numbers and today's summary",
+  ORGANISATION: "Branches, departments, locations, shifts and holidays",
+  ORGANIZATION: "Branches, departments, locations, shifts and holidays",
+  ROLE_MANAGEMENT: "Roles and approval workflows",
+  USER_MANAGEMENT: "Employees, onboarding, documents and login access",
+  ASSETS: "Company assets and who holds them",
+  ATTENDANCE: "Punch in/out, team attendance and corrections",
+  LEAVE_MGMT: "Leave requests, approvals and balances",
+  PROJECTS: "Projects and project members",
+  PAYSLIP: "Payroll runs, payslips, tax and salary advances",
+  EPFO: "PF register and statutory reports",
+  REIMBURSEMENT: "Expense claims, approvals and payouts",
+  MIS: "Management reports and analytics",
+};
+
+const ACTION_ORDER = ["View", "Create", "Edit", "Delete", "Approve", "Manage"];
+
+// The main "view" action granted when an area is switched on.
+const PREFERRED_VIEW = {
+  DASHBOARD: "dashboard.overview.view",
+  ORGANISATION: "organization.view",
+  ORGANIZATION: "organization.view",
+  ROLE_MANAGEMENT: "role.read",
+  USER_MANAGEMENT: "user.read",
+  ASSETS: "asset.read",
+  ATTENDANCE: "attendance.read.own",
+  LEAVE_MGMT: "leave.read.own",
+  PROJECTS: "project.read",
+  PAYSLIP: "finance.payslips.view",
+  EPFO: "finance.epfo.view",
+  REIMBURSEMENT: "reimbursement.read",
+  MIS: "finance.mis.view",
+};
 
 // ── Plain-English labels for seniority ranks ───────────────────────
 
@@ -346,12 +386,17 @@ const formatSaveError = (err) => {
 
 const iconForModule = (menuCode) => {
   const key = String(menuCode || "").toUpperCase();
+  if (key === "DASHBOARD") return <FaThLarge />;
+  if (key === "PAYSLIP" || key === "PAYROLL") return <FaFileInvoiceDollar />;
+  if (key === "EPFO") return <FaLandmark />;
+  if (key === "MIS") return <FaChartBar />;
+  if (key.includes("REIMBURS")) return <FaReceipt />;
+  if (key.includes("LEAVE")) return <FaCalendarCheck />;
   if (key.includes("USER") || key.includes("PEOPLE") || key.includes("ONBOARD")) {
     return <FaUsers />;
   }
   if (key.includes("ROLE")) return <FaShieldAlt />;
   if (key.includes("ATTEND")) return <FaUserCheck />;
-  if (key.includes("LEAVE")) return <FaUserPlus />;
   if (key.includes("PROJECT") || key.includes("TASK")) {
     return <FaCodeBranch />;
   }
@@ -382,7 +427,8 @@ const RoleBuilder = ({ mode = "create" }) => {
 
   const currentUser = useSelector(selectAuthUser);
   const menus = useSelector(selectAllMenus);
-  const catalog = useSelector(selectPermissionCatalog);
+  const rawCatalog = useSelector(selectPermissionCatalog);
+  const catalog = useMemo(() => splitFinanceCatalog(rawCatalog), [rawCatalog]);
   const roles = useSelector(selectRoles);
 
   // Keep a ref so the edit loader can fall back to the Redux role list
@@ -397,9 +443,10 @@ const RoleBuilder = ({ mode = "create" }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
-  const [focusedMenuId, setFocusedMenuId] = useState(null);
+  const [expandedMenuIds, setExpandedMenuIds] = useState([]);
   const [moduleSearch, setModuleSearch] = useState("");
-  const [actionSearch, setActionSearch] = useState("");
+  const [copyFromRoleId, setCopyFromRoleId] = useState("");
+  const [copying, setCopying] = useState(false);
 
   const isPlatformCreator =
     currentUser?.isPlatformAdmin === true || currentUser?.scope === "PLATFORM";
@@ -492,7 +539,6 @@ const RoleBuilder = ({ mode = "create" }) => {
         const nextForm = buildFormFromRole(role, config);
         setRoleForm(nextForm);
         setOriginalPriority(nextForm.priority);
-        setFocusedMenuId(nextForm.selectedMenuIds[0] || null);
       } catch (err) {
         if (!cancelled) {
           setLoadError(
@@ -516,71 +562,59 @@ const RoleBuilder = ({ mode = "create" }) => {
 
   const selectedMenuIds = roleForm.selectedMenuIds;
   const selectedPermissionCodes = roleForm.selectedPermissionCodes;
-  const enabledModuleCount = scopedMenus.filter((menu) => {
-    const linkedPermissions = grantablePermissions(
-      menuModules[menuIdOf(menu)] || []
-    );
-    return linkedPermissions.some((permission) =>
-      selectedPermissionCodes.includes(permission.permissionCode)
-    );
-  }).length;
 
-  // ── Derived module/action state ──────────────────────────────────
+  // ── Derived module state ─────────────────────────────────────────
   const normalizedModuleSearch = moduleSearch.trim().toLowerCase();
-  const visibleMenus = scopedMenus.filter((menu) => {
+
+  const moduleRows = scopedMenus.map((menu) => {
+    const menuId = menuIdOf(menu);
+    const permissions = [];
+    grantablePermissions(menuModules[menuId] || []).forEach((permission) => {
+      if (!permissions.some((item) => item.permissionCode === permission.permissionCode)) {
+        permissions.push(permission);
+      }
+    });
+    const codes = permissions.map((permission) => permission.permissionCode);
+    const enabledCount = codes.filter((code) => selectedPermissionCodes.includes(code)).length;
+    const groups = ACTION_ORDER.map((label) => ({
+      label,
+      items: permissions.filter(
+        (permission) => permissionDetails(permission).action.label === label
+      ),
+    })).filter((group) => group.items.length > 0);
+    return {
+      menu,
+      menuId,
+      title: menuTitleFor(menu),
+      hint: MENU_HINTS[String(menu?.menuCode || "").toUpperCase()] || "",
+      permissions,
+      codes,
+      groups,
+      enabledCount,
+      isOn: selectedMenuIds.includes(menuId) || enabledCount > 0,
+    };
+  });
+
+  const visibleRows = moduleRows.filter((row) => {
     if (!normalizedModuleSearch) return true;
-    return `${menuTitleFor(menu)} ${menu?.menuName || ""} ${
-      menu?.menuCode || ""
-    }`
-      .toLowerCase()
-      .includes(normalizedModuleSearch);
+    const haystack = [
+      row.title,
+      row.hint,
+      row.menu?.menuName,
+      ...row.permissions.map((permission) => permissionDetails(permission).title),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(normalizedModuleSearch);
   });
 
-  const firstSelectedMenuId = scopedMenus
-    .map(menuIdOf)
-    .find((menuId) => selectedMenuIds.includes(menuId));
+  const activeRows = moduleRows.filter((row) => row.isOn);
 
-  const activeFocusMenuId =
-    (focusedMenuId &&
-    scopedMenus.some((menu) => menuIdOf(menu) === focusedMenuId)
-      ? focusedMenuId
-      : "") ||
-    firstSelectedMenuId ||
-    (scopedMenus[0] ? menuIdOf(scopedMenus[0]) : "");
-
-  const focusMenu =
-    scopedMenus.find((menu) => menuIdOf(menu) === activeFocusMenuId) || null;
-  const focusModuleKeys = focusMenu
-    ? menuModules[menuIdOf(focusMenu)] || []
-    : [];
-
-  const focusPermissions = [];
-  grantablePermissions(focusModuleKeys).forEach((permission) => {
-    if (
-      !focusPermissions.some(
-        (item) => item.permissionCode === permission.permissionCode
-      )
-    ) {
-      focusPermissions.push(permission);
-    }
-  });
-
-  const focusCodes = focusPermissions.map(
-    (permission) => permission.permissionCode
-  );
-  const focusAllSelected =
-    focusCodes.length > 0 &&
-    focusCodes.every((code) => selectedPermissionCodes.includes(code));
-
-  const normalizedActionSearch = actionSearch.trim().toLowerCase();
-  const focusVisiblePermissions = focusPermissions.filter((permission) => {
-    if (!normalizedActionSearch) return true;
-    const details = permissionDetails(permission);
-    return `${permission.permissionName || ""} ${
-      permission.permissionCode || ""
-    } ${details.title} ${details.action.label}`
-      .toLowerCase()
-      .includes(normalizedActionSearch);
+  const copyableRoles = (roles || []).filter((role) => {
+    const roleId = String(role?._id || role?.id || "");
+    if (!roleId || roleId === String(id || "")) return false;
+    const code = String(role?.roleCode || "").toUpperCase();
+    return code !== "OWNER" && code !== "SAAS_SUPER_ADMIN" && !code.startsWith("PLATFORM");
   });
 
   const minPriority = minCreatablePriority(currentUser);
@@ -629,99 +663,102 @@ const RoleBuilder = ({ mode = "create" }) => {
   const updateField = (field, value) =>
     setRoleForm((previous) => ({ ...previous, [field]: value }));
 
-  const toggleMenuSelection = (menu) => {
-    const menuId = menuIdOf(menu);
-    if (!menuId) return;
+  const setExpanded = (menuId, open) =>
+    setExpandedMenuIds((previous) =>
+      open
+        ? Array.from(new Set([...previous, menuId]))
+        : previous.filter((item) => item !== menuId)
+    );
 
+  // Switch an area on (shows its page and grants its view action) or off
+  // (removes the page and every action in it).
+  const setModuleOn = (row, turnOn) => {
     setRoleForm((previous) => {
-      const isSelected = previous.selectedMenuIds.includes(menuId);
-
-      if (isSelected) {
-        // Keep any explicitly granted actions; unchecking a module only
-        // removes it from the role's menu list.
+      if (!turnOn) {
         return {
           ...previous,
-          selectedMenuIds: previous.selectedMenuIds.filter(
-            (selectedId) => selectedId !== menuId
+          selectedMenuIds: previous.selectedMenuIds.filter((item) => item !== row.menuId),
+          selectedPermissionCodes: previous.selectedPermissionCodes.filter(
+            (code) => !row.codes.includes(code)
           ),
         };
       }
-
-      const linkedModules = menuModules[menuId] || [];
-      const linkedPermissions = grantablePermissions(linkedModules);
-      const hasAnyLinkedPermission = linkedPermissions.some((permission) =>
-        previous.selectedPermissionCodes.includes(permission.permissionCode)
-      );
-
-      // When a module is switched on and none of its permissions are
-      // selected yet, grant its view/read permission automatically.
-      const autoViewCodes = Array.from(
-        new Set(
-          linkedModules
-            .map((moduleKey) => {
-              const modulePermissions = Array.isArray(catalog?.[moduleKey])
-                ? catalog[moduleKey]
-                : [];
-              return modulePermissions.find((permission) =>
-                looksLikeViewPermission(permission?.permissionCode)
-              );
-            })
-            .map((permission) => permission?.permissionCode)
-            .filter(Boolean)
-        )
-      );
-
-      const nextPermissionCodes =
-        !hasAnyLinkedPermission && autoViewCodes.length > 0
-          ? Array.from(
-              new Set([
-                ...previous.selectedPermissionCodes,
-                ...autoViewCodes,
-              ])
-            )
-          : previous.selectedPermissionCodes;
-
+      const hasAny = row.codes.some((code) => previous.selectedPermissionCodes.includes(code));
+      const preferred = PREFERRED_VIEW[String(row.menu?.menuCode || "").toUpperCase()];
+      const viewCodes = row.codes.includes(preferred)
+        ? [preferred]
+        : row.permissions
+            .filter((permission) => looksLikeViewPermission(permission.permissionCode))
+            .slice(0, 1)
+            .map((permission) => permission.permissionCode);
       return {
         ...previous,
-        selectedMenuIds: [...previous.selectedMenuIds, menuId],
-        selectedPermissionCodes: nextPermissionCodes,
+        selectedMenuIds: Array.from(new Set([...previous.selectedMenuIds, row.menuId])),
+        selectedPermissionCodes: hasAny
+          ? previous.selectedPermissionCodes
+          : Array.from(new Set([...previous.selectedPermissionCodes, ...viewCodes])),
       };
     });
+    setExpanded(row.menuId, turnOn);
   };
 
-  const togglePermissionSelection = (permissionCode) => {
+  // Ticking an action also shows the area's page for the role.
+  const togglePermission = (row, permissionCode) => {
     if (!permissionCode) return;
     setRoleForm((previous) => {
-      const isSelected =
-        previous.selectedPermissionCodes.includes(permissionCode);
+      const isSelected = previous.selectedPermissionCodes.includes(permissionCode);
       return {
         ...previous,
+        selectedMenuIds: isSelected
+          ? previous.selectedMenuIds
+          : Array.from(new Set([...previous.selectedMenuIds, row.menuId])),
         selectedPermissionCodes: isSelected
-          ? previous.selectedPermissionCodes.filter(
-              (code) => code !== permissionCode
-            )
+          ? previous.selectedPermissionCodes.filter((code) => code !== permissionCode)
           : [...previous.selectedPermissionCodes, permissionCode],
       };
     });
   };
 
-  const toggleFocusPermissions = () => {
-    if (focusCodes.length === 0) return;
+  const toggleModuleAll = (row) => {
+    if (row.codes.length === 0) return;
     setRoleForm((previous) => {
-      const allSelected = focusCodes.every((code) =>
+      const allSelected = row.codes.every((code) =>
         previous.selectedPermissionCodes.includes(code)
       );
       return {
         ...previous,
+        selectedMenuIds: Array.from(new Set([...previous.selectedMenuIds, row.menuId])),
         selectedPermissionCodes: allSelected
-          ? previous.selectedPermissionCodes.filter(
-              (code) => !focusCodes.includes(code)
-            )
-          : Array.from(
-              new Set([...previous.selectedPermissionCodes, ...focusCodes])
-            ),
+          ? previous.selectedPermissionCodes.filter((code) => !row.codes.includes(code))
+          : Array.from(new Set([...previous.selectedPermissionCodes, ...row.codes])),
       };
     });
+  };
+
+  const copyAccessFrom = async (roleId) => {
+    setCopyFromRoleId(roleId);
+    if (!roleId) return;
+    const source = copyableRoles.find((role) => String(role?._id || role?.id) === roleId);
+    setCopying(true);
+    try {
+      const config = await fetchRoleAccessConfig(roleId);
+      const copied = buildFormFromRole(source || {}, config);
+      setRoleForm((previous) => ({
+        ...previous,
+        accessLevel: copied.accessLevel || previous.accessLevel,
+        selectedMenuIds: copied.selectedMenuIds,
+        selectedPermissionCodes: copied.selectedPermissionCodes,
+      }));
+      setExpandedMenuIds([]);
+      toast.success(
+        "Access copied",
+        `Started from ${source?.roleName || "the selected role"}. Change anything below before saving.`
+      );
+    } catch (err) {
+      toast.error("Could not copy access", err?.message || "Please try again.");
+    } finally {
+      setCopying(false);
+    }
   };
 
   const goBack = () => navigate("/roles");
@@ -833,7 +870,7 @@ const RoleBuilder = ({ mode = "create" }) => {
           <p>{loadError}</p>
           <Button variant="primary" size="sm" onClick={goBack}>
             <FaArrowLeft className="me-2" />
-            Back to Role Management
+            Back to Roles
           </Button>
         </div>
       </div>
@@ -847,38 +884,25 @@ const RoleBuilder = ({ mode = "create" }) => {
       : "Save Role Changes";
 
   // ── Render ──────────────────────────────────────────────────────
-  return (
-    <form
-      className="role-builder-page-shell"
-      onSubmit={handleSubmit}
-      aria-busy={saving}
-    >
-      {/* Top navigation + summary */}
-      <div className="role-builder-topbar">
-        <button
-          type="button"
-          className="role-builder-back-btn"
-          onClick={goBack}
-        >
-          <FaArrowLeft aria-hidden="true" />
-          <span>Back to Role Management</span>
-        </button>
+  const permissionCount = selectedPermissionCodes.length;
 
-        <div className="role-builder-title-block">
+  return (
+    <form className="rb2" onSubmit={handleSubmit} aria-busy={saving}>
+      {/* Sticky header */}
+      <header className="rb2-header">
+        <button type="button" className="rb2-back" onClick={goBack}>
+          <FaArrowLeft aria-hidden="true" />
+          <span>Roles</span>
+        </button>
+        <div className="rb2-header-title">
           <h1>
             {mode === "create"
-              ? "Create New Custom Role"
-              : `Edit Role: ${roleForm.roleName || "Untitled Role"}`}
+              ? "New role"
+              : `Edit role: ${roleForm.roleName || "Untitled"}`}
           </h1>
-          <p>Set what this role can see and do across the HRMS.</p>
+          <p>Choose what this role can see and do.</p>
         </div>
-
-        <span className="role-builder-summary-pill">
-          {enabledModuleCount} Modules · {selectedPermissionCodes.length}{" "}
-          Permissions
-        </span>
-
-        <div className="role-builder-top-actions">
+        <div className="rb2-header-actions">
           <Button
             type="button"
             variant="outline-secondary"
@@ -894,442 +918,353 @@ const RoleBuilder = ({ mode = "create" }) => {
             size="sm"
             disabled={saving || priorityBlocked}
           >
-            <FaSave className="me-2" />
+            <FaSave className="me-2" aria-hidden="true" />
             {submitLabel}
           </Button>
         </div>
-      </div>
+      </header>
 
-      <Alert variant="info" className="role-builder-info-panel">
-        A role = what someone can do (permissions) + which branches they can
-        see (data access). Seniority only controls who can assign this role.
-      </Alert>
-
-      {/* Section 1 — role identity and data scope */}
-      <section className="role-builder-card">
-        <div className="role-builder-card-head">
-          <h2>Role Details &amp; Data Scope</h2>
-          <p>
-            Give the role a clear name and decide which branches and records
-            it can reach.
-          </p>
-        </div>
-
-        <div className="role-builder-details-grid">
-          <Form.Group className="role-builder-field role-builder-field--name">
-            <Form.Label className="role-builder-label">
-              Role Name <span className="role-builder-required">*</span>
-            </Form.Label>
-            <Form.Control
-              type="text"
-              className="role-builder-input"
-              placeholder="e.g. HR Executive, Branch Operations Lead, Payroll Manager"
-              value={roleForm.roleName}
-              onChange={(event) => updateField("roleName", event.target.value)}
-              disabled={saving}
-              required
-            />
-          </Form.Group>
-
-          <Form.Group className="role-builder-field role-builder-field--scope">
-            <Form.Label className="role-builder-label">
-              Data access{" "}
-              <ConceptHelp
-                id="role-builder-data-access-help"
-                label="About data access"
-              >
-                Which branches' employees and records this role can see.
-              </ConceptHelp>
-            </Form.Label>
-            <Form.Select
-              className="role-builder-input"
-              value={roleForm.accessLevel}
-              onChange={(event) =>
-                updateField("accessLevel", event.target.value)
-              }
-              disabled={saving}
-            >
-              {accessOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Form.Select>
-            <div className="role-builder-help">{accessLevelConfig.helper}</div>
-          </Form.Group>
-
-          <Form.Group className="role-builder-field role-builder-field--priority">
-            <Form.Label className="role-builder-label">
-              Seniority{" "}
-              <ConceptHelp
-                id="role-builder-seniority-help"
-                label="About seniority"
-              >
-                Used only to decide who can give this role to others. Someone
-                can only assign roles with lower seniority than their own.
-              </ConceptHelp>
-            </Form.Label>
-            <Form.Select
-              className="role-builder-input"
-              value={roleForm.priority}
-              onChange={(event) =>
-                updateField("priority", Number(event.target.value))
-              }
-              disabled={saving}
-            >
-              {priorityOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Form.Select>
-            <div
-              className={`role-builder-help${
-                priorityBlocked ? " is-warning" : ""
-              }`}
-            >
-              Used only to decide who can assign this role.
-              {priorityBlocked
-                ? ` Your seniority allows assigning roles ranked ${minPriority} or higher only.`
-                : ""}
-            </div>
-          </Form.Group>
-
-          <Form.Group className="role-builder-field role-builder-field--status">
-            <Form.Label className="role-builder-label">Status</Form.Label>
-            <div className="role-builder-status-row">
-              <Form.Check
-                type="switch"
-                id="role-builder-active"
-                checked={roleForm.isActive}
-                onChange={(event) =>
-                  updateField("isActive", event.target.checked)
-                }
-                label={roleForm.isActive ? "Active" : "Inactive"}
-                disabled={saving}
-              />
-            </div>
-            <div className="role-builder-help">
-              Inactive roles stay saved but cannot be assigned to people.
-            </div>
-          </Form.Group>
-
-          <Form.Group className="role-builder-field role-builder-field--description">
-            <Form.Label className="role-builder-label">
-              Role Description
-            </Form.Label>
-            <Form.Control
-              as="textarea"
-              rows={3}
-              className="role-builder-input role-builder-textarea"
-              placeholder="Describe what this team member is responsible for..."
-              value={roleForm.description}
-              onChange={(event) =>
-                updateField("description", event.target.value)
-              }
-              disabled={saving}
-            />
-          </Form.Group>
-        </div>
-      </section>
-
-      {/* Section 2 — two-panel module + permission builder */}
-      <section className="role-builder-card">
-        <div className="role-builder-card-head">
-          <h2>Module &amp; Permission Builder</h2>
-          <p>
-            Choose the application areas this role can open, then tick the
-            actions it may perform.
-          </p>
-        </div>
-
-        <div className="role-builder-workspace">
-          {/* Left panel — application modules */}
-          <div className="role-builder-panel role-builder-panel--modules">
-            <div className="role-builder-panel-head">
-              <h3>1. Application Modules</h3>
-              <p>Select the modules this role can access.</p>
+      <div className="rb2-layout">
+        <div className="rb2-main">
+          {/* Step 1 — basics */}
+          <section className="rb2-card">
+            <div className="rb2-step-head">
+              <span className="rb2-step-num">1</span>
+              <div>
+                <h2>Role details</h2>
+                <p>Name the role and choose which branches it can see.</p>
+              </div>
             </div>
 
-            <InputGroup className="role-builder-search">
-              <InputGroup.Text>
+            <div className="rb2-grid">
+              <Form.Group className="rb2-field rb2-span-2">
+                <Form.Label className="rb2-label">
+                  Role name <span className="rb2-required">*</span>
+                </Form.Label>
+                <Form.Control
+                  type="text"
+                  className="rb2-input"
+                  placeholder="For example: HR Executive, Payroll Manager"
+                  value={roleForm.roleName}
+                  onChange={(event) => updateField("roleName", event.target.value)}
+                  disabled={saving}
+                  required
+                />
+              </Form.Group>
+
+              <Form.Group className="rb2-field rb2-span-2">
+                <Form.Label className="rb2-label">
+                  Description <span className="rb2-optional">(optional)</span>
+                </Form.Label>
+                <Form.Control
+                  as="textarea"
+                  rows={2}
+                  className="rb2-input"
+                  placeholder="What does a person with this role do?"
+                  value={roleForm.description}
+                  onChange={(event) => updateField("description", event.target.value)}
+                  disabled={saving}
+                />
+              </Form.Group>
+
+              <div className="rb2-field rb2-span-2">
+                <span className="rb2-label">Which branches can this role see?</span>
+                <div className="rb2-choice-row" role="radiogroup" aria-label="Data access">
+                  {accessOptions.map((option) => {
+                    const Icon = option.Icon || FaBuilding;
+                    const active = roleForm.accessLevel === option.value;
+                    return (
+                      <button
+                        type="button"
+                        key={option.value}
+                        role="radio"
+                        aria-checked={active}
+                        className={`rb2-choice${active ? " is-active" : ""}`}
+                        onClick={() => updateField("accessLevel", option.value)}
+                        disabled={saving}
+                      >
+                        <span className="rb2-choice-icon" aria-hidden="true">
+                          <Icon />
+                        </span>
+                        <span className="rb2-choice-text">
+                          <strong>{option.label}</strong>
+                          <small>{option.helper}</small>
+                        </span>
+                        <span className="rb2-choice-dot" aria-hidden="true">
+                          {active ? <FaCheck /> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <Form.Group className="rb2-field">
+                <Form.Label className="rb2-label">
+                  Seniority{" "}
+                  <ConceptHelp id="rb2-seniority-help" label="About seniority">
+                    Only decides who can give this role to others. A person can
+                    assign roles below their own level.
+                  </ConceptHelp>
+                </Form.Label>
+                <Form.Select
+                  className="rb2-input"
+                  value={roleForm.priority}
+                  onChange={(event) => updateField("priority", Number(event.target.value))}
+                  disabled={saving}
+                >
+                  {priorityOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Form.Select>
+                {priorityBlocked && (
+                  <div className="rb2-help is-warning">
+                    You can assign roles at level {minPriority} or lower only.
+                  </div>
+                )}
+              </Form.Group>
+
+              <Form.Group className="rb2-field">
+                <span className="rb2-label">Status</span>
+                <div className="rb2-switch-row">
+                  <Form.Check
+                    type="switch"
+                    id="rb2-active"
+                    checked={roleForm.isActive}
+                    onChange={(event) => updateField("isActive", event.target.checked)}
+                    label={roleForm.isActive ? "Active" : "Inactive"}
+                    disabled={saving}
+                  />
+                </div>
+                <div className="rb2-help">Inactive roles can't be given to people.</div>
+              </Form.Group>
+            </div>
+          </section>
+
+          {/* Step 2 — access */}
+          <section className="rb2-card">
+            <div className="rb2-step-head">
+              <span className="rb2-step-num">2</span>
+              <div>
+                <h2>What can this role use?</h2>
+                <p>Turn on an area to show its page, then tick what the role may do there.</p>
+              </div>
+            </div>
+
+            <div className="rb2-toolbar">
+              <div className="rb2-search">
                 <FaSearch aria-hidden="true" />
-              </InputGroup.Text>
-              <Form.Control
-                type="text"
-                placeholder="Search modules..."
-                value={moduleSearch}
-                onChange={(event) => setModuleSearch(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.preventDefault();
-                }}
-                aria-label="Search modules"
-                disabled={saving}
-              />
-            </InputGroup>
+                <input
+                  type="text"
+                  placeholder="Search areas or actions"
+                  value={moduleSearch}
+                  onChange={(event) => setModuleSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.preventDefault();
+                  }}
+                  aria-label="Search areas or actions"
+                  disabled={saving}
+                />
+              </div>
+              {copyableRoles.length > 0 && (
+                <label className="rb2-copy">
+                  <FaCopy aria-hidden="true" />
+                  <select
+                    value={copyFromRoleId}
+                    onChange={(event) => copyAccessFrom(event.target.value)}
+                    disabled={saving || copying}
+                    aria-label="Copy access from an existing role"
+                  >
+                    <option value="">Copy access from a role...</option>
+                    {copyableRoles.map((role) => (
+                      <option key={role._id || role.id} value={String(role._id || role.id)}>
+                        {role.roleName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
 
-            <div
-              className="role-builder-module-list"
-              role="listbox"
-              aria-label="Application modules"
-            >
-              {visibleMenus.map((menu) => {
-                const menuId = menuIdOf(menu);
-                const isFocused = activeFocusMenuId === menuId;
-                const linkedPermissions = grantablePermissions(
-                  menuModules[menuId] || []
-                );
-                const enabledCount = linkedPermissions.filter((permission) =>
-                  selectedPermissionCodes.includes(permission.permissionCode)
-                ).length;
-                const totalCount = linkedPermissions.length;
-                const isChecked = enabledCount > 0;
-
+            <div className="rb2-modules">
+              {visibleRows.map((row) => {
+                const isOpen =
+                  expandedMenuIds.includes(row.menuId) || Boolean(normalizedModuleSearch);
+                const allSelected =
+                  row.codes.length > 0 &&
+                  row.codes.every((code) => selectedPermissionCodes.includes(code));
                 return (
                   <div
-                    key={menuId || menu?.menuCode}
-                    className={`role-builder-module-row${
-                      isFocused ? " focused" : ""
-                    }${isChecked ? " enabled" : ""}`}
-                    role="option"
-                    aria-selected={isFocused}
-                    tabIndex={0}
-                    onClick={() => setFocusedMenuId(menuId)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        setFocusedMenuId(menuId);
-                      }
-                    }}
+                    key={row.menuId || row.title}
+                    className={`rb2-module${row.isOn ? " is-on" : ""}${isOpen ? " is-open" : ""}`}
                   >
-                    <span
-                      className={`role-builder-module-check${
-                        isChecked ? " checked" : ""
-                      }`}
-                      role="checkbox"
-                      aria-checked={isChecked}
-                      aria-label={`Enable ${menuTitleFor(menu)}`}
-                      tabIndex={0}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        toggleMenuSelection(menu);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          toggleMenuSelection(menu);
-                        }
-                      }}
-                    />
+                    <div className="rb2-module-head">
+                      <button
+                        type="button"
+                        className="rb2-module-toggle-area"
+                        onClick={() => setExpanded(row.menuId, !isOpen)}
+                        aria-expanded={isOpen}
+                      >
+                        <span className="rb2-module-icon" aria-hidden="true">
+                          {iconForModule(row.menu?.menuCode)}
+                        </span>
+                        <span className="rb2-module-text">
+                          <strong>{row.title}</strong>
+                          {row.hint && <small>{row.hint}</small>}
+                        </span>
+                        <span className={`rb2-count${row.enabledCount > 0 ? " is-active" : ""}`}>
+                          {row.enabledCount} of {row.codes.length}
+                        </span>
+                        <FaChevronDown className="rb2-chevron" aria-hidden="true" />
+                      </button>
+                      <Form.Check
+                        type="switch"
+                        id={`rb2-module-${row.menuId}`}
+                        className="rb2-module-switch"
+                        checked={row.isOn}
+                        onChange={(event) => setModuleOn(row, event.target.checked)}
+                        aria-label={`${row.isOn ? "Turn off" : "Turn on"} ${row.title}`}
+                        disabled={saving}
+                      />
+                    </div>
 
-                    <span
-                      className="role-builder-module-icon"
-                      aria-hidden="true"
-                    >
-                      {iconForModule(menu?.menuCode)}
-                    </span>
-
-                    <span className="role-builder-module-name">
-                      {menuTitleFor(menu)}
-                    </span>
-
-                    <span
-                      className={`role-builder-module-count${
-                        enabledCount > 0 ? " is-enabled" : ""
-                      }`}
-                    >
-                      {enabledCount}/{totalCount} enabled
-                    </span>
+                    {isOpen && (
+                      <div className="rb2-module-body">
+                        {row.codes.length === 0 ? (
+                          <p className="rb2-empty">
+                            This area has no separate actions. Turning it on shows its page.
+                          </p>
+                        ) : (
+                          <>
+                            <div className="rb2-module-body-bar">
+                              <span>Choose what this role can do in {row.title}.</span>
+                              <button
+                                type="button"
+                                className="rb2-link-btn"
+                                onClick={() => toggleModuleAll(row)}
+                                disabled={saving}
+                              >
+                                {allSelected ? "Clear all" : "Select all"}
+                              </button>
+                            </div>
+                            {row.groups.map((group) => (
+                              <div key={group.label} className="rb2-group">
+                                <div className="rb2-group-label">{group.label}</div>
+                                <div className="rb2-perm-grid">
+                                  {group.items.map((permission) => {
+                                    const details = permissionDetails(permission);
+                                    const checked = selectedPermissionCodes.includes(
+                                      permission.permissionCode
+                                    );
+                                    return (
+                                      <label
+                                        key={permission.permissionCode}
+                                        className={`rb2-perm${checked ? " is-checked" : ""}`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() =>
+                                            togglePermission(row, permission.permissionCode)
+                                          }
+                                          disabled={saving}
+                                        />
+                                        <span className="rb2-perm-box" aria-hidden="true">
+                                          {checked ? <FaCheck /> : null}
+                                        </span>
+                                        <span className="rb2-perm-text">
+                                          <strong>{details.title}</strong>
+                                          <small>{details.description}</small>
+                                        </span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
 
-              {visibleMenus.length === 0 && (
-                <div className="role-builder-empty-note">
-                  No modules match your search.
-                </div>
+              {visibleRows.length === 0 && (
+                <p className="rb2-empty">No areas or actions match your search.</p>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Live summary */}
+        <aside className="rb2-summary" aria-label="Role summary">
+          <div className="rb2-card rb2-summary-card">
+            <div className="rb2-summary-title">
+              <FaShieldAlt aria-hidden="true" />
+              <span>{roleForm.roleName.trim() || "New role"}</span>
+            </div>
+            <div className="rb2-summary-stats">
+              <div>
+                <strong>{activeRows.length}</strong>
+                <span>areas</span>
+              </div>
+              <div>
+                <strong>{permissionCount}</strong>
+                <span>actions</span>
+              </div>
+            </div>
+            <dl className="rb2-summary-list">
+              <dt>Branches</dt>
+              <dd>{accessLevelConfig.label}</dd>
+              <dt>Seniority</dt>
+              <dd>{PRIORITY_LABELS[roleForm.priority] || `Level ${roleForm.priority}`}</dd>
+              <dt>Status</dt>
+              <dd>{roleForm.isActive ? "Active" : "Inactive"}</dd>
+            </dl>
+            <div className="rb2-summary-areas">
+              <span className="rb2-summary-sub">
+                <FaLayerGroup aria-hidden="true" /> Areas turned on
+              </span>
+              {activeRows.length === 0 ? (
+                <p className="rb2-empty">None yet. Turn on an area on the left.</p>
+              ) : (
+                <ul>
+                  {activeRows.map((row) => (
+                    <li key={row.menuId}>
+                      <button
+                        type="button"
+                        onClick={() => setExpanded(row.menuId, true)}
+                      >
+                        <span>{row.title}</span>
+                        <em>
+                          {row.enabledCount}/{row.codes.length}
+                        </em>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           </div>
+        </aside>
+      </div>
 
-          {/* Right panel — allowed actions & permissions */}
-          <div className="role-builder-panel role-builder-panel--actions">
-            {focusMenu ? (
-              <>
-                <div className="role-builder-actions-head">
-                  <span
-                    className="role-builder-actions-icon"
-                    aria-hidden="true"
-                  >
-                    {iconForModule(focusMenu?.menuCode)}
-                  </span>
-                  <div className="role-builder-actions-heading">
-                    <div className="role-builder-actions-kicker">
-                      2. Allowed Actions &amp; Permissions
-                    </div>
-                    <h3>{menuTitleFor(focusMenu)}</h3>
-                    <p>
-                      Choose what users with this role can view, create, edit,
-                      or approve.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="role-builder-actions-bar">
-                  <span className="role-builder-actions-count">
-                    {focusPermissions.length} permission
-                    {focusPermissions.length === 1 ? "" : "s"}
-                  </span>
-
-                  <div className="role-builder-actions-tools">
-                    <InputGroup className="role-builder-search role-builder-search--sm">
-                      <InputGroup.Text>
-                        <FaSearch aria-hidden="true" />
-                      </InputGroup.Text>
-                      <Form.Control
-                        type="text"
-                        placeholder="Search actions..."
-                        value={actionSearch}
-                        onChange={(event) =>
-                          setActionSearch(event.target.value)
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") event.preventDefault();
-                        }}
-                        aria-label="Search actions"
-                        disabled={saving}
-                      />
-                    </InputGroup>
-
-                    <button
-                      type="button"
-                      className="role-builder-select-all"
-                      onClick={toggleFocusPermissions}
-                      disabled={focusPermissions.length === 0 || saving}
-                    >
-                      {focusAllSelected ? "Clear All" : "Select All"}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="role-builder-perm-grid">
-                  {focusVisiblePermissions.map((permission) => {
-                    const details = permissionDetails(permission);
-                    const isSelected = selectedPermissionCodes.includes(
-                      permission.permissionCode
-                    );
-
-                    return (
-                      <div
-                        key={permission.permissionCode}
-                        className={`role-builder-perm-card${
-                          isSelected ? " selected" : ""
-                        }`}
-                        role="checkbox"
-                        aria-checked={isSelected}
-                        tabIndex={0}
-                        onClick={() =>
-                          togglePermissionSelection(permission.permissionCode)
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            togglePermissionSelection(
-                              permission.permissionCode
-                            );
-                          }
-                        }}
-                      >
-                        <span
-                          className={`role-builder-perm-check${
-                            isSelected ? " is-checked" : ""
-                          }`}
-                          aria-hidden="true"
-                        >
-                          {isSelected ? <FaCheckSquare /> : <FaSquare />}
-                        </span>
-
-                        <span className="role-builder-perm-body">
-                          <span className="role-builder-perm-top">
-                            <span className="role-builder-perm-title">
-                              {details.title}
-                            </span>
-                            <span
-                              className={`role-builder-perm-badge ${details.action.className}`}
-                            >
-                              {details.action.label}
-                            </span>
-                          </span>
-                          <span className="role-builder-perm-desc">
-                            {details.description}
-                          </span>
-                        </span>
-                      </div>
-                    );
-                  })}
-
-                  {focusPermissions.length === 0 && (
-                    <div className="role-builder-empty-note">
-                      No permissions are linked to this module.
-                    </div>
-                  )}
-
-                  {focusPermissions.length > 0 &&
-                    focusVisiblePermissions.length === 0 && (
-                      <div className="role-builder-empty-note">
-                        No actions match your search.
-                      </div>
-                    )}
-                </div>
-              </>
-            ) : (
-              <div className="role-builder-empty-note role-builder-empty-note--panel">
-                Select a module on the left to see its permissions.
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Bottom action footer */}
-      <div className="role-builder-footer">
-        <div className="role-builder-counts">
-          <span className="role-builder-count">
-            <FaCodeBranch aria-hidden="true" />
-            {enabledModuleCount} Module
-            {enabledModuleCount === 1 ? "" : "s"}
-          </span>
-          <span className="role-builder-count">
-            <FaKey aria-hidden="true" />
-            {selectedPermissionCodes.length} Permission
-            {selectedPermissionCodes.length === 1 ? "" : "s"}
-          </span>
-        </div>
-
-        <div className="role-builder-footer-actions">
-          <Button
-            type="button"
-            variant="outline-secondary"
-            size="sm"
-            onClick={goBack}
-            disabled={saving}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            disabled={saving || priorityBlocked}
-          >
-            <FaSave className="me-2" />
-            {submitLabel}
-          </Button>
-        </div>
+      {/* Mobile save bar */}
+      <div className="rb2-mobile-bar">
+        <span>
+          {activeRows.length} areas · {permissionCount} actions
+        </span>
+        <Button type="submit" variant="primary" size="sm" disabled={saving || priorityBlocked}>
+          <FaSave className="me-2" aria-hidden="true" />
+          {submitLabel}
+        </Button>
       </div>
     </form>
   );
 };
+
 
 export default RoleBuilder;

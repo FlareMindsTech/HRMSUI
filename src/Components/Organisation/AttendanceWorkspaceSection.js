@@ -1408,7 +1408,7 @@ export default function AttendanceWorkspaceSection({ onNavigateTab }) {
                       </div>
 
                       <div className="attendance-field">
-                        <label className="attendance-form-label">Geofence Radius</label>
+                        <label className="attendance-form-label">Allowed distance from office</label>
                         <div className="attendance-input-wrap">
                           <input
                             type="number"
@@ -1546,7 +1546,7 @@ export default function AttendanceWorkspaceSection({ onNavigateTab }) {
                     </div>
 
                     <div className="attendance-field">
-                      <label className="attendance-form-label">Geofence Radius</label>
+                      <label className="attendance-form-label">Allowed distance from office</label>
                       <div className="attendance-input-wrap">
                         <input
                           type="number"

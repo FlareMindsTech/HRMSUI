@@ -614,8 +614,9 @@ const permEquals = (stored, wanted) =>
   typeof stored === "string" && typeof wanted === "string"
     ? stored.toLowerCase() === wanted.toLowerCase()
     : stored === wanted;
+// "*" is the full-access grant; the backend (hasAnyPermission) honours it too.
 const hasPermCode = (permissions, permCode) =>
-  (permissions || []).some((p) => permEquals(p, permCode));
+  (permissions || []).some((p) => p === '*' || permEquals(p, permCode));
 export const selectHasPermission = (state, permCode) => {
   const s = state.auth;
   if (!s?.user) return false;
@@ -667,7 +668,9 @@ export const useHasMenu = () => {
 
 export const selectAuthTenant = (state) => state.auth?.tenant;
 export const selectAuthScope = (state) =>
-  state.auth?.scope || (state.auth?.user?.isOwner === true ? 'ORGANIZATION' : 'BRANCH');
+  state.auth?.scope ||
+  state.auth?.user?.scope ||
+  (state.auth?.user?.isOwner === true ? 'ORGANIZATION' : 'BRANCH');
 export const selectCurrentTab = (state) => state.auth?.currentTab || 'users';
 
 export const selectAuthAccessLevel = (state) =>

@@ -423,7 +423,7 @@ export default function ProfileDrawer({ isOpen, onClose, onLogout }) {
   actionItems.unshift({
     key: 'my-account',
     icon: LuUserCog,
-    title: 'My Account',
+    title: 'My Settings',
     subtitle: 'Profile and password',
     path: '/my-account',
   });

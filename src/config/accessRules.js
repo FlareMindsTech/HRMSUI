@@ -42,8 +42,8 @@ export const MODULE_META = {
   people: { key: 'people', label: 'Staff & Roles', title: 'Staff & Roles', path: '/roles', matchPrefixes: ['/roles', '/hr-onboarding', '/onboarding', '/people', '/users', '/password-governance', '/assets', '/lifecycle'] },
   attendance: { key: 'attendance', label: 'Attendance', title: 'Attendance', path: '/attendance?tab=overview', matchPrefixes: ['/attendance', '/leave'] },
   projects: { key: 'projects', label: 'Projects', title: 'Projects', path: '/projects', matchPrefixes: ['/projects'] },
-  finance: { key: 'finance', label: 'Finance', title: 'Finance', path: '/payslip', matchPrefixes: ['/payslip', '/epfo', '/reimbursement', '/mis', '/finance'] },
-  control: { key: 'control', label: 'Control', title: 'Control', path: '/approval-workflows', matchPrefixes: ['/approval-workflows', '/audit-logs', '/settings', '/control'] },
+  finance: { key: 'finance', label: 'Finance', title: 'Finance', path: '/payslip', matchPrefixes: ['/payslip', '/epfo', '/reimbursement', '/claim-approvals', '/mis', '/finance'] },
+  control: { key: 'control', label: 'Control', title: 'Control', path: '/approval-workflows', matchPrefixes: ['/approval-workflows', '/audit-logs', '/settings', '/control', '/my-account'] },
 };
 
 export const hasPermission = (access, code) => {
@@ -244,9 +244,9 @@ const ROUTE_RULES = [
   { test: /^\/leave\/all(?:\/|$)/, permission: 'leave.read.all' },
   { test: /^\/leave\/?$/, anyPermissions: ['leave.read.own', 'leave.approve', 'leave.reject', 'leave.read.team', 'leave.read.all'] },
   { test: /^\/leave(?:\/|$)/, anyPermissions: [] },
-  { test: /^\/payslip(?:\/|$)/, permission: 'finance.payslips.view' },
-  { test: /^\/epfo(?:\/|$)/, permission: 'finance.epfo.view' },
-  { test: /^\/mis(?:\/|$)/, permission: 'finance.mis.view' },
+  { test: /^\/payslip(?:\/|$)/, anyPermissions: ['finance.payslips.view', 'finance.payroll.manage', 'finance.payroll.view'] },
+  { test: /^\/epfo(?:\/|$)/, anyPermissions: ['finance.epfo.view', 'finance.payroll.manage'] },
+  { test: /^\/mis(?:\/|$)/, anyPermissions: ['finance.mis.view', 'finance.payroll.manage'] },
   { test: /^\/assets(?:\/|$)/, permission: 'asset.read' },
   { test: /^\/reimbursements?(?:\/|$)/, anyPermissions: ['reimbursement.read', 'reimbursement.submit', 'finance.reimbursements.view', 'finance.reimbursements.create'] },
 ];
@@ -281,11 +281,13 @@ export const LANDING_CANDIDATES = [
   { path: '/leave/approvals', anyPermissions: ['leave.approve', 'leave.reject'] },
   { path: '/leave/calendar', anyPermissions: ['leave.read.team', 'leave.read.all'] },
   { path: '/leave/all', permission: 'leave.read.all' },
-  { path: '/payslip', permission: 'finance.payslips.view' },
-  { path: '/epfo', permission: 'finance.epfo.view' },
-  { path: '/mis', permission: 'finance.mis.view' },
+  { path: '/payslip', anyPermissions: ['finance.payslips.view', 'finance.payroll.manage', 'finance.payroll.view'] },
+  { path: '/epfo', anyPermissions: ['finance.epfo.view', 'finance.payroll.manage'] },
+  { path: '/mis', anyPermissions: ['finance.mis.view', 'finance.payroll.manage'] },
   { path: '/assets', permission: 'asset.read' },
   { path: '/reimbursement', anyPermissions: ['reimbursement.read', 'reimbursement.submit', 'finance.reimbursements.view', 'finance.reimbursements.create'] },
+  // Claims routed to a reporting manager (the server needs approval.process).
+  { path: '/claim-approvals', permission: 'approval.process' },
   { path: '/roles', ...ROLE_MANAGEMENT_RULE },
   { path: '/password-governance', ...PASSWORD_GOVERNANCE_RULE },
   { path: '/organisation', ...COMPANY_PROFILE_RULE },
@@ -397,11 +399,12 @@ const NAV_RULES = {
   '/leave/all': { permission: 'leave.read.all' },
   '/projects': { permission: 'project.read' },
   '/tasks': { permission: 'project.read' },
-  '/payslip': { permission: 'finance.payslips.view' },
-  '/epfo': { permission: 'finance.epfo.view' },
-  '/mis': { permission: 'finance.mis.view' },
+  '/payslip': { anyPermissions: ['finance.payslips.view', 'finance.payroll.manage', 'finance.payroll.view'] },
+  '/epfo': { anyPermissions: ['finance.epfo.view', 'finance.payroll.manage'] },
+  '/mis': { anyPermissions: ['finance.mis.view', 'finance.payroll.manage'] },
   '/assets': { permission: 'asset.read' },
   '/reimbursement': { anyPermissions: ['reimbursement.read', 'reimbursement.submit', 'finance.reimbursements.view', 'finance.reimbursements.create'] },
+  '/claim-approvals': { permission: 'approval.process' },
   '/reimbursement?tab=advances': {
     anyPermissions: ['finance.advances.view', 'finance.advances.create', 'finance.advances.update'],
     fallbackMenu: 'REIMBURSEMENT',
@@ -487,7 +490,7 @@ export const canSeeAttendanceTab = (access, tabKey = 'overview') => {
 // only when at least one of its navigation items is visible.
 export const SECTION_NAV_ITEMS = {
   platform: ['/platform', '/platform/organizations', '/platform/plans', '/platform/audit-logs'],
-  home: ['/dashboard', '/attendance', '/projects', '/my-account'],
+  home: ['/dashboard', '/attendance', '/projects'],
   dashboard: ['/dashboard'],
   organization: [
     '/organisation',
@@ -503,12 +506,13 @@ export const SECTION_NAV_ITEMS = {
     '/organisation/cost-centers',
     '/organisation/financial-years',
   ],
+  // The people list comes first: it is what people open "Staff & Roles" for.
   people: [
-    '/roles',
-    '/hr-onboarding',
-    '/onboarding',
     '/people',
     '/users',
+    '/hr-onboarding',
+    '/onboarding',
+    '/roles',
     '/people/teams',
     '/people/hierarchy',
     '/password-governance',
@@ -543,8 +547,8 @@ export const SECTION_NAV_ITEMS = {
   ],
   projects: ['/projects', '/tasks'],
   project: ['/projects', '/tasks'],
-  finance: ['/payslip', '/epfo', '/mis', '/reimbursement'],
-  control: ['/approval-workflows', '/audit-logs', '/settings'],
+  finance: ['/payslip', '/epfo', '/mis', '/reimbursement', '/claim-approvals'],
+  control: ['/approval-workflows', '/audit-logs', '/settings', '/my-account'],
 };
 
 export const canAccessPath = (access, path = '') => {

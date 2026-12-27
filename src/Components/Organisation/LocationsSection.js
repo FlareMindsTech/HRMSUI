@@ -218,6 +218,17 @@ function LocationsSection({ lockedBranchId }) {
         setModalLoading(false);
         return;
       }
+      const lat = Number(formData.latitude);
+      const lng = Number(formData.longitude);
+      const fieldErrors = [];
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) fieldErrors.push("Latitude must be between -90 and 90.");
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) fieldErrors.push("Longitude must be between -180 and 180.");
+      if (formData.pincode && !/^[1-9][0-9]{5}$/.test(formData.pincode)) fieldErrors.push("PIN code must be 6 digits.");
+      if (fieldErrors.length) {
+        setModalError(fieldErrors.join(" "));
+        setModalLoading(false);
+        return;
+      }
 
       const payload = {
         locationName: formData.locationName.trim(),
@@ -257,7 +268,7 @@ function LocationsSection({ lockedBranchId }) {
     try {
       setModalLoading(true);
       const res = await deleteLocation(deletingId);
-      setSuccess(res.message || "Location deleted successfully");
+      setSuccess(res.message || "Location deactivated");
       setShowDeleteModal(false);
       loadLocations();
       setTimeout(() => setSuccess(""), 4000);
@@ -444,7 +455,7 @@ function LocationsSection({ lockedBranchId }) {
             },
             {
               key: "gps",
-              header: "GPS & Geofence Radius",
+              header: "GPS and allowed distance",
               render: (loc) => (
                 <>
                   <div className="d-flex align-items-center gap-1 font-monospace small">
@@ -484,12 +495,13 @@ function LocationsSection({ lockedBranchId }) {
                       <FaEdit />
                     </Button>
                   )}
-                  {canDelete && (
+                  {canDelete && loc.status === "ACTIVE" && (
                     <Button
                       variant="link"
                       size="sm"
                       className="text-danger p-1"
-                      title="Delete Location"
+                      title="Deactivate location"
+                      aria-label="Deactivate location"
                       onClick={() => {
                         setDeletingId(loc._id);
                         setDeletingName(loc.locationName);
@@ -675,11 +687,14 @@ function LocationsSection({ lockedBranchId }) {
               </Col>
               <Col md={4}>
                 <Form.Group>
-                  <Form.Label>Pincode</Form.Label>
+                  <Form.Label htmlFor="loc-pincode">PIN code</Form.Label>
                   <Form.Control
+                    id="loc-pincode"
                     placeholder="e.g. 560103"
+                    inputMode="numeric"
+                    maxLength={6}
                     value={formData.pincode}
-                    onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, pincode: e.target.value.replace(/[^0-9]/g, "").slice(0, 6) })}
                   />
                 </Form.Group>
               </Col>
@@ -719,8 +734,9 @@ function LocationsSection({ lockedBranchId }) {
       <ConfirmModal
         show={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}
-        title={<><FaTrash /> Delete Location</>}
-        message={<>Are you sure you want to delete geofenced location <strong>{deletingName}</strong>?</>}
+        title={<><FaTrash /> Deactivate Location</>}
+        message={<>Deactivate location <strong>{deletingName}</strong>? It stays in the list as Inactive and is no longer used for punch-in. You can make it active again by editing it.</>}
+        confirmLabel="Deactivate"
         onConfirm={handleDelete}
         loading={modalLoading}
       />
