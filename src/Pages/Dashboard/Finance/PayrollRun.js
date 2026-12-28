@@ -4,6 +4,7 @@ import { MdLock, MdLockOpen, MdPlayArrow, MdRefresh, MdDelete, MdAdd, MdDownload
 import Button from "../../../Components/Common/Button";
 import FeedbackAlert from "../../../Components/Common/FeedbackAlert";
 import LoadingSpinner from "../../../Components/Common/LoadingSpinner";
+import PaginationBar from "../../../Components/Common/PaginationBar";
 import {
   addPayrollAdjustmentApi,
   currentMonthKey,
@@ -228,6 +229,15 @@ export default function PayrollRun({ canManage, isOwner }) {
     );
   }, [data, search]);
 
+  const PAGE_SIZE = 15;
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [search, month]);
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   const exportCsv = () =>
     downloadCsv(
       `payroll-${month}.csv`,
@@ -362,7 +372,7 @@ export default function PayrollRun({ canManage, isOwner }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r) => (
+                  {pageRows.map((r) => (
                     <Fragment key={r.lineId}>
                       <tr
                         className="is-clickable"
@@ -376,7 +386,7 @@ export default function PayrollRun({ canManage, isOwner }) {
                           <div className="fw-semibold">{r.employee.name}</div>
                           <div className="small text-muted">{r.employee.employeeCode}</div>
                         </td>
-                        <td>{r.employee.branch || "-"}</td>
+                        <td>{String(r.employee.branch || "-").replace(/\s*branch$/i, "") || r.employee.branch}</td>
                         <td className={`num ${r.lopDays > 0 ? "text-danger fw-semibold" : ""}`}>{r.lopDays}</td>
                         <td className="num">{r.paidDays} / {r.payableDays}</td>
                         {r.hasStructure ? (
@@ -404,6 +414,22 @@ export default function PayrollRun({ canManage, isOwner }) {
                 </tbody>
               </table>
             </div>
+            {rows.length > PAGE_SIZE && (
+              <PaginationBar
+                size="sm"
+                variant="prev-next"
+                page={safePage}
+                totalPages={totalPages}
+                onPageChange={(p) => setPage(p)}
+                info={
+                  <span className="small text-muted">
+                    {`${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, rows.length)} of ${rows.length} employees`}
+                  </span>
+                }
+                wrapperClassName="d-flex justify-content-between align-items-center px-2 pt-3"
+                paginationClassName="mb-0"
+              />
+            )}
           </>
         )}
       </div>

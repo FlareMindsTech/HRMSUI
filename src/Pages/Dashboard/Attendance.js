@@ -1123,7 +1123,7 @@ function Attendance() {
                 {analyticsData?.dayType ? (
                   <>
                     <span className="th-kpi-num text-muted">-</span>
-                    <span className="th-kpi-sub">{analyticsData.dayType.label}, no one expected</span>
+                    <span className="th-kpi-sub">{analyticsData.dayType.label}</span>
                   </>
                 ) : analyticsData?.isUpcoming ? (
                   <>
@@ -1149,8 +1149,17 @@ function Attendance() {
               </div>
               <div className="th-kpi-col">
                 <span className="th-kpi-label">ATTENDANCE %</span>
-                <span className="th-kpi-num">{analyticsData?.attendancePercentage ?? 0}%</span>
-                <span className="th-kpi-sub">Present out of everyone</span>
+                {analyticsData?.dayType || analyticsData?.isUpcoming ? (
+                  <>
+                    <span className="th-kpi-num text-muted">-</span>
+                    <span className="th-kpi-sub">Not a working day</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="th-kpi-num">{analyticsData?.attendancePercentage ?? 0}%</span>
+                    <span className="th-kpi-sub">Present out of everyone</span>
+                  </>
+                )}
               </div>
             </div>
           </Card>
@@ -1166,9 +1175,7 @@ function Attendance() {
                   : 'today'}
               </span>
               <span className="small text-muted">
-                {totalRecords > teamRecords.length
-                  ? `Showing ${teamRecords.length} of ${totalRecords} people`
-                  : `${teamRecords.length} people`}
+                {`${totalRecords || teamRecords.length} people`}
               </span>
             </h6>
 
@@ -1217,19 +1224,19 @@ function Attendance() {
                 </Table>
               </div>
             ) : (
-              <Table hover responsive className="align-middle small mb-0">
+              <>
+              <Table hover responsive className="align-middle small mb-0 att-roster-table">
                 <thead className="bg-light">
                   <tr>
                     <th>Employee</th>
-                    <th>ID</th>
                     <th>Branch</th>
                     <th>Department</th>
                     <th>Location</th>
-                    <th>Punch In</th>
-                    <th>Punch Out</th>
-                    <th>Working Hrs</th>
+                    <th>In</th>
+                    <th>Out</th>
+                    <th>Hours</th>
                     <th>Status</th>
-                    <th>Action</th>
+                    {canManualEntry && <th className="text-end">Action</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -1242,15 +1249,14 @@ function Attendance() {
                             <div className="avatar-circle-sm bg-success text-white rounded-circle d-flex align-items-center justify-content-center fw-bold" style={{ width: 28, height: 28, fontSize: 11 }}>
                               {emp.initials}
                             </div>
-                            <div>
-                              <div>{emp.name}</div>
-                              <div className="extra-small text-muted fw-normal">{emp.sub}</div>
+                            <div className="min-w-0" title={emp.sub || undefined}>
+                              <div className="text-nowrap">{emp.name}</div>
+                              <div className="extra-small text-muted fw-normal">{emp.code}</div>
                             </div>
                           </div>
                         </td>
-                        <td><Badge bg="light" text="dark" className="border">{emp.code}</Badge></td>
-                        <td><Badge bg="secondary-subtle" text="secondary">{emp.branch}</Badge></td>
-                        <td><Badge bg="info-subtle" text="info">{emp.dept}</Badge></td>
+                        <td className="text-nowrap">{String(emp.branch || '—').replace(/\bbranch\b/i, '').trim() || emp.branch}</td>
+                        <td className="text-nowrap">{emp.dept && String(emp.dept).toUpperCase() !== 'UNASSIGNED' ? emp.dept : <span className="text-muted">—</span>}</td>
                         <td>
                           <Button
                             variant="link"
@@ -1264,9 +1270,9 @@ function Attendance() {
                         <td className="text-success fw-semibold">{r.loginTime ? formatTime(r.loginTime) : '—'}</td>
                         <td className="text-danger fw-semibold">{r.logoutTime ? formatTime(r.logoutTime) : (r.loginTime ? 'Working...' : '—')}</td>
                         <td className="fw-bold">{r.totalHours ? `${r.totalHours} hrs` : '0 hrs'}</td>
-                        <td>{renderStatusBadgeStatic(r.status)}</td>
-                        <td>
-                          {canManualEntry && (
+                        <td className="text-nowrap">{renderStatusBadgeStatic(r.status)}</td>
+                        {canManualEntry && (
+                          <td className="text-end">
                             <Button
                               variant="light"
                               size="sm"
@@ -1276,13 +1282,30 @@ function Attendance() {
                             >
                               <FaEdit size={12} className="text-muted" />
                             </Button>
-                          )}
-                        </td>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
                 </tbody>
               </Table>
+              {totalPages > 1 && (
+                <PaginationBar
+                  size="sm"
+                  variant="prev-next"
+                  page={currentPage}
+                  totalPages={totalPages}
+                  onPageChange={(p) => setCurrentPage(p)}
+                  info={
+                    <span className="extra-small text-muted">
+                      {`${(currentPage - 1) * 15 + 1}–${Math.min(currentPage * 15, totalRecords)} of ${totalRecords} people`}
+                    </span>
+                  }
+                  wrapperClassName="d-flex justify-content-between align-items-center mt-3"
+                  paginationClassName="mb-0"
+                />
+              )}
+              </>
             )}
           </Card>
         </>

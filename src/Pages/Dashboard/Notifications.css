@@ -99,3 +99,14 @@
   margin-top: 16px;
   font-size: 12px;
 }
+
+/* Inbox inside My Settings > Notifications */
+.notifications-embedded { margin-bottom: 16px; }
+.notifications-embedded-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.notifications-embedded .notifications-page-list { max-height: 460px; overflow-y: auto; }

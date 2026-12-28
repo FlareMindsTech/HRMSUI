@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { MdAccountBalance, MdDownload, MdInfoOutline } from "react-icons/md";
 import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
 import Button from "../../Components/Common/Button";
 import FeedbackAlert from "../../Components/Common/FeedbackAlert";
 import LoadingSpinner from "../../Components/Common/LoadingSpinner";
+import PaginationBar from "../../Components/Common/PaginationBar";
 import {
   currentMonthKey,
   downloadCsv,
@@ -15,11 +16,16 @@ import {
 import "./Finance/FinanceBasic.css";
 
 /** Finance > EPFO (basic v1): monthly PF register from the salary structure. */
+// PF wage ceiling: Rs 15,000, raised to Rs 25,000 from October 2026 (same rule as the backend).
+const pfCeilingFor = (monthKey) => (String(monthKey) >= "2026-10" ? 25000 : 15000);
+const PAGE_SIZE = 15;
+
 export default function Epfo() {
   const [month, setMonth] = useState(currentMonthKey());
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     let cancelled = false;
@@ -34,7 +40,11 @@ export default function Epfo() {
     };
   }, [month]);
 
-  const rows = data?.rows || [];
+  const rows = useMemo(() => data?.rows || [], [data]);
+  useEffect(() => setPage(1), [month]);
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const exportCsv = () =>
     downloadCsv(
       `pf-register-${month}.csv`,
@@ -70,7 +80,7 @@ export default function Epfo() {
       <div className="fin-note">
         <MdInfoOutline size={18} aria-hidden="true" />
         <div>
-          PF wages are basic salary capped at {formatINR(15000)}. Where the salary structure has no PF amount,
+          PF wages are basic salary capped at {formatINR(pfCeilingFor(month))} for {monthLabel(month)}. Where the salary structure has no PF amount,
           the statutory 12% is calculated and marked "Calculated". Use the CSV to prepare the ECR upload.
         </div>
       </div>
@@ -119,7 +129,7 @@ export default function Epfo() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {pageRows.map((r) => (
                   <tr key={r.employee._id}>
                     <td>
                       <div className="fw-semibold">{r.employee.name}</div>
@@ -150,6 +160,16 @@ export default function Epfo() {
                 </tr>
               </tfoot>
             </table>
+            {totalPages > 1 && (
+              <PaginationBar
+                size="sm"
+                variant="prev-next"
+                page={safePage}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                info={`${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, rows.length)} of ${rows.length} members`}
+              />
+            )}
           </div>
         )}
       </div>

@@ -123,3 +123,22 @@ export const downloadCsv = (filename, header, rows) => {
   a.remove();
   URL.revokeObjectURL(url);
 };
+
+// ── Salary revisions ──
+export const listSalaryOverviewApi = () =>
+  unwrap(apiFetch("/api/compensation/revisions"), "Failed to load salaries.");
+
+export const getSalaryHistoryApi = async (userId) => {
+  const res = await apiFetch(`/api/compensation/user/${encodeURIComponent(userId)}`);
+  if (!res.ok || res.data?.success === false) throw new Error(res.data?.message || "Failed to load salary history.");
+  return res.data?.data || [];
+};
+
+export const reviseSalaryApi = (userId, body) =>
+  unwrap(
+    apiFetch(`/api/compensation/revise/${encodeURIComponent(userId)}`, { method: "POST", body: JSON.stringify(body) }),
+    "Failed to save the salary revision."
+  );
+
+export const cancelSalaryRevisionApi = (id) =>
+  unwrap(apiFetch(`/api/compensation/revise/${encodeURIComponent(id)}`, { method: "DELETE" }), "Failed to cancel the revision.");

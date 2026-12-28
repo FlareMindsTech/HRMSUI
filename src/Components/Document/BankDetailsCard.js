@@ -152,11 +152,7 @@ const BankDetailsCard = ({
             <Badge bg="warning-subtle" className="text-warning-emphasis border border-warning-subtle rounded-pill extra-small px-2.5 py-1">
               Mandatory
             </Badge>
-          ) : (
-            <Badge bg="secondary-subtle" className="text-secondary border border-secondary-subtle rounded-pill extra-small px-2.5 py-1">
-              Optional
-            </Badge>
-          )}
+          ) : null}
         </div>
       </Card.Header>
 
@@ -183,7 +179,6 @@ const BankDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. HDFC Bank, State Bank of India, ICICI Bank"
                     value={data?.bankName || ""}
                     onChange={(e) => onChange("bankName", e.target.value)}
                   />
@@ -196,7 +191,6 @@ const BankDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. Koramangala Branch, Bangalore"
                     value={data?.branchName || ""}
                     onChange={(e) => onChange("branchName", e.target.value)}
                   />
@@ -212,7 +206,6 @@ const BankDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. 50100234567890 (9 to 18 digits)"
                     maxLength={18}
                     value={data?.accountNo || ""}
                     isInvalid={Boolean(displayErrors.accountNo)}
@@ -238,7 +231,6 @@ const BankDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. HDFC0001234 (11 characters)"
                     maxLength={11}
                     value={data?.ifsc || ""}
                     isInvalid={Boolean(displayErrors.ifsc)}

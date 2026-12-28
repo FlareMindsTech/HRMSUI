@@ -29,12 +29,11 @@ function SSLCSection({
           <div>
             <div className="d-flex align-items-center gap-2">
               <h6 className="fw-bold text-dark mb-0">Secondary School Leaving Certificate (SSLC / 10th)</h6>
-              <Badge
-                bg={isMandatory ? "danger-subtle" : "secondary-subtle"}
-                className={`${isMandatory ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
-              >
-                {isMandatory ? "Mandatory" : "Optional"}
-              </Badge>
+              {isMandatory && (
+                <Badge bg="danger-subtle" className="text-danger border border-danger-subtle extra-small rounded-pill">
+                  Required
+                </Badge>
+              )}
             </div>
           </div>
         </div>
@@ -54,7 +53,6 @@ function SSLCSection({
               School Name {isMandatory && <span className="text-danger">*</span>}
             </Form.Label>
             <Form.Control
-              placeholder="Enter School Name"
               value={data.sslcSchoolName || ""}
               onChange={(e) => onChange("sslcSchoolName", e.target.value)}
               isInvalid={Boolean(errors.sslcSchoolName)}
@@ -71,7 +69,6 @@ function SSLCSection({
               Board / Examination Authority {isMandatory && <span className="text-danger">*</span>}
             </Form.Label>
             <Form.Control
-              placeholder="e.g., State Board, CBSE, ICSE"
               value={data.sslcBoard || ""}
               onChange={(e) => onChange("sslcBoard", e.target.value)}
               isInvalid={Boolean(errors.sslcBoard)}
@@ -107,7 +104,6 @@ function SSLCSection({
               step="0.01"
               min="0"
               max="100"
-              placeholder="Enter Percentage (%)"
               value={data.sslcPercentage || ""}
               onChange={(e) => onChange("sslcPercentage", e.target.value)}
               isInvalid={Boolean(errors.sslcPercentage)}

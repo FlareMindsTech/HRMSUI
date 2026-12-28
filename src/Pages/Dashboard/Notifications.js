@@ -26,7 +26,11 @@ const formatTime = (value) => {
   return date.toLocaleString();
 };
 
-export default function Notifications() {
+/**
+ * Notification inbox. Lives inside My Settings > Notifications (embedded);
+ * the old /notifications address redirects there.
+ */
+export default function Notifications({ embedded = false }) {
   const navigate = useNavigate();
   const {
     loadNotificationPage,
@@ -79,9 +83,14 @@ export default function Notifications() {
       notification.link.startsWith("/") &&
       !notification.link.startsWith("//")
       ? notification.link
-      : "/notifications";
+      : "/my-account?tab=notifications";
     navigate(target);
   };
+
+  const Wrapper = embedded ? "section" : PageShell;
+  const wrapperProps = embedded
+    ? { className: "my-card notifications-page notifications-embedded" }
+    : { className: "notifications-page" };
 
   const handleMarkAll = async () => {
     try {
@@ -97,12 +106,22 @@ export default function Notifications() {
   };
 
   return (
-    <PageShell className="notifications-page">
-      <PageHeader
-        title="Notifications"
-        subtitle="Your recent HRMS updates."
-        actions={<Button variant="outline" onClick={handleMarkAll}>Mark all as read</Button>}
-      />
+    <Wrapper {...wrapperProps}>
+      {embedded ? (
+        <div className="notifications-embedded-head">
+          <div>
+            <h3 className="my-card-title">Notifications</h3>
+            <p className="my-card-desc mb-0">Your recent HRMS updates.</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={handleMarkAll}>Mark all as read</Button>
+        </div>
+      ) : (
+        <PageHeader
+          title="Notifications"
+          subtitle="Your recent HRMS updates."
+          actions={<Button variant="outline" onClick={handleMarkAll}>Mark all as read</Button>}
+        />
+      )}
       {error && <FeedbackAlert variant="danger" message={error} onClose={() => setError("")} />}
       <div className="notifications-toolbar" role="tablist" aria-label="Notification filter">
         <button
@@ -159,6 +178,6 @@ export default function Notifications() {
           Next
         </Button>
       </div>
-    </PageShell>
+    </Wrapper>
   );
 }

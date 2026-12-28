@@ -33,6 +33,27 @@ import {
 } from '../../services/reimbursementService';
 import './ReimbursementManagement.css';
 
+const prettyLabel = (value) =>
+  String(value || '')
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+
+const formatDay = (value) =>
+  value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+
+const personName = (person) =>
+  person?.firstName ? `${person.firstName} ${person.lastName || ''}`.trim() : person?.name || '—';
+
+const STATUS_MAP = {
+  PENDING: { label: 'Pending', variant: 'warning' },
+  APPROVED: { label: 'Approved', variant: 'gold' },
+  PAID: { label: 'Paid', variant: 'success' },
+  DISBURSED: { label: 'Disbursed', variant: 'success' },
+  REJECTED: { label: 'Rejected', variant: 'danger' },
+  CANCELLED: { label: 'Cancelled', variant: 'neutral' },
+};
+
 const CATEGORIES = ['TRAVEL', 'FOOD', 'MEDICAL', 'OFFICE_SUPPLIES', 'INTERNET', 'CLIENT_ENTERTAINMENT', 'OTHER'];
 
 function ReimbursementManagement() {
@@ -294,9 +315,10 @@ function ReimbursementManagement() {
   const filteredClaims = (activeTab === 'my-claims' ? myClaims : claims).filter((c) => {
     if (!search) return true;
     const term = search.toLowerCase();
-    const title = (c.title || '').toLowerCase();
+    const title = prettyLabel(c.category).toLowerCase();
     const desc = (c.description || '').toLowerCase();
-    const user = `${c.userId?.firstName || ''} ${c.userId?.lastName || ''}`.toLowerCase();
+    const person = c.employeeId || c.userId;
+    const user = `${person?.firstName || ''} ${person?.lastName || ''}`.toLowerCase();
     return title.includes(term) || desc.includes(term) || user.includes(term);
   });
 
@@ -333,14 +355,14 @@ function ReimbursementManagement() {
     {
       key: 'neededByDate',
       header: 'Needed By',
-      render: (row) => (row.neededByDate ? new Date(row.neededByDate).toLocaleDateString() : 'N/A'),
+      render: (row) => formatDay(row.neededByDate),
     },
     {
       key: 'employee',
       header: 'Requester',
       render: (row) => (
         <div>
-          <div>{row.employeeId?.firstName ? `${row.employeeId.firstName} ${row.employeeId.lastName || ''}` : 'Me'}</div>
+          <div>{personName(row.employeeId)}</div>
           <small className="text-muted">{row.employeeId?.employeeCode || ''}</small>
         </div>
       ),
@@ -348,7 +370,7 @@ function ReimbursementManagement() {
     {
       key: 'status',
       header: 'Status',
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => <StatusBadge status={row.status} map={STATUS_MAP} />,
     },
     ...(canManageAdvances
       ? [
@@ -385,15 +407,17 @@ function ReimbursementManagement() {
       header: 'Claim & Details',
       render: (row) => (
         <div>
-          <div className="fw-semibold">{row.title || 'Untitled Claim'}</div>
-          <small className="text-muted">{row.description || 'No description provided'}</small>
+          <div className="fw-semibold">{row.description || `${prettyLabel(row.category)} expense`}</div>
+          {row.rejectionReason && row.status === 'REJECTED' && (
+            <small className="text-danger">Rejected: {row.rejectionReason}</small>
+          )}
         </div>
       ),
     },
     {
       key: 'category',
       header: 'Category',
-      render: (row) => <span className="reimbursement-category-badge">{row.category || 'OTHER'}</span>,
+      render: (row) => <span className="reimbursement-category-badge">{prettyLabel(row.category || 'OTHER')}</span>,
     },
     {
       key: 'amount',
@@ -403,22 +427,22 @@ function ReimbursementManagement() {
     {
       key: 'expenseDate',
       header: 'Expense Date',
-      render: (row) => (row.expenseDate ? new Date(row.expenseDate).toLocaleDateString() : 'N/A'),
+      render: (row) => formatDay(row.expenseDate),
     },
     {
       key: 'employee',
       header: 'Claimant',
       render: (row) => (
         <div>
-          <div>{row.userId?.firstName ? `${row.userId.firstName} ${row.userId.lastName || ''}` : 'Me'}</div>
-          <small className="text-muted">{row.userId?.employeeCode || ''}</small>
+          <div>{personName(row.employeeId || row.userId)}</div>
+          <small className="text-muted">{(row.employeeId || row.userId)?.employeeCode || ''}</small>
         </div>
       ),
     },
     {
       key: 'status',
       header: 'Status',
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => <StatusBadge status={row.status} map={STATUS_MAP} />,
     },
     {
       key: 'actions',
@@ -535,10 +559,10 @@ function ReimbursementManagement() {
                       onChange={(e) => setAdvanceStatusFilter(e.target.value)}
                     >
                       <option value="ALL">All Statuses</option>
-                      <option value="PENDING">PENDING</option>
-                      <option value="APPROVED">APPROVED</option>
-                      <option value="DISBURSED">DISBURSED</option>
-                      <option value="REJECTED">REJECTED</option>
+                      <option value="PENDING">Pending</option>
+                      <option value="APPROVED">Approved</option>
+                      <option value="DISBURSED">Disbursed</option>
+                      <option value="REJECTED">Rejected</option>
                     </Form.Select>
                   </Col>
                 </Row>
@@ -559,7 +583,7 @@ function ReimbursementManagement() {
                     <SearchInput
                       value={search}
                       onChange={(val) => setSearch(val)}
-                      placeholder="Search by claim title, description, or employee..."
+                      placeholder="Search by description or employee"
                     />
                   </Col>
                   <Col md={3}>
@@ -569,7 +593,7 @@ function ReimbursementManagement() {
                     >
                       <option value="ALL">All Categories</option>
                       {CATEGORIES.map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                        <option key={c} value={c}>{prettyLabel(c)}</option>
                       ))}
                     </Form.Select>
                   </Col>
@@ -579,11 +603,11 @@ function ReimbursementManagement() {
                       onChange={(e) => setStatusFilter(e.target.value)}
                     >
                       <option value="ALL">All Statuses</option>
-                      <option value="SUBMITTED">SUBMITTED</option>
-                      <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
-                      <option value="APPROVED">APPROVED</option>
-                      <option value="REJECTED">REJECTED</option>
-                      <option value="PAID">PAID</option>
+                      <option value="PENDING">Pending</option>
+                      <option value="APPROVED">Approved</option>
+                      <option value="PAID">Paid</option>
+                      <option value="REJECTED">Rejected</option>
+                      <option value="CANCELLED">Cancelled</option>
                     </Form.Select>
                   </Col>
                 </Row>
@@ -635,7 +659,7 @@ function ReimbursementManagement() {
                       onChange={(e) => setSubmitForm({ ...submitForm, category: e.target.value })}
                     >
                       {CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>{cat}</option>
+                        <option key={cat} value={cat}>{prettyLabel(cat)}</option>
                       ))}
                     </Form.Select>
                   </Form.Group>

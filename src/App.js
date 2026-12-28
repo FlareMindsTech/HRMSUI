@@ -41,7 +41,6 @@ const LeaveHomeRoute = lazy(() => import('./Pages/Leave/LeaveHomeRoute'));
 const LeaveApprovals = lazy(() => import('./Pages/Leave/LeaveApprovals'));
 const LeaveCalendar = lazy(() => import('./Pages/Leave/LeaveCalendar'));
 const CompanyLeaves = lazy(() => import('./Pages/Leave/CompanyLeaves'));
-const Notifications = lazy(() => import('./Pages/Dashboard/Notifications'));
 const Mis = lazy(() => import('./Pages/Dashboard/Mis'));
 const Payslip = lazy(() => import('./Pages/Dashboard/Payslip'));
 const UserManagement = lazy(() => import('./Pages/Dashboard/UserManagement'));
@@ -379,7 +378,7 @@ function App() {
               <Route path="/leave/approvals" element={<LeaveApprovals />} />
               <Route path="/leave/calendar" element={<LeaveCalendar />} />
               <Route path="/leave/all" element={<CompanyLeaves />} />
-              <Route path="/notifications" element={<Notifications />} />
+              <Route path="/notifications" element={<Navigate to="/my-account?tab=notifications" replace />} />
               <Route path="/mis" element={<Mis />} />
               <Route path="/payslip" element={<Payslip />} />
               <Route path="/users" element={<UserManagement initialTab="users" />} />

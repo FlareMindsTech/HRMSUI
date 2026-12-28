@@ -99,7 +99,6 @@ import {
 import { createEducation, getEducationByUserId, updateEducation } from "../../Api/Education/educationApi";
 import { validateEducationForm, hasAnyEducationInput } from "../../utils/educationRules";
 import { formatEmployeeOptionLabel } from "../../utils/employeeDisplay";
-import EducationSummary from "../../Components/Education/EducationSummary";
 import SSLCSection from "../../Components/Education/SSLCSection";
 import DocumentUploadBox from "../../Components/Education/DocumentUploadBox";
 import HSCSection from "../../Components/Education/HSCSection";
@@ -110,7 +109,6 @@ import PGSection from "../../Components/Education/PGSection";
 import PhDSection from "../../Components/Education/PhDSection";
 import CompensationCard from "../../Components/Compensation/CompensationCard";
 import { allowedPayTypes, defaultPayType, defaultPfApplicable, defaultContractTds, calculateSalaryFromCtc } from "../../utils/payRules";
-import DocumentSummary from "../../Components/Document/DocumentSummary";
 import BankDetailsCard from "../../Components/Document/BankDetailsCard";
 import StatutoryDetailsCard from "../../Components/Document/StatutoryDetailsCard";
 import IdentityDetailsCard from "../../Components/Document/IdentityDetailsCard";
@@ -5765,7 +5763,7 @@ function HrOnboarding() {
     return seen.size;
   })();
 
-  const formTabs = [
+  const baseFormTabs = [
     { id: "personal", label: "Personal Information", sidebarLabel: "Personal", shortLabel: "Personal", icon: <FaUser /> },
     { id: "professional", label: "Company & Role", sidebarLabel: "Company & Role", shortLabel: "Company & Role", icon: <FaBuilding /> },
     { id: "compensation", label: "Salary Structure", sidebarLabel: "Salary", shortLabel: "Salary", icon: <FaMoneyBillWave /> },
@@ -5775,6 +5773,15 @@ function HrOnboarding() {
     { id: "education", label: "Education History", sidebarLabel: "Education", shortLabel: "Education", icon: <FaGraduationCap /> },
     { id: "experience", label: "Work Experience", sidebarLabel: "Experience", shortLabel: "Experience", icon: <FaBriefcase /> },
     { id: "review", label: "Review & Initialize", sidebarLabel: "Review", shortLabel: "Review", icon: <FaClipboardCheck /> },
+  ];
+  // Flow order follows the sidebar: required sections first (the org can make
+  // more sections required in onboarding settings), then optional ones, then
+  // Review. Step numbers and "Continue" use this same order, so they always
+  // count 1, 2, 3... top to bottom.
+  const formTabs = [
+    ...baseFormTabs.filter((t) => t.id !== "review" && isWizardSectionRequired(t.id)),
+    ...baseFormTabs.filter((t) => t.id !== "review" && !isWizardSectionRequired(t.id)),
+    ...baseFormTabs.filter((t) => t.id === "review"),
   ];
 
   const getTabIndexById = (tabId) => {
@@ -5795,12 +5802,16 @@ function HrOnboarding() {
   const completedSections = formTabs.filter((tab) => Boolean(doneSectionsMap[tab.id])).length;
   const requiredSidebarSteps = formTabs
     .map((sec, idx) => ({ sec, stepNum: idx + 1 }))
-    .filter(({ sec }) => isWizardSectionRequired(sec.id));
+    .filter(({ sec }) => sec.id !== "review" && isWizardSectionRequired(sec.id));
+  const reviewSidebarStep = formTabs
+    .map((sec, idx) => ({ sec, stepNum: idx + 1 }))
+    .find(({ sec }) => sec.id === "review");
   const optionalSidebarSteps = formTabs
     .map((sec, idx) => ({ sec, stepNum: idx + 1 }))
     .filter(({ sec }) => !isWizardSectionRequired(sec.id));
-  const requiredTotalSections = requiredSidebarSteps.length;
-  const requiredCompletedSections = requiredSidebarSteps.filter(({ sec }) => Boolean(doneSectionsMap[sec.id])).length;
+  const requiredCountedSteps = reviewSidebarStep ? [...requiredSidebarSteps, reviewSidebarStep] : requiredSidebarSteps;
+  const requiredTotalSections = requiredCountedSteps.length;
+  const requiredCompletedSections = requiredCountedSteps.filter(({ sec }) => Boolean(doneSectionsMap[sec.id])).length;
   const formProgress = Math.round((completedSections / totalSections) * 100);
 
   // Monthly summary stats for header
@@ -6664,6 +6675,35 @@ function HrOnboarding() {
                         })}
                       </>
                     )}
+
+                    {reviewSidebarStep && (() => {
+                      const { sec, stepNum } = reviewSidebarStep;
+                      const isActive = activeFormTab === sec.id;
+                      const isDone = Boolean(doneSectionsMap[sec.id]);
+                      const showDoneCheck = isDone && !isActive;
+                      return (
+                        <>
+                          <div className="onboarding-stepper-group-label">Finish</div>
+                          <button
+                            type="button"
+                            title={sec.label}
+                            onClick={() => handleTabClick(sec.id)}
+                            aria-current={isActive ? "step" : undefined}
+                            className={`onboarding-stepper-item ${isActive ? "active" : ""} ${showDoneCheck ? "completed" : ""}`}
+                          >
+                            <span className={`onboarding-stepper-num ${showDoneCheck ? "completed" : ""}`}>
+                              {showDoneCheck ? <FaCheck size={9} /> : stepNum}
+                            </span>
+                            <span className="onboarding-stepper-label">{sec.sidebarLabel}</span>
+                            {isDone ? (
+                              <span className="onboarding-stepper-status-text done">Done</span>
+                            ) : (
+                              <span className="onboarding-stepper-status-text required">Required</span>
+                            )}
+                          </button>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -6831,7 +6871,6 @@ function HrOnboarding() {
                         </Form.Label>
                         <Form.Control
                           type="text"
-                          placeholder="Enter first name"
                           value={formData.firstName}
                           isInvalid={Boolean(formErrors.firstName)}
                           onChange={(e) => {
@@ -6850,7 +6889,6 @@ function HrOnboarding() {
                         <Form.Label>Middle name</Form.Label>
                         <Form.Control
                           type="text"
-                          placeholder="Enter middle name"
                           value={formData.middleName}
                           onChange={(e) => setFormData({ ...formData, middleName: capitalizeWords(e.target.value) })}
                         />
@@ -6862,7 +6900,6 @@ function HrOnboarding() {
                         </Form.Label>
                         <Form.Control
                           type="text"
-                          placeholder="Enter last name"
                           value={formData.lastName}
                           isInvalid={Boolean(formErrors.lastName)}
                           onChange={(e) => {
@@ -6887,7 +6924,6 @@ function HrOnboarding() {
                           </InputGroup.Text>
                           <Form.Control
                             type="email"
-                            placeholder="name@gmail.com"
                             value={formData.email}
                             isInvalid={Boolean(formErrors.email)}
                             onChange={(e) => {
@@ -6929,7 +6965,6 @@ function HrOnboarding() {
                           />
                           <Form.Control
                             type="tel"
-                            placeholder={formData.countryIso2 === "IN" || !formData.countryIso2 ? "10-digit mobile number" : "Mobile number"}
                             value={formData.mobileNo || ""}
                             maxLength={formData.countryIso2 === "IN" || !formData.countryIso2 ? 10 : 15}
                             isInvalid={Boolean(formErrors.mobileNo)}
@@ -7793,21 +7828,6 @@ function HrOnboarding() {
                     formData.phdDocument
                   );
 
-                  const liveHighestQualification = hasPhdEduData
-                    ? "PhD"
-                    : hasPgEduData
-                    ? "PG"
-                    : hasUgData
-                    ? "UG"
-                    : hasDiplomaEduData
-                    ? "Diploma"
-                    : hasItiEduData
-                    ? "ITI"
-                    : hasHscData
-                    ? "HSC"
-                    : hasSslcData
-                    ? "SSLC"
-                    : "Not Specified";
 
                   const isItiActive = expandedEduSections.iti || hasItiEduData;
                   const isDiplomaActive = expandedEduSections.diploma || hasDiplomaEduData;
@@ -7880,33 +7900,6 @@ function HrOnboarding() {
                           Step {getStepNumberById("education")} of {formTabs.length}
                         </span>
                       </div>
-
-                      {/* Education Summary Banner */}
-                      <EducationSummary
-                        highestQualification={liveHighestQualification}
-                        isVerified={formData.isVerified === true}
-                        remarks={formData.remarks || ""}
-                        stats={{
-                          totalQualifications: [
-                            hasSslcData,
-                            hasHscData,
-                            hasItiEduData,
-                            hasDiplomaEduData,
-                            hasUgData,
-                            hasPgEduData,
-                            hasPhdEduData,
-                          ].filter(Boolean).length,
-                          attachedDocsCount: [
-                            Boolean(formData.sslcDocumentFile || formData.sslcDocumentUrl || formData.sslcDocumentName),
-                            Boolean(formData.hscDocumentFile || formData.hscDocumentUrl || formData.hscDocumentName),
-                            Boolean(formData.itiDocumentFile || formData.itiDocumentUrl || formData.itiDocumentName),
-                            Boolean(formData.diplomaDocumentFile || formData.diplomaDocumentUrl || formData.diplomaDocumentName),
-                            Boolean(formData.ugDocumentFile || formData.ugDocumentUrl || formData.ugDocumentName),
-                            Boolean(formData.pgDocumentFile || formData.pgDocumentUrl || formData.pgDocumentName),
-                            Boolean(formData.phdDocumentFile || formData.phdDocumentUrl || formData.phdDocumentName),
-                          ].filter(Boolean).length,
-                        }}
-                      />
 
                       {/* Academic Qualifications Section */}
                       <div className="mb-3">
@@ -8274,11 +8267,10 @@ function HrOnboarding() {
                           <Card key={idx} className="p-3.5 bg-white border rounded-3 mb-3 shadow-xs">
                             <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom">
                               <div className="d-flex align-items-center gap-2">
-                                <span className="badge bg-secondary-subtle text-secondary border border-secondary-subtle extra-small rounded-pill">
-                                  Record #{idx + 1}
-                                </span>
                                 <span className="fw-bold small text-dark">
-                                  {exp.companyName || exp.prevCompany ? `${exp.companyName || exp.prevCompany} ${exp.designation ? `— ${exp.designation}` : ""}` : `Experience Record #${idx + 1}`}
+                                  {exp.companyName || exp.prevCompany
+                                    ? `${exp.companyName || exp.prevCompany}${exp.designation ? ` · ${exp.designation}` : ""}`
+                                    : `Experience ${idx + 1}`}
                                 </span>
                               </div>
                               {formData.experience.length > 1 && (
@@ -8297,7 +8289,6 @@ function HrOnboarding() {
                                   </Form.Label>
                                   <Form.Control
                                     size="sm"
-                                    placeholder="Enter previous organization name"
                                     value={exp.companyName || exp.prevCompany || ""}
                                     isInvalid={Boolean(formErrors[`exp_company_${idx}`])}
                                     onChange={(e) => {
@@ -8324,7 +8315,6 @@ function HrOnboarding() {
                                   </Form.Label>
                                   <Form.Control
                                     size="sm"
-                                    placeholder="Enter job title / role"
                                     value={exp.designation || ""}
                                     isInvalid={Boolean(formErrors[`exp_designation_${idx}`])}
                                     onChange={(e) => {
@@ -8352,7 +8342,6 @@ function HrOnboarding() {
                                   <Form.Label className="extra-small fw-bold">Experience Duration</Form.Label>
                                   <Form.Control
                                     size="sm"
-                                    placeholder="Enter total duration (e.g. 2 Years)"
                                     value={exp.experience || exp.experienceYears || ""}
                                     onChange={(e) => {
                                       const arr = [...formData.experience];
@@ -8368,7 +8357,6 @@ function HrOnboarding() {
                                   <Form.Label className="extra-small fw-bold">Salary / Last Drawn CTC</Form.Label>
                                   <Form.Control
                                     size="sm"
-                                    placeholder="Enter last drawn compensation"
                                     value={exp.salary || ""}
                                     onChange={(e) => {
                                       const arr = [...formData.experience];
@@ -8486,7 +8474,6 @@ function HrOnboarding() {
                                     <Form.Label className="extra-small fw-bold">Notice Period</Form.Label>
                                     <Form.Control
                                       size="sm"
-                                      placeholder="Enter notice period (e.g. 30 Days)"
                                       value={exp.noticePeriod || ""}
                                       onChange={(e) => {
                                         const arr = [...formData.experience];
@@ -8523,7 +8510,6 @@ function HrOnboarding() {
                                     as="textarea"
                                     rows={2}
                                     size="sm"
-                                    placeholder="Brief overview of key accomplishments, tech stack, and responsibilities handled"
                                     value={exp.description || exp.roleDescription || ""}
                                     onChange={(e) => {
                                       const arr = [...formData.experience];
@@ -8675,7 +8661,6 @@ function HrOnboarding() {
                               </Form.Label>
                               <Form.Control
                                 size="sm"
-                                placeholder="House / Flat No, Street, Apartment"
                                 value={addr.addressLine1 || addr.address1 || ""}
                                 isInvalid={Boolean(formErrors[`addr_line1_${idx}`])}
                                 onChange={(e) => {
@@ -8704,7 +8689,6 @@ function HrOnboarding() {
                               </Form.Label>
                               <Form.Control
                                 size="sm"
-                                placeholder="City"
                                 value={addr.city || ""}
                                 isInvalid={Boolean(formErrors[`addr_city_${idx}`])}
                                 onChange={(e) => {
@@ -8752,7 +8736,6 @@ function HrOnboarding() {
                               <Form.Label className="extra-small fw-bold text-dark text-uppercase">Country</Form.Label>
                               <Form.Control
                                 size="sm"
-                                placeholder="India"
                                 value={addr.country || "India"}
                                 onChange={(e) => {
                                   const arr = [...formData.addresses];
@@ -8769,7 +8752,6 @@ function HrOnboarding() {
                               </Form.Label>
                               <Form.Control
                                 size="sm"
-                                placeholder="Pincode"
                                 maxLength={6}
                                 value={addr.pincode || ""}
                                 isInvalid={Boolean(formErrors[`addr_pincode_${idx}`])}
@@ -8879,8 +8861,6 @@ function HrOnboarding() {
                         <span>Hidden: you don&apos;t have permission to view. Masked values are read-only and will not be modified on save.</span>
                       </Alert>
                     )}
-                    {/* Document Overview Summary Banner */}
-                    <DocumentSummary docData={formData} piiMasked={Boolean(formData.piiMasked)} />
 
                     {/* 1. Identity & Government Documents */}
                     <IdentityDetailsCard
@@ -9051,7 +9031,6 @@ function HrOnboarding() {
                                 </Form.Label>
                                 <Form.Control
                                   size="sm"
-                                  placeholder="Contact Person Name"
                                   value={contact.name || ""}
                                   isInvalid={Boolean(formErrors[`family_name_${idx}`])}
                                   onChange={(e) => {
@@ -9103,7 +9082,6 @@ function HrOnboarding() {
                                 </Form.Label>
                                 <Form.Control
                                   size="sm"
-                                  placeholder="10-digit Phone Number"
                                   maxLength={15}
                                   value={contact.phone || ""}
                                   isInvalid={Boolean(formErrors[`family_phone_${idx}`])}
@@ -9132,7 +9110,6 @@ function HrOnboarding() {
                                 <Form.Control
                                   size="sm"
                                   type="email"
-                                  placeholder="Enter contact email address"
                                   value={contact.email || ""}
                                   onChange={(e) => {
                                     const arr = [...formData.familyContacts];
@@ -9147,7 +9124,6 @@ function HrOnboarding() {
                                 <Form.Label>Occupation</Form.Label>
                                 <Form.Control
                                   size="sm"
-                                  placeholder="Enter occupation / profession"
                                   value={contact.occupation || ""}
                                   onChange={(e) => {
                                     const arr = [...formData.familyContacts];

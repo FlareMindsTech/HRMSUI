@@ -72,8 +72,16 @@ const createLevel = (level, overrides = {}) => ({
 const formatDateValue = (value) => {
   if (!value) return 'N/A';
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? 'N/A' : parsed.toLocaleDateString();
+  return Number.isNaN(parsed.getTime())
+    ? 'N/A'
+    : parsed.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 };
+
+const titleCaseLabel = (value) =>
+  String(value || '')
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 
 const toDateInputValue = (value) => {
   if (!value) return '';
@@ -124,7 +132,7 @@ function ReferenceDetails({ request }) {
   if (request.module === 'REIMBURSEMENT') {
     return (
       <div className="extra-small">
-        <div className="fw-semibold">{data.category || 'Reimbursement'} · ₹{Number(data.amount || 0).toLocaleString('en-IN')}</div>
+        <div className="fw-semibold">{data.category ? titleCaseLabel(data.category) : 'Reimbursement'} · ₹{Number(data.amount || 0).toLocaleString('en-IN')}</div>
         <div>Expense date: {formatDateValue(data.expenseDate)}</div>
         {data.description && <div className="text-muted">{data.description}</div>}
       </div>
@@ -626,7 +634,7 @@ function ApprovalWorkflows({ inboxMode = false, moduleFilter = null, inboxTitle 
     {
       key: 'module',
       header: 'Module',
-      render: (row) => <span className="workflow-module-badge">{row.module}</span>,
+      render: (row) => <span className="workflow-module-badge">{titleCaseLabel(row.module)}</span>,
     },
     {
       key: 'requester',
@@ -652,7 +660,7 @@ function ApprovalWorkflows({ inboxMode = false, moduleFilter = null, inboxTitle 
         const routingLabel = formatRoutingLabel(row);
         return (
           <div>
-            <span className="badge bg-info text-white">Step {row.currentLevel}</span>
+            <span className="workflow-step-chip">Step {row.currentLevel}</span>
             {routingLabel && (
               <div className="extra-small text-muted mt-1">{routingLabel}</div>
             )}
@@ -668,7 +676,7 @@ function ApprovalWorkflows({ inboxMode = false, moduleFilter = null, inboxTitle 
     {
       key: 'submittedAt',
       header: 'Date',
-      render: (row) => (row.createdAt ? new Date(row.createdAt).toLocaleDateString() : 'N/A'),
+      render: (row) => formatDateValue(row.createdAt),
     },
     {
       key: 'actions',

@@ -1083,3 +1083,8 @@
   background-color: var(--color-ink, #0F1F18) !important;
   border-color: var(--color-ink, #0F1F18) !important;
 }
+
+/* Today's roster: compact, no sideways scroll at laptop width */
+.att-roster-table th { white-space: nowrap; }
+.att-roster-table td, .att-roster-table th { padding-left: 10px; padding-right: 10px; }
+.att-roster-table .badge { white-space: nowrap; }

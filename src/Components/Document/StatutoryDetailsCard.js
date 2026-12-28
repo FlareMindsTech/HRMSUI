@@ -76,11 +76,7 @@ const StatutoryDetailsCard = ({
             <Badge style={{ backgroundColor: "#ECFDF5", color: "#065F46", border: "1px solid #A7F3D0" }} className="rounded-pill extra-small px-2.5 py-1">
               <FaCheck className="me-1" /> Configured
             </Badge>
-          ) : (
-            <Badge bg="secondary-subtle" className="text-secondary border rounded-pill extra-small px-2.5 py-1">
-              Optional / None
-            </Badge>
-          )}
+          ) : null}
         </div>
       </Card.Header>
 
@@ -101,7 +97,6 @@ const StatutoryDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. 100123456789 (12 digits)"
                     maxLength={12}
                     value={data?.uanNo || ""}
                     isInvalid={Boolean(displayErrors.uanNo)}
@@ -127,7 +122,6 @@ const StatutoryDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. MH/BAN/0012345/000/0012345"
                     maxLength={22}
                     value={data?.pfNo || ""}
                     isInvalid={Boolean(displayErrors.pfNo)}
@@ -153,7 +147,6 @@ const StatutoryDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. 31000123450000101 (17 digits)"
                     maxLength={17}
                     value={data?.esiNo || ""}
                     isInvalid={Boolean(displayErrors.esiNo)}

@@ -19,6 +19,7 @@ import { apiFetch } from "../../config/api";
 import { getPopupAlertsEnabled, setPopupAlertsEnabled } from "../../utils/notificationPrefs";
 import "../../Components/Organisation/OrganizationSettingsSection.css";
 import "./MyAccount.css";
+import Notifications from "../Dashboard/Notifications";
 
 const pick = (...values) => values.find((v) => typeof v === "string" && v.trim()) || "";
 
@@ -254,8 +255,10 @@ function NotificationsPanel({ user }) {
     setPopupAlertsEnabled(userId, event.target.checked);
   };
   return (
+    <>
+    <Notifications embedded />
     <section className="my-card">
-      <h3 className="my-card-title">Notifications</h3>
+      <h3 className="my-card-title">Alert settings</h3>
       <p className="my-card-desc">Choose how new alerts reach you on this device.</p>
       <Form.Check
         type="switch"
@@ -275,13 +278,14 @@ function NotificationsPanel({ user }) {
         The bell icon always keeps every notification, even when pop-ups are off.
       </div>
     </section>
+    </>
   );
 }
 
 const SETTINGS_TABS = [
   { key: "profile", label: "Profile", icon: LuUser, hint: "Your details and photo" },
   { key: "security", label: "Security", icon: LuShieldCheck, hint: "Change password" },
-  { key: "notifications", label: "Notifications", icon: LuBell, hint: "Pop-up alerts" },
+  { key: "notifications", label: "Notifications", icon: LuBell, hint: "Your alerts and pop-ups" },
 ];
 
 /**

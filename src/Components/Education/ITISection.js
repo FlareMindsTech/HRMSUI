@@ -100,7 +100,6 @@ function ITISection({
                 ITI Institute Name
               </Form.Label>
               <Form.Control
-                placeholder="Enter ITI Institute Name"
                 value={data.itiinstituteName || ""}
                 onChange={(e) => onChange("itiinstituteName", e.target.value)}
                 isInvalid={Boolean(errors.itiinstituteName)}
@@ -117,7 +116,6 @@ function ITISection({
                 Trade / Course
               </Form.Label>
               <Form.Control
-                placeholder="e.g., Electrician, Fitter, Mechanic"
                 value={data.iticourse || ""}
                 onChange={(e) => onChange("iticourse", e.target.value)}
                 isInvalid={Boolean(errors.iticourse)}
@@ -134,7 +132,6 @@ function ITISection({
                 Duration
               </Form.Label>
               <Form.Control
-                placeholder="e.g., 2 Years"
                 value={data.itiduration || ""}
                 onChange={(e) => onChange("itiduration", e.target.value)}
                 isInvalid={Boolean(errors.itiduration)}
@@ -170,7 +167,6 @@ function ITISection({
                 step="0.01"
                 min="0"
                 max="100"
-                placeholder="Enter Percentage (%)"
                 value={data.itipercentage || ""}
                 onChange={(e) => onChange("itipercentage", e.target.value)}
                 isInvalid={Boolean(errors.itipercentage)}

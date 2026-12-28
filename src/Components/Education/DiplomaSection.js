@@ -100,7 +100,6 @@ function DiplomaSection({
                 Institution / Polytechnic College
               </Form.Label>
               <Form.Control
-                placeholder="Enter Polytechnic / Diploma Institute Name"
                 value={data.diplomainstitution || ""}
                 onChange={(e) => onChange("diplomainstitution", e.target.value)}
                 isInvalid={Boolean(errors.diplomainstitution)}
@@ -117,7 +116,6 @@ function DiplomaSection({
                 Branch / Specialization
               </Form.Label>
               <Form.Control
-                placeholder="e.g., Computer Engineering"
                 value={data.diplomacourse || ""}
                 onChange={(e) => onChange("diplomacourse", e.target.value)}
                 isInvalid={Boolean(errors.diplomacourse)}
@@ -134,7 +132,6 @@ function DiplomaSection({
                 Duration
               </Form.Label>
               <Form.Control
-                placeholder="e.g., 3 Years"
                 value={data.diplomaduration || ""}
                 onChange={(e) => onChange("diplomaduration", e.target.value)}
                 isInvalid={Boolean(errors.diplomaduration)}
@@ -170,7 +167,6 @@ function DiplomaSection({
                 step="0.01"
                 min="0"
                 max="100"
-                placeholder="Enter Percentage (%)"
                 value={data.diplomapercentage || ""}
                 onChange={(e) => onChange("diplomapercentage", e.target.value)}
                 isInvalid={Boolean(errors.diplomapercentage)}

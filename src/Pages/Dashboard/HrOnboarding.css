@@ -2333,7 +2333,7 @@
   box-shadow: none !important;
   border-radius: 0 !important;
   background: transparent !important;
-  margin-bottom: 14px !important;
+  margin-bottom: 26px !important;
 }
 
 .onboarding-wizard-surface .onboarding-form .onboarding-wizard-card-body > div > .card > .card-header,
@@ -4451,3 +4451,26 @@ input[type="date"].is-invalid,
 .onboarding-page-shell .mx-1\.5, .onboarding-scoped-modal .mx-1\.5 { margin-left: 0.375rem !important; margin-right: 0.375rem !important; }
 .onboarding-page-shell .ms-1\.5, .onboarding-scoped-modal .ms-1\.5 { margin-left: 0.375rem !important; }
 .onboarding-page-shell .gap-2\.5, .onboarding-scoped-modal .gap-2\.5 { gap: 0.625rem !important; }
+
+/* Tighter, even spacing between sub-sections in the onboarding steps
+   (Bank & Statutory, Education, Experience). */
+.onboarding-wizard-surface .onboarding-form .onboarding-wizard-card-body .card {
+  padding: 0 !important;
+}
+.onboarding-wizard-surface .onboarding-form .onboarding-wizard-card-body .card .card-body > :last-child,
+.onboarding-wizard-surface .onboarding-form .onboarding-wizard-card-body .card .card-body > form > :last-child {
+  margin-bottom: 0 !important;
+}
+.onboarding-wizard-surface .onboarding-form .onboarding-wizard-card-body .card .card-body .row.mb-3:last-of-type {
+  margin-bottom: 0 !important;
+}
+/* Education section headers match the other steps (no grey band). */
+.onboarding-wizard-surface .onboarding-form .onboarding-wizard-card-body .card > .p-3.bg-light.border-bottom {
+  background: transparent !important;
+  padding: 8px 0 !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+}
+.onboarding-wizard-surface .onboarding-form .onboarding-wizard-card-body .card > .p-3.bg-light.border-bottom + * {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}

@@ -504,7 +504,7 @@ export default function TopNavbar() {
                           notification.link.startsWith('/') &&
                           !notification.link.startsWith('//')
                           ? notification.link
-                          : '/notifications';
+                          : '/my-account?tab=notifications';
                         setIsNotificationOpen(false);
                         navigate(linkPath);
                       }}
@@ -528,7 +528,7 @@ export default function TopNavbar() {
                   className="th-notification-view-all"
                   onClick={() => {
                     setIsNotificationOpen(false);
-                    navigate('/notifications');
+                    navigate('/my-account?tab=notifications');
                   }}
                 >
                   View all notifications

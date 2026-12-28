@@ -150,3 +150,14 @@
   font-size: 10.5px;
   font-weight: 700;
 }
+
+.workflow-step-chip {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--c-bg, #F1F5F9);
+  color: var(--c-text-1, #0F172A);
+  border: 1px solid var(--c-border, #E2E8F0);
+}

@@ -99,7 +99,6 @@ function PhDSection({
                 Research Institute / Department
               </Form.Label>
               <Form.Control
-                placeholder="Enter Institute / Research Centre Name"
                 value={data.phdInstituteName || ""}
                 onChange={(e) => onChange("phdInstituteName", e.target.value)}
                 isInvalid={Boolean(errors.phdInstituteName)}
@@ -116,7 +115,6 @@ function PhDSection({
                 Awarding University
               </Form.Label>
               <Form.Control
-                placeholder="Enter Awarding University"
                 value={data.phdUniversityName || ""}
                 onChange={(e) => onChange("phdUniversityName", e.target.value)}
                 isInvalid={Boolean(errors.phdUniversityName)}
@@ -133,7 +131,6 @@ function PhDSection({
                 Research Area / Field of Study
               </Form.Label>
               <Form.Control
-                placeholder="Enter Research Area / Thesis Topic"
                 value={data.phdResearchArea || ""}
                 onChange={(e) => onChange("phdResearchArea", e.target.value)}
                 isInvalid={Boolean(errors.phdResearchArea)}

@@ -101,10 +101,12 @@ const IdentityDetailsCard = ({
           </div>
         </div>
         <div className="d-flex align-items-center gap-2">
-          <Badge bg="light" className="text-muted border rounded-pill extra-small px-2 py-0.5">
-            <FaLock className="me-1 text-secondary" />
-            {isMasked ? "Hidden: you don't have permission to view" : "Masked in View"}
-          </Badge>
+          {isMasked && (
+            <Badge bg="light" className="text-muted border rounded-pill extra-small px-2 py-0.5">
+              <FaLock className="me-1 text-secondary" />
+              Hidden: you don&apos;t have permission to view
+            </Badge>
+          )}
           {data?.aadhaarNo && data?.panNo ? (
             <Badge style={{ backgroundColor: "#ECFDF5", color: "#065F46", border: "1px solid #A7F3D0" }} className="rounded-pill extra-small px-2.5 py-1">
               <FaCheck className="me-1" /> Added
@@ -113,11 +115,7 @@ const IdentityDetailsCard = ({
             <Badge bg="warning-subtle" className="text-warning-emphasis border border-warning-subtle rounded-pill extra-small px-2.5 py-1">
               Mandatory
             </Badge>
-          ) : (
-            <Badge bg="secondary-subtle" className="text-secondary border border-secondary-subtle rounded-pill extra-small px-2.5 py-1">
-              Optional
-            </Badge>
-          )}
+          ) : null}
         </div>
       </Card.Header>
 
@@ -138,7 +136,6 @@ const IdentityDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. 5432 1234 6789 (12 digits)"
                     maxLength={12}
                     value={data?.aadhaarNo || ""}
                     isInvalid={Boolean(displayErrors.aadhaarNo)}
@@ -164,7 +161,6 @@ const IdentityDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. ABCDE1234F (10 characters)"
                     maxLength={10}
                     value={data?.panNo || ""}
                     isInvalid={Boolean(displayErrors.panNo)}
@@ -190,7 +186,6 @@ const IdentityDetailsCard = ({
                   </Form.Label>
                   <Form.Control
                     size="sm"
-                    placeholder="e.g. A1234567 (8 characters)"
                     maxLength={8}
                     value={data?.passportNo || ""}
                     isInvalid={Boolean(displayErrors.passportNo)}

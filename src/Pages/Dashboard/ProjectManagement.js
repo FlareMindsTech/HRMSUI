@@ -1263,48 +1263,21 @@ function ProjectManagement() {
   const pendingProjectsCount = useMemo(() => projects.filter(p => p.status === 'Pending' || p.status === 'On Hold').length, [projects]);
   const progressPercent = useMemo(() => projects.length > 0 ? Math.round((endedProjectsCount / projects.length) * 100) : 0, [projects, endedProjectsCount]);
 
-  const weeklyAnalyticsData = useMemo(() => {
-    const days = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    const counts = [0, 0, 0, 0, 0, 0, 0];
-
-    projects.forEach((p) => {
-      if (p.createdAt) {
-        const d = new Date(p.createdAt).getDay();
-        if (!isNaN(d)) counts[d] += 1;
-      }
-      if (p.endDate) {
-        const d = new Date(p.endDate).getDay();
-        if (!isNaN(d)) counts[d] += 1;
-      }
-    });
-
-    myTasks.forEach((t) => {
-      if (t.createdAt) {
-        const d = new Date(t.createdAt).getDay();
-        if (!isNaN(d)) counts[d] += 1;
-      }
-      if (t.dueDate) {
-        const d = new Date(t.dueDate).getDay();
-        if (!isNaN(d)) counts[d] += 1;
-      }
-    });
-
-    const max = Math.max(...counts, 1);
-    const todayIndex = new Date().getDay();
-
-    return days.map((day, idx) => {
-      const count = counts[idx];
-      const height = count > 0 ? Math.min(150, Math.max(45, Math.round(40 + (count / max) * 105))) : 40;
-      const isToday = idx === todayIndex;
-      return {
-        day,
-        count,
-        height,
-        isToday,
-        isHatched: count === 0 && !isToday,
-      };
-    });
-  }, [projects, myTasks]);
+  // Open projects ordered by end date: overdue first, then the nearest deadlines.
+  const upcomingDeadlines = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return projects
+      .filter((p) => p.endDate && p.status !== 'Completed')
+      .map((p) => {
+        const end = new Date(p.endDate);
+        end.setHours(0, 0, 0, 0);
+        return { project: p, end, daysLeft: Math.round((end - today) / 86400000) };
+      })
+      .filter((row) => !Number.isNaN(row.daysLeft))
+      .sort((a, b) => a.end - b.end)
+      .slice(0, 5);
+  }, [projects]);
 
   const filteredReports = projectReports.filter(r => {
     if (selectedMemberFilter === 'all') return true;
@@ -1428,17 +1401,14 @@ function ProjectManagement() {
                   aria-label={`Total Projects: ${projects.length} registered. Click to view all projects`}
                 >
                   <div className="d-flex justify-content-between align-items-start">
-                    <span className="pm-metric-title">Total Projects</span>
+                    <span className="pm-metric-title">All projects</span>
                     <span className="pm-metric-arrow-btn" aria-hidden="true">
                       <FiArrowUpRight size={14} />
                     </span>
                   </div>
                   <div>
                     <h3 className="pm-metric-value">{projects.length}</h3>
-                    <div className="pm-metric-badge">
-                      <span className="pm-metric-tag-num">{projects.length}</span>
-                      <span>Total Registered</span>
-                    </div>
+                    <div className="pm-metric-badge">Every project in your access</div>
                   </div>
                 </button>
               </Col>
@@ -1455,17 +1425,14 @@ function ProjectManagement() {
                   aria-label={`Ended Projects: ${endedProjectsCount} completed. Click to view completed projects`}
                 >
                   <div className="d-flex justify-content-between align-items-start">
-                    <span className="pm-metric-title">Ended Projects</span>
+                    <span className="pm-metric-title">Completed</span>
                     <span className="pm-metric-arrow-btn" aria-hidden="true">
                       <FiArrowUpRight size={14} />
                     </span>
                   </div>
                   <div>
                     <h3 className="pm-metric-value">{endedProjectsCount}</h3>
-                    <div className="pm-metric-badge">
-                      <span className="pm-metric-tag-num">{endedProjectsCount}</span>
-                      <span>Completed Projects</span>
-                    </div>
+                    <div className="pm-metric-badge">Finished and closed</div>
                   </div>
                 </button>
               </Col>
@@ -1482,17 +1449,14 @@ function ProjectManagement() {
                   aria-label={`Running Projects: ${runningProjectsCount} in active progress. Click to view running projects`}
                 >
                   <div className="d-flex justify-content-between align-items-start">
-                    <span className="pm-metric-title">Running Projects</span>
+                    <span className="pm-metric-title">In progress</span>
                     <span className="pm-metric-arrow-btn" aria-hidden="true">
                       <FiArrowUpRight size={14} />
                     </span>
                   </div>
                   <div>
                     <h3 className="pm-metric-value">{runningProjectsCount}</h3>
-                    <div className="pm-metric-badge">
-                      <span className="pm-metric-tag-num">{runningProjectsCount}</span>
-                      <span>In Active Progress</span>
-                    </div>
+                    <div className="pm-metric-badge">Work happening now</div>
                   </div>
                 </button>
               </Col>
@@ -1509,16 +1473,14 @@ function ProjectManagement() {
                   aria-label={`Pending Projects: ${pendingProjectsCount} awaiting review. Click to view pending projects`}
                 >
                   <div className="d-flex justify-content-between align-items-start">
-                    <span className="pm-metric-title">Pending Projects</span>
+                    <span className="pm-metric-title">Pending / on hold</span>
                     <span className="pm-metric-arrow-btn" aria-hidden="true">
                       <FiArrowUpRight size={14} />
                     </span>
                   </div>
                   <div>
                     <h3 className="pm-metric-value">{pendingProjectsCount}</h3>
-                    <div className="pm-metric-badge text-muted">
-                      <span>{pendingProjectsCount > 0 ? `${pendingProjectsCount} Awaiting review` : 'No pending reviews'}</span>
-                    </div>
+                    <div className="pm-metric-badge">Not started yet or paused</div>
                   </div>
                 </button>
               </Col>
@@ -1539,40 +1501,42 @@ function ProjectManagement() {
 
             {/* ROW 2: PROJECT ANALYTICS (LEFT) | SPRINTS (MIDDLE) | PROJECT LIST (RIGHT) */}
             <Row className="g-3">
-              {/* Project Analytics Capsule Chart */}
+              {/* Upcoming deadlines (real end dates of open projects) */}
               <Col xs={12} lg={6}>
                 <div className="pm-card-box">
                   <div className="pm-card-box-header">
-                    <h4 className="pm-card-box-title">Project Analytics</h4>
+                    <h4 className="pm-card-box-title">Upcoming deadlines</h4>
                   </div>
-
-                  {/* Weekly Capsule Bars (Dynamic from Real Data) */}
-                  <div className="pm-chart-wrap">
-                    {weeklyAnalyticsData.map((item, idx) => (
-                      <div key={item.day + idx} className="pm-chart-col">
-                        {item.isToday && (
-                          <div className="pm-chart-tooltip-bubble">{progressPercent}%</div>
-                        )}
-                        <svg width="34" height={item.height} className="pm-chart-pill-bar">
-                          <rect
-                            x="0"
-                            y="0"
-                            width="34"
-                            height={item.height}
-                            rx="17"
-                            fill={
-                              item.isToday
-                                ? 'var(--color-primary)'
-                                : item.count > 0
-                                  ? 'var(--color-primary-dark)'
-                                  : 'url(#diagonalHatch)'
-                            }
-                          />
-                        </svg>
-                        <span className="pm-chart-day-label">{item.day}</span>
-                      </div>
-                    ))}
-                  </div>
+                  {upcomingDeadlines.length > 0 ? (
+                    <div className="pm-deadline-list">
+                      {upcomingDeadlines.map(({ project, daysLeft }) => (
+                        <button
+                          key={project._id}
+                          type="button"
+                          className="pm-deadline-item"
+                          onClick={() => selectProject(project)}
+                        >
+                          <div className="min-w-0">
+                            <div className="pm-deadline-name text-truncate">{project.projectName}</div>
+                            <div className="pm-deadline-sub">
+                              Due {formatDate(project.endDate)} · {project.status || 'Pending'}
+                            </div>
+                          </div>
+                          <span
+                            className={`pm-deadline-chip ${daysLeft < 0 ? 'is-overdue' : daysLeft <= 7 ? 'is-soon' : ''}`}
+                          >
+                            {daysLeft < 0
+                              ? `${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? '' : 's'} overdue`
+                              : daysLeft === 0
+                              ? 'Due today'
+                              : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-muted small mb-0">No open project has an end date yet.</p>
+                  )}
                 </div>
               </Col>
 
@@ -1624,10 +1588,13 @@ function ProjectManagement() {
                               <h6 className="pm-sprint-item-title mb-0 text-truncate" style={{ maxWidth: '140px' }}>
                                 {sprint.sprintName}
                               </h6>
-                              <span className={`pm-collab-badge ${sprint.status === 'Completed' ? 'pm-badge-completed' : sprint.status === 'Active' ? 'pm-badge-progress' : 'pm-badge-pending'
-                                }`}>
-                                {sprint.status || 'Active'}
-                              </span>
+                              {(() => {
+                                const status = sprint.status || 'Active';
+                                const ended = sprint.endDate && new Date(sprint.endDate) < new Date(new Date().toDateString());
+                                const label = status !== 'Completed' && ended ? 'Past end date' : status;
+                                const tone = status === 'Completed' ? 'pm-badge-completed' : label === 'Past end date' ? 'pm-badge-overdue' : status === 'Active' ? 'pm-badge-progress' : 'pm-badge-pending';
+                                return <span className={`pm-collab-badge ${tone}`}>{label}</span>;
+                              })()}
                             </div>
                             <p className="pm-sprint-item-proj mb-1 text-truncate">
                               {sprint.project?.projectName || (sprint.projectId?.projectName) || 'Active Project'}
@@ -1731,44 +1698,42 @@ function ProjectManagement() {
                   </div>
 
                   <div className="pm-progress-wrap py-2">
-                    <svg width="220" height="130" viewBox="0 0 220 130">
-                      {/* Background base arc */}
-                      <path
-                        d="M 25 115 A 85 85 0 0 1 195 115"
-                        fill="none"
-                        stroke="#E2E8E5"
-                        strokeWidth="26"
-                        strokeLinecap="round"
-                      />
-                      {/* Completed arc */}
-                      <path
-                        d="M 25 115 A 85 85 0 0 1 155 45"
-                        fill="none"
-                        stroke="var(--color-primary-dark)"
-                        strokeWidth="26"
-                        strokeLinecap="round"
-                      />
-                      {/* In Progress arc */}
-                      <path
-                        d="M 25 115 A 85 85 0 0 1 90 35"
-                        fill="none"
-                        stroke="var(--color-primary)"
-                        strokeWidth="26"
-                        strokeLinecap="round"
-                      />
-                      {/* Hatched pending arc */}
-                      <path
-                        d="M 160 50 A 85 85 0 0 1 195 115"
-                        fill="none"
-                        stroke="url(#diagonalHatchDark)"
-                        strokeWidth="26"
-                        strokeLinecap="round"
-                      />
-                    </svg>
+                    {(() => {
+                      const total = projects.length || 1;
+                      const done = (endedProjectsCount / total) * 100;
+                      const running = (runningProjectsCount / total) * 100;
+                      const arc = 'M 25 115 A 85 85 0 0 1 195 115';
+                      return (
+                        <svg width="220" height="130" viewBox="0 0 220 130" aria-hidden="true">
+                          <path d={arc} fill="none" stroke="#E2E8F0" strokeWidth="24" pathLength="100" />
+                          {running > 0 && (
+                            <path
+                              d={arc}
+                              fill="none"
+                              stroke="var(--color-primary)"
+                              strokeWidth="24"
+                              pathLength="100"
+                              strokeDasharray={`${running} 100`}
+                              strokeDashoffset={-done}
+                            />
+                          )}
+                          {done > 0 && (
+                            <path
+                              d={arc}
+                              fill="none"
+                              stroke="var(--color-primary-dark)"
+                              strokeWidth="24"
+                              pathLength="100"
+                              strokeDasharray={`${done} 100`}
+                            />
+                          )}
+                        </svg>
+                      );
+                    })()}
 
                     <div className="pm-gauge-center-text">
                       <span className="pm-gauge-percent">{progressPercent}%</span>
-                      <p className="pm-gauge-label mb-0">Project Ended</p>
+                      <p className="pm-gauge-label mb-0">Completed</p>
                     </div>
 
                     <div className="pm-gauge-legend">
@@ -1781,7 +1746,7 @@ function ProjectManagement() {
                         <span>{runningProjectsCount} In Progress</span>
                       </div>
                       <div className="pm-legend-item">
-                        <span className="pm-legend-dot" style={{ background: 'var(--color-secondary-text, #C7BFB5)' }} />
+                        <span className="pm-legend-dot" style={{ background: '#E2E8F0' }} />
                         <span>{pendingProjectsCount} Pending</span>
                       </div>
                     </div>

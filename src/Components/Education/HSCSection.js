@@ -29,12 +29,11 @@ function HSCSection({
           <div>
             <div className="d-flex align-items-center gap-2">
               <h6 className="fw-bold text-dark mb-0">Higher Secondary Certificate (HSC / 12th / PUC)</h6>
-              <Badge
-                bg={isMandatory ? "danger-subtle" : "secondary-subtle"}
-                className={`${isMandatory ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
-              >
-                {isMandatory ? "Mandatory" : "Optional"}
-              </Badge>
+              {isMandatory && (
+                <Badge bg="danger-subtle" className="text-danger border border-danger-subtle extra-small rounded-pill">
+                  Required
+                </Badge>
+              )}
             </div>
           </div>
         </div>
@@ -54,7 +53,6 @@ function HSCSection({
               School / College Name {isMandatory && <span className="text-danger">*</span>}
             </Form.Label>
             <Form.Control
-              placeholder="Enter School / College Name"
               value={data.hscSchoolName || ""}
               onChange={(e) => onChange("hscSchoolName", e.target.value)}
               isInvalid={Boolean(errors.hscSchoolName)}
@@ -71,7 +69,6 @@ function HSCSection({
               Board / Council {isMandatory && <span className="text-danger">*</span>}
             </Form.Label>
             <Form.Control
-              placeholder="e.g., State Board, CBSE, ISC, PUC"
               value={data.hscBoard || ""}
               onChange={(e) => onChange("hscBoard", e.target.value)}
               isInvalid={Boolean(errors.hscBoard)}
@@ -107,7 +104,6 @@ function HSCSection({
               step="0.01"
               min="0"
               max="100"
-              placeholder="Enter Percentage (%)"
               value={data.hscPercentage || ""}
               onChange={(e) => onChange("hscPercentage", e.target.value)}
               isInvalid={Boolean(errors.hscPercentage)}

@@ -7,6 +7,7 @@ import PageShell from "../../Components/Common/PageShell";
 import PageHeader from "../../Components/Common/PageHeader";
 import Button from "../../Components/Common/Button";
 import FeedbackAlert from "../../Components/Common/FeedbackAlert";
+import PaginationBar from "../../Components/Common/PaginationBar";
 import LoadingSpinner from "../../Components/Common/LoadingSpinner";
 import { selectAuthUser, useHasPermission } from "../../redux/slices/authSlice";
 import {
@@ -21,6 +22,7 @@ import {
 import PayslipView from "./Finance/PayslipView";
 import TaxDeclarations from "./Finance/TaxDeclarations";
 import PayrollRun from "./Finance/PayrollRun";
+import SalaryRevisions from "./Finance/SalaryRevisions";
 import "./Finance/FinanceBasic.css";
 
 function MonthPicker({ value, onChange }) {
@@ -113,6 +115,15 @@ function SalaryRegister({ organizationName }) {
     );
   }, [data, search]);
 
+  const PAGE_SIZE = 15;
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [search, month]);
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   const openPayslip = async (row) => {
     try {
       setOpenSlip(await getEmployeePayslipApi(row.employee._id, month));
@@ -199,6 +210,7 @@ function SalaryRegister({ organizationName }) {
         ) : rows.length === 0 ? (
           <div className="fin-empty">No employees on payroll for this month.</div>
         ) : (
+          <>
           <div className="table-responsive">
             <table className="fin-table">
               <thead>
@@ -213,7 +225,7 @@ function SalaryRegister({ organizationName }) {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {pageRows.map((r) => (
                   <tr
                     key={r.employee._id}
                     className="is-clickable"
@@ -245,6 +257,23 @@ function SalaryRegister({ organizationName }) {
               </tbody>
             </table>
           </div>
+          {rows.length > PAGE_SIZE && (
+            <PaginationBar
+              size="sm"
+              variant="prev-next"
+              page={safePage}
+              totalPages={totalPages}
+              onPageChange={(p) => setPage(p)}
+              info={
+                <span className="small text-muted">
+                  {`${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, rows.length)} of ${rows.length} employees`}
+                </span>
+              }
+              wrapperClassName="d-flex justify-content-between align-items-center px-2 pt-3"
+              paginationClassName="mb-0"
+            />
+          )}
+          </>
         )}
       </div>
     </>
@@ -269,6 +298,7 @@ export default function Payslip() {
     if (hasOwnPayslip) list.push({ key: "mine", label: "My payslip" });
     if (canViewRegister) list.push({ key: "run", label: "Payroll run" });
     if (canViewRegister) list.push({ key: "register", label: "Salary register" });
+    if (canViewRegister) list.push({ key: "revisions", label: "Salary revisions" });
     list.push({ key: "tax", label: "Tax declarations" });
     return list;
   }, [hasOwnPayslip, canViewRegister]);
@@ -305,6 +335,7 @@ export default function Payslip() {
       {activeTab === "mine" && <MyPayslip organizationName={organizationName} />}
       {activeTab === "run" && <PayrollRun canManage={canManage} isOwner={user?.isOwner === true} />}
       {activeTab === "register" && <SalaryRegister organizationName={organizationName} />}
+      {activeTab === "revisions" && <SalaryRevisions canManage={canManage} />}
       {activeTab === "tax" && <TaxDeclarations canReview={canManage} canView={canViewRegister} canDeclare={hasOwnPayslip} />}
     </PageShell>
   );

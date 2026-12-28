@@ -40,12 +40,11 @@ function UGSection({
           <div>
             <div className="d-flex align-items-center gap-2">
               <h6 className="fw-bold text-dark mb-0">Undergraduate Degree (UG / Bachelor's)</h6>
-              <Badge
-                bg={isMandatory ? "danger-subtle" : "secondary-subtle"}
-                className={`${isMandatory ? "text-danger border-danger-subtle" : "text-secondary border-secondary-subtle"} border extra-small rounded-pill`}
-              >
-                {isMandatory ? "Mandatory" : "Optional"}
-              </Badge>
+              {isMandatory && (
+                <Badge bg="danger-subtle" className="text-danger border border-danger-subtle extra-small rounded-pill">
+                  Required
+                </Badge>
+              )}
             </div>
           </div>
         </div>
@@ -65,7 +64,6 @@ function UGSection({
               College / Institute Name {isMandatory && <span className="text-danger">*</span>}
             </Form.Label>
             <Form.Control
-              placeholder="Enter College / Institute Name"
               value={data.ugInstituteName || ""}
               onChange={(e) => onChange("ugInstituteName", e.target.value)}
               isInvalid={Boolean(errors.ugInstituteName)}
@@ -82,7 +80,6 @@ function UGSection({
               Affiliated University {isMandatory && <span className="text-danger">*</span>}
             </Form.Label>
             <Form.Control
-              placeholder="Enter Affiliated University"
               value={data.ugUniversityName || ""}
               onChange={(e) => onChange("ugUniversityName", e.target.value)}
               isInvalid={Boolean(errors.ugUniversityName)}
@@ -99,7 +96,6 @@ function UGSection({
               Degree Awarded {isMandatory && <span className="text-danger">*</span>}
             </Form.Label>
             <Form.Control
-              placeholder="e.g., B.E, B.Tech, BCA, B.Sc, B.Com"
               value={data.ugDegree || ""}
               onChange={(e) => onChange("ugDegree", e.target.value)}
               isInvalid={Boolean(errors.ugDegree)}
@@ -116,7 +112,6 @@ function UGSection({
               Department / Specialization {isMandatory && <span className="text-danger">*</span>}
             </Form.Label>
             <Form.Control
-              placeholder="e.g., Computer Science"
               value={data.ugDepartmentCourse || ""}
               onChange={(e) => onChange("ugDepartmentCourse", e.target.value)}
               isInvalid={Boolean(errors.ugDepartmentCourse)}
@@ -152,7 +147,6 @@ function UGSection({
               step="0.01"
               min="0"
               max="100"
-              placeholder="e.g., 8.5 or 85%"
               value={data.ugCgpa || ""}
               onChange={(e) => onChange("ugCgpa", e.target.value)}
               isInvalid={Boolean(errors.ugCgpa)}

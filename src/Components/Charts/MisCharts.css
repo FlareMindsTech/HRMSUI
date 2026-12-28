@@ -1,0 +1,88 @@
+.mis-chart-card {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 14px;
+  padding: 16px 18px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.mis-chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.mis-chart-title { font-size: 14px; font-weight: 700; color: #0F172A; margin: 0; }
+.mis-chart-sub { font-size: 12px; color: #64748B; margin: 2px 0 0; }
+.mis-chart-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  font-size: 13px;
+  color: #94A3B8;
+  background: #F8FAFC;
+  border-radius: 10px;
+}
+
+/* Column chart */
+.mis-columns { display: flex; align-items: stretch; gap: 10px; }
+.mis-col { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.mis-col-value { font-size: 11.5px; font-weight: 700; color: #0F172A; margin-bottom: 4px; white-space: nowrap; }
+.mis-col-track { flex: 1; width: 100%; max-width: 46px; display: flex; align-items: flex-end; background: #F1F5F9; border-radius: 8px; overflow: hidden; }
+.mis-col-bar { width: 100%; border-radius: 8px 8px 0 0; transition: opacity 0.15s; }
+.mis-col-bar.is-hover { opacity: 0.8; }
+.mis-col-label { font-size: 11.5px; color: #475569; margin-top: 6px; font-weight: 600; }
+.mis-col-note { font-size: 10.5px; color: #94A3B8; white-space: nowrap; min-height: 14px; line-height: 14px; }
+
+/* Stacked daily bars */
+.mis-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 12px; color: #475569; margin-bottom: 10px; }
+.mis-legend i, .mis-donut-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.mis-legend-hover { margin-left: auto; color: #64748B; font-size: 11.5px; }
+.mis-stack { display: flex; align-items: stretch; gap: 3px; }
+.mis-stack-col { flex: 1; display: flex; flex-direction: column; min-width: 0; cursor: default; }
+.mis-stack-track { flex: 1; display: flex; flex-direction: column-reverse; background: #F8FAFC; border-radius: 4px; overflow: hidden; }
+.mis-stack-col.is-hover .mis-stack-track { outline: 2px solid #CBD5E1; }
+.mis-stack-label { font-size: 9.5px; color: #94A3B8; text-align: center; margin-top: 4px; }
+
+/* Bar list */
+.mis-barlist { display: flex; flex-direction: column; gap: 12px; }
+.mis-barlist-top { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: #334155; margin-bottom: 5px; }
+.mis-barlist-val { font-weight: 700; color: #0F172A; white-space: nowrap; }
+.mis-barlist-val em { font-style: normal; font-weight: 500; color: #94A3B8; margin-left: 6px; }
+.mis-barlist-track { height: 8px; background: #F1F5F9; border-radius: 99px; overflow: hidden; }
+.mis-barlist-track > div { height: 100%; border-radius: 99px; }
+
+/* Donut */
+.mis-donut { display: flex; align-items: center; gap: 16px; }
+.mis-donut-total { font-size: 18px; font-weight: 800; fill: #0F172A; }
+.mis-donut-cap { font-size: 8.5px; fill: #64748B; }
+.mis-donut-legend { list-style: none; padding: 0; margin: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mis-donut-legend li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 6px; font-size: 12.5px; color: #334155; }
+.mis-donut-legend b { color: #0F172A; }
+.mis-donut-legend em { font-style: normal; color: #94A3B8; width: 34px; text-align: right; }
+
+/* KPI tiles */
+.mis-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.mis-stat { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 14px; padding: 14px 16px; }
+.mis-stat-top { display: flex; justify-content: space-between; align-items: center; }
+.mis-stat-label { font-size: 11.5px; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.04em; }
+.mis-stat-icon { color: #94A3B8; font-size: 18px; }
+.mis-stat-value { font-size: 24px; font-weight: 800; color: #0F172A; margin-top: 6px; letter-spacing: -0.02em; }
+.mis-stat-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; min-height: 18px; }
+.mis-stat-sub { font-size: 12px; color: #64748B; }
+.mis-delta { font-size: 11.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; }
+.mis-delta.is-good { background: #DCFCE7; color: #15803D; }
+.mis-delta.is-bad { background: #FEE2E2; color: #B91C1C; }
+.mis-delta.is-flat { background: #F1F5F9; color: #64748B; }
+
+.mis-section-title { font-size: 12px; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.05em; margin: 22px 0 10px; }
+.mis-snapshot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.mis-snapshot div { background: #F8FAFC; border-radius: 10px; padding: 10px 12px; }
+.mis-snapshot b { display: block; font-size: 20px; color: #0F172A; }
+.mis-snapshot span { font-size: 12px; color: #64748B; }
+.mis-action-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mis-action-list li { display: flex; justify-content: space-between; font-size: 13px; color: #334155; padding: 8px 10px; border: 1px solid #F1F5F9; border-radius: 8px; }
+.mis-action-list li b { color: #0F172A; }
+
+@media print {
+  .mis-no-print { display: none !important; }
+  .mis-chart-card, .mis-stat { break-inside: avoid; }
+}

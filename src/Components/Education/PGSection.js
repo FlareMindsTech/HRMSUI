@@ -101,7 +101,6 @@ function PGSection({
                 College / Institute Name
               </Form.Label>
               <Form.Control
-                placeholder="Enter College / Institute Name"
                 value={data.pgInstituteName || ""}
                 onChange={(e) => onChange("pgInstituteName", e.target.value)}
                 isInvalid={Boolean(errors.pgInstituteName)}
@@ -118,7 +117,6 @@ function PGSection({
                 Affiliated University
               </Form.Label>
               <Form.Control
-                placeholder="Enter Affiliated University"
                 value={data.pgUniversityName || ""}
                 onChange={(e) => onChange("pgUniversityName", e.target.value)}
                 isInvalid={Boolean(errors.pgUniversityName)}
@@ -135,7 +133,6 @@ function PGSection({
                 Degree Awarded
               </Form.Label>
               <Form.Control
-                placeholder="e.g., MBA, MCA, M.Tech, M.Sc"
                 value={data.pgDegree || ""}
                 onChange={(e) => onChange("pgDegree", e.target.value)}
                 isInvalid={Boolean(errors.pgDegree)}
@@ -152,7 +149,6 @@ function PGSection({
                 Department / Specialization
               </Form.Label>
               <Form.Control
-                placeholder="e.g., Data Science, Finance"
                 value={data.pgDepartmentCourse || ""}
                 onChange={(e) => onChange("pgDepartmentCourse", e.target.value)}
                 isInvalid={Boolean(errors.pgDepartmentCourse)}
@@ -188,7 +184,6 @@ function PGSection({
                 step="0.01"
                 min="0"
                 max="100"
-                placeholder="e.g., 8.5 or 85%"
                 value={data.pgCgpa || ""}
                 onChange={(e) => onChange("pgCgpa", e.target.value)}
                 isInvalid={Boolean(errors.pgCgpa)}
