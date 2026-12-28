@@ -5,13 +5,14 @@
  * Reuses central apiFetch and authorization header configuration.
  */
 
-import { apiFetch, apiError } from "../../config/api";
+import { apiFetch, apiError, API_BASE_URL, authHeaders } from "../../config/api";
+import { deviceHeaders } from "../../utils/deviceId";
 
 /**
  * Fetch today's attendance record for the authenticated user.
  */
 export const fetchTodayAttendance = async () => {
-  const result = await apiFetch("/attendance/today", { method: "GET" });
+  const result = await apiFetch("/attendance/today", { method: "GET", headers: deviceHeaders() });
   if (!result.ok) {
     throw apiError(result, "Failed to load today's attendance record.");
   }
@@ -23,14 +24,16 @@ export const fetchTodayAttendance = async () => {
  * In STATIC_IP mode, coordinates are optional if unavailable.
  * @param {{ latitude?: number, longitude?: number, accuracy?: number }} coords
  */
-export const punchInUser = async (coords = {}) => {
+export const punchInUser = async (coords = {}, { selfie = null } = {}) => {
   const payload = {};
+  if (selfie) payload.selfie = selfie;
   if (coords?.latitude !== undefined && coords?.latitude !== null) payload.latitude = coords.latitude;
   if (coords?.longitude !== undefined && coords?.longitude !== null) payload.longitude = coords.longitude;
   if (coords?.accuracy !== undefined && coords?.accuracy !== null) payload.accuracy = coords.accuracy;
 
   const result = await apiFetch("/attendance/punch-in", {
     method: "POST",
+    headers: deviceHeaders(),
     body: JSON.stringify(payload),
   });
 
@@ -44,10 +47,11 @@ export const punchInUser = async (coords = {}) => {
  * Punch Out for today with verified coordinates.
  * @param {{ latitude?: number, longitude?: number, accuracy?: number }} coords
  */
-export const punchOutUser = async (coords = {}) => {
+export const punchOutUser = async (coords = {}, { selfie = null } = {}) => {
   const result = await apiFetch("/attendance/punch-out", {
     method: "POST",
-    body: JSON.stringify(coords),
+    headers: deviceHeaders(),
+    body: JSON.stringify(selfie ? { ...coords, selfie } : coords),
   });
 
   if (!result.ok) {
@@ -552,3 +556,34 @@ export const fetchMyIp = async () => {
 };
 
 
+
+/** HR: punch devices across the organization. status = PENDING | APPROVED | REJECTED | REVOKED | "" */
+export const fetchAttendanceDevices = async (status = "") => {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  const result = await apiFetch(`/attendance/devices${query}`, { method: "GET" });
+  if (!result.ok) throw apiError(result, "Failed to load devices.");
+  return result.data;
+};
+
+/** HR: approve, reject or revoke a punch device. */
+export const decideAttendanceDevice = async (id, action, note = "") => {
+  const result = await apiFetch(`/attendance/devices/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ action, note }),
+  });
+  if (!result.ok) throw apiError(result, "Failed to update the device.");
+  return result.data;
+};
+
+/**
+ * Load a punch selfie as a local object URL. Selfies are private, so they are
+ * fetched with the session token instead of a public CDN link.
+ * kind = "in" | "out". The caller must URL.revokeObjectURL the result.
+ */
+export const fetchPunchSelfieObjectUrl = async (attendanceId, kind) => {
+  const base = String(API_BASE_URL || "").replace(/\/+$/, "");
+  const path = `/attendance/selfie/${attendanceId}/${kind}`;
+  const response = await fetch(`${base}${path}`, { headers: authHeaders(path) });
+  if (!response.ok) throw new Error("Unable to load the photo.");
+  return URL.createObjectURL(await response.blob());
+};

@@ -169,6 +169,8 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     minimumOvertimeMinutes: 30,
     maximumOvertimeMinutes: 240,
     autoCloseEnabled: true,
+    requireRegisteredDevice: false,
+    selfieRequiredFor: "NONE",
     autoCloseCutoffHours: 2,
     autoClockOutEnabled: false,
     autoClockOutTime: "23:59",
@@ -319,6 +321,8 @@ function OrganizationSettingsSection({ onNavigateTab }) {
           maximumOvertimeMinutes: pol?.maximumOvertimeMinutes !== undefined ? pol.maximumOvertimeMinutes : 240,
           autoCloseEnabled: pol?.autoCloseEnabled !== undefined ? pol.autoCloseEnabled : true,
           autoCloseCutoffHours: pol?.autoCloseCutoffHours !== undefined ? pol.autoCloseCutoffHours : 2,
+          requireRegisteredDevice: Boolean(pol?.requireRegisteredDevice),
+          selfieRequiredFor: pol?.selfieRequiredFor || "NONE",
           autoClockOutEnabled: sett?.autoClockOutEnabled || false,
           autoClockOutTime: sett?.autoClockOutTime || "23:59",
           defaultWorkCalendarId: sett?.defaultWorkCalendarId?._id || sett?.defaultWorkCalendarId || "",
@@ -444,6 +448,8 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         maximumOvertimeMinutes: Number(formData.maximumOvertimeMinutes) || 240,
         autoCloseEnabled: Boolean(formData.autoCloseEnabled),
         autoCloseCutoffHours: Number(formData.autoCloseCutoffHours) || 2,
+        requireRegisteredDevice: Boolean(formData.requireRegisteredDevice),
+        selfieRequiredFor: formData.selfieRequiredFor || "NONE",
         attendanceMode: formData.attendanceMode || "GEOFENCE",
         latitude: formData.latitude !== "" && formData.latitude !== null ? Number(formData.latitude) : null,
         longitude: formData.longitude !== "" && formData.longitude !== null ? Number(formData.longitude) : null,
@@ -1108,6 +1114,48 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                         </div>
                       </Col>
                     </Row>
+
+                    <div className="org-punch-safety mt-4">
+                      <h6 className="fw-bold text-dark mb-1">Punch safety</h6>
+                      <p className="text-muted small mb-3">
+                        Stops one person punching for another. Both are off by default.
+                      </p>
+                      <Row className="g-3">
+                        <Col md={6}>
+                          <Form.Check
+                            type="switch"
+                            id="orgRegisteredDeviceSwitch"
+                            label="Registered devices only"
+                            checked={Boolean(formData.requireRegisteredDevice)}
+                            onChange={(e) => setFormData({ ...formData, requireRegisteredDevice: e.target.checked })}
+                            disabled={!canUpdateAttendance}
+                            className="fw-semibold mb-1"
+                          />
+                          <div className="ps-4 extra-small text-muted">
+                            Each employee's first phone or computer is approved automatically. A new device needs
+                            approval in <a href="/attendance?tab=devices">Attendance &rsaquo; Punch devices</a>.
+                          </div>
+                        </Col>
+                        <Col md={6}>
+                          <Form.Group>
+                            <Form.Label className="extra-small fw-semibold">Selfie when punching</Form.Label>
+                            <Form.Select
+                              size="sm"
+                              value={formData.selfieRequiredFor || "NONE"}
+                              onChange={(e) => setFormData({ ...formData, selfieRequiredFor: e.target.value })}
+                              disabled={!canUpdateAttendance}
+                            >
+                              <option value="NONE">Not required</option>
+                              <option value="FIELD">Field staff only</option>
+                              <option value="ALL">Everyone</option>
+                            </Form.Select>
+                            <Form.Text className="extra-small text-muted">
+                              The photo is saved with the punch, and managers can see it in Daily Logs.
+                            </Form.Text>
+                          </Form.Group>
+                        </Col>
+                      </Row>
+                    </div>
                   </div>
                 </div>
               )}

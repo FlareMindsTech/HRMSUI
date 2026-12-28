@@ -49,34 +49,34 @@ export const WORK_TYPE_OPTIONS = [
   {
     value: "OFFICE",
     label: "Office",
-    description: "Follows the branch office rule",
+    description: "Punch only at the office (office Wi-Fi or office location)",
     workMode: "OFFICE",
     attendanceMode: "INHERIT",
   },
   {
     value: "REMOTE",
-    label: "Remote / WFH",
-    description: "Self punch, no location check",
+    label: "Remote / Hybrid",
+    description: "Punch from anywhere; location saved when the device shares it",
     workMode: "OFFICE",
     attendanceMode: "NONE",
   },
   {
     value: "FIELD_GPS",
-    label: "Field",
-    description: "Self punch from phone; records GPS location without geofence block",
+    label: "Field (phone)",
+    description: "Punch from a phone at any site; GPS location is required and saved",
     workMode: "FIELD_GPS",
     attendanceMode: "INHERIT",
   },
   {
     value: "MANUAL",
-    label: "Manual",
-    description: "No self punch; Manager/HR enters start and end times",
+    label: "Manual (no punch)",
+    description: "No self punch; manager or HR enters the start and end times",
     workMode: "FIELD",
     attendanceMode: "INHERIT",
   },
 ];
 
-export const WORK_TYPE_HELP_TEXT = "GPS works best on the mobile app. Desktop uses office Wi-Fi.";
+export const WORK_TYPE_HELP_TEXT = "Field staff need a phone with GPS. Office staff can punch from a computer on the office network.";
 
 /**
  * Resolves the UI Work Type key from a member's stored `(workMode, attendanceMode)`.

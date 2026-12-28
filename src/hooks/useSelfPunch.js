@@ -76,6 +76,9 @@ export function useSelfPunch() {
   const canPunchOut = allowed && hasCode(access, 'attendance.punch_out');
 
   const [today, setToday] = useState(null);
+  // Top-level fields of /attendance/today (work mode, policy mode, punch safety).
+  const [meta, setMeta] = useState(null);
+  const [needsSelfie, setNeedsSelfie] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null);
   const [tick, setTick] = useState(0);
@@ -86,6 +89,10 @@ export function useSelfPunch() {
     if (!allowed || !hasCode(access, 'attendance.read.own')) return null;
     try {
       const res = await fetchTodayAttendance();
+      if (res && typeof res === 'object') {
+        const { data: _record, ...rest } = res;
+        setMeta(rest);
+      }
       const payload = res?.success ? (res.data || null) : (res?.data || null);
       if (payload) {
         setToday(payload);
@@ -117,12 +124,15 @@ export function useSelfPunch() {
   const loginTime = today?.loginTime || today?.punchIn || null;
   const logoutTime = today?.logoutTime || today?.punchOut || null;
   const isCheckedIn = Boolean(loginTime && !logoutTime);
-  const isFieldStaff = Boolean(
-    today?.isFieldStaff || String(today?.workMode || '').toUpperCase() === 'FIELD'
-  );
+  const workMode = String(meta?.workMode || today?.workMode || 'OFFICE').toUpperCase();
+  const isFieldStaff = Boolean(meta?.isFieldStaff || today?.isFieldStaff || workMode === 'FIELD');
+  const isFieldGps = Boolean(meta?.isFieldGps || workMode === 'FIELD_GPS');
   const attendanceMode = String(
-    today?.attendanceMode || today?.mode || ''
+    meta?.attendanceMode || today?.attendanceMode || today?.mode || ''
   ).toUpperCase();
+  const punchSecurity = meta?.punchSecurity || null;
+  const selfieRequired = Boolean(punchSecurity?.selfieRequired);
+  const deviceStatus = punchSecurity?.deviceStatus || null;
 
   useEffect(() => {
     if (!isCheckedIn) return undefined;
@@ -132,13 +142,18 @@ export function useSelfPunch() {
 
   useEffect(() => {
     if (isFieldStaff) setDisabledReason(FIELD_MESSAGE);
-    else if (attendanceMode === 'MANUAL') setDisabledReason(MANUAL_MESSAGE);
+    else if (!isFieldGps && attendanceMode === 'MANUAL') setDisabledReason(MANUAL_MESSAGE);
+    else if (deviceStatus === 'PENDING') {
+      setDisabledReason('This device is waiting for HR approval. You can punch from it once HR approves.');
+    } else if (deviceStatus === 'REJECTED' || deviceStatus === 'REVOKED') {
+      setDisabledReason('This device is not allowed for punching. Use your registered device or contact HR.');
+    }
     else if (isCheckedIn && !canPunchOut) {
       setDisabledReason('Your role does not include marking attendance.');
     } else if (!isCheckedIn && !canPunchIn) {
       setDisabledReason('Your role does not include marking attendance.');
     } else setDisabledReason(null);
-  }, [isFieldStaff, attendanceMode, isCheckedIn, canPunchIn, canPunchOut]);
+  }, [isFieldStaff, isFieldGps, attendanceMode, deviceStatus, isCheckedIn, canPunchIn, canPunchOut]);
 
   const status = !loginTime
     ? 'not_checked_in'
@@ -153,20 +168,36 @@ export function useSelfPunch() {
     [today, tick]
   );
 
-  const punch = useCallback(async () => {
+  const punch = useCallback(async (options = {}) => {
+    const selfie = typeof options?.selfie === 'string' ? options.selfie : null;
     if (disabledReason) {
       setMessage({ type: 'warning', text: disabledReason });
       return null;
     }
+    // Ask the screen to take a selfie first; it calls punch({ selfie }) back.
+    if (selfieRequired && !selfie) {
+      setNeedsSelfie(true);
+      return null;
+    }
+    setNeedsSelfie(false);
     setLoading(true);
     setMessage(null);
+    let geoError = null;
     try {
       const mode = attendanceMode || 'GEOFENCE';
       let coords = null;
-      if (mode !== 'STATIC_IP' && mode !== 'NONE' && navigator.geolocation) {
+      // Field staff always send GPS. Office Wi-Fi-only staff are not asked for it.
+      const needsLocation = isFieldGps || mode !== 'STATIC_IP';
+      if (needsLocation && !navigator.geolocation) geoError = { code: 2 };
+      if (needsLocation && navigator.geolocation) {
         try {
+          // Phones can take a few seconds to get a GPS fix.
           const position = await new Promise((resolve, reject) =>
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 })
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              timeout: 15000,
+              enableHighAccuracy: true,
+              maximumAge: 60000,
+            })
           );
           coords = {
             latitude: position.coords.latitude,
@@ -174,14 +205,15 @@ export function useSelfPunch() {
             accuracy: position.coords.accuracy,
           };
         } catch (error) {
+          geoError = error;
           console.warn('Geolocation fallback used:', error?.message);
         }
       }
 
       const willPunchOut = isCheckedIn;
       const result = willPunchOut
-        ? await punchOutUser(coords || {})
-        : await punchInUser(coords || {});
+        ? await punchOutUser(coords || {}, { selfie })
+        : await punchInUser(coords || {}, { selfie });
       const text =
         result?.message ||
         (mode === 'STATIC_IP' && !willPunchOut
@@ -194,12 +226,22 @@ export function useSelfPunch() {
       await load();
       return result;
     } catch (error) {
-      setMessage({ type: 'danger', text: formatAttendanceError(error) });
+      const raw = formatAttendanceError(error);
+      // Explain a missing location in plain words instead of the server's latitude/longitude error.
+      const locationProblem = geoError && /latitude|longitude|location/i.test(String(raw));
+      const text = !locationProblem
+        ? raw
+        : geoError.code === 1
+          ? 'Location is blocked. Allow location for this site in your browser settings, then try again.'
+          : 'Could not get your location. Turn on GPS (Location) on your phone and try again.';
+      setMessage({ type: 'danger', text });
       return null;
     } finally {
       setLoading(false);
     }
-  }, [attendanceMode, disabledReason, isCheckedIn, load]);
+  }, [attendanceMode, disabledReason, isCheckedIn, isFieldGps, selfieRequired, load]);
+
+  const cancelSelfie = useCallback(() => setNeedsSelfie(false), []);
 
   return {
     today,
@@ -213,7 +255,12 @@ export function useSelfPunch() {
     disabledReason,
     refresh: load,
     isFieldStaff,
+    isFieldGps,
     attendanceMode,
+    punchSecurity,
+    selfieRequired,
+    needsSelfie,
+    cancelSelfie,
   };
 }
 

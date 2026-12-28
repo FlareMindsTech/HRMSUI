@@ -18,12 +18,14 @@ import Button from '../../Components/Common/Button';
 import FeedbackAlert from '../../Components/Common/FeedbackAlert';
 import LoadingSpinner from '../../Components/Common/LoadingSpinner';
 import {
+  getBillingSummary,
   getPlatformAuditLogs,
   getPlatformConfig,
   getPlatformOverview,
   updatePlatformConfig,
 } from '../../services/platformService';
 import { useSocket } from '../../context/SocketContext';
+import { ColumnChart } from '../../Components/Charts/MisCharts';
 import './PlatformDashboard.css';
 
 const DEFAULT_OVERVIEW = {
@@ -49,7 +51,7 @@ const DEFAULT_OVERVIEW = {
   systemHealth: null,
 };
 
-const PLAN_COLORS = ['#B08A3E', '#2563EB', '#16A34A', '#7C3AED', '#0D9488', '#D97706'];
+const PLAN_COLORS = ['#0F766E', '#0EA5E9', '#F59E0B', '#8B5CF6', '#EC4899', '#64748B'];
 
 const STATUS_META = [
   { key: 'ACTIVE', label: 'Active', tone: 'is-success' },
@@ -72,6 +74,8 @@ const formatDateTime = (value) => {
   });
 };
 
+const formatInr = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+
 const formatUptime = (seconds) => {
   const total = Number(seconds) || 0;
   const days = Math.floor(total / 86400);
@@ -89,8 +93,6 @@ const actionLabel = (action = '') =>
     .replace(/\b\w/g, (char) => char.toUpperCase());
 
 function GrowthAnalyticsChart({ series = [] }) {
-  const [hoveredIdx, setHoveredIdx] = useState(null);
-
   if (!Array.isArray(series) || series.length === 0) {
     return (
       <div className="platform-chart-empty">
@@ -98,166 +100,29 @@ function GrowthAnalyticsChart({ series = [] }) {
       </div>
     );
   }
-
-  const width = 560;
-  const height = 225;
-  const padLeft = 36;
-  const padRight = 18;
-  const padTop = 18;
-  const padBottom = 34;
-  const plotW = width - padLeft - padRight;
-  const plotH = height - padTop - padBottom;
-
-  const maxOrgs = Math.max(1, ...series.map((d) => Number(d.organizationsCount) || 0));
-  const maxUsers = Math.max(1, ...series.map((d) => Number(d.usersCount) || 0));
-  const yMax = Math.max(4, Math.ceil(Math.max(maxOrgs, maxUsers) / 4) * 4);
-  const slotW = plotW / series.length;
-  const barW = Math.min(20, Math.max(10, slotW * 0.24));
-
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
-    value: Math.round(yMax * ratio),
-    y: padTop + plotH - ratio * plotH,
-  }));
-
-  const activePoint = hoveredIdx !== null ? series[hoveredIdx] : null;
-
+  const shortMonth = (item) => String(item.month || '').split(' ')[0] || item.month;
+  // Separate charts: users run in the tens while organizations run in ones,
+  // so one shared scale would hide the organizations bars.
   return (
-    <div className="platform-chart-wrap">
-      <div className="platform-chart-legend-row">
-        <div className="platform-chart-legends">
-          <span className="platform-legend-item">
-            <span className="platform-legend-dot is-brand" />
-            New Organizations
-          </span>
-          <span className="platform-legend-item">
-            <span className="platform-legend-dot is-blue" />
-            New Tenant Users
-          </span>
-        </div>
-        {activePoint ? (
-          <div className="platform-chart-hover-pill">
-            <strong>{activePoint.month}:</strong> {activePoint.organizationsCount} orgs ·{' '}
-            {activePoint.usersCount} users
-          </div>
-        ) : (
-          <div className="platform-chart-hover-pill is-muted">Hover a month for totals</div>
-        )}
+    <div className="platform-growth-pair">
+      <div>
+        <div className="platform-growth-label">New organizations</div>
+        <ColumnChart
+          height={170}
+          color="#0F766E"
+          emptyText="No new organizations in the last 6 months."
+          items={series.map((item) => ({ label: shortMonth(item), value: Number(item.organizationsCount) || 0 }))}
+        />
       </div>
-
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="platform-growth-svg"
-        role="img"
-        aria-label="Organizations and user growth over the last 6 months"
-      >
-        {yTicks.map((tick) => (
-          <g key={tick.value}>
-            <line
-              x1={padLeft}
-              y1={tick.y}
-              x2={width - padRight}
-              y2={tick.y}
-              stroke="#E2E8F0"
-              strokeDasharray="3 3"
-              strokeWidth="1"
-            />
-            <text
-              x={padLeft - 8}
-              y={tick.y + 4}
-              textAnchor="end"
-              fontSize="10.5"
-              fill="#94A3B8"
-            >
-              {tick.value}
-            </text>
-          </g>
-        ))}
-
-        {series.map((item, idx) => {
-          const cx = padLeft + idx * slotW + slotW / 2;
-          const orgVal = Number(item.organizationsCount) || 0;
-          const userVal = Number(item.usersCount) || 0;
-          const orgH = Math.max(orgVal > 0 ? 4 : 0, (orgVal / yMax) * plotH);
-          const userH = Math.max(userVal > 0 ? 4 : 0, (userVal / yMax) * plotH);
-          const isHovered = hoveredIdx === idx;
-          const shortMonth = String(item.month || '').split(' ')[0] || item.month;
-
-          return (
-            <g
-              key={item.monthKey || item.month}
-              onMouseEnter={() => setHoveredIdx(idx)}
-              onMouseLeave={() => setHoveredIdx(null)}
-              style={{ cursor: 'pointer' }}
-            >
-              {isHovered && (
-                <rect
-                  x={padLeft + idx * slotW + 4}
-                  y={padTop}
-                  width={Math.max(slotW - 8, 12)}
-                  height={plotH}
-                  rx="8"
-                  fill="#F8FAFC"
-                />
-              )}
-
-              <rect
-                x={cx - barW - 3}
-                y={padTop + plotH - orgH}
-                width={barW}
-                height={orgH}
-                rx="4"
-                fill="#B08A3E"
-                opacity={hoveredIdx === null || isHovered ? 1 : 0.65}
-              />
-              {orgVal > 0 && (
-                <text
-                  x={cx - barW / 2 - 3}
-                  y={padTop + plotH - orgH - 5}
-                  textAnchor="middle"
-                  fontSize="10"
-                  fontWeight="700"
-                  fill="#8C6B29"
-                >
-                  {orgVal}
-                </text>
-              )}
-
-              <rect
-                x={cx + 3}
-                y={padTop + plotH - userH}
-                width={barW}
-                height={userH}
-                rx="4"
-                fill="#2563EB"
-                opacity={hoveredIdx === null || isHovered ? 1 : 0.65}
-              />
-              {userVal > 0 && (
-                <text
-                  x={cx + barW / 2 + 3}
-                  y={padTop + plotH - userH - 5}
-                  textAnchor="middle"
-                  fontSize="10"
-                  fontWeight="700"
-                  fill="#1D4ED8"
-                >
-                  {userVal}
-                </text>
-              )}
-
-              <text
-                x={cx}
-                y={height - 10}
-                textAnchor="middle"
-                fontSize="11"
-                fontWeight={isHovered ? '700' : '500'}
-                fill={isHovered ? '#0F172A' : '#64748B'}
-              >
-                {shortMonth}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+      <div>
+        <div className="platform-growth-label">New tenant users</div>
+        <ColumnChart
+          height={170}
+          color="#0EA5E9"
+          emptyText="No new users in the last 6 months."
+          items={series.map((item) => ({ label: shortMonth(item), value: Number(item.usersCount) || 0 }))}
+        />
+      </div>
     </div>
   );
 }
@@ -364,6 +229,7 @@ export default function PlatformDashboard() {
   const [overview, setOverview] = useState(DEFAULT_OVERVIEW);
   const [config, setConfig] = useState({ billingMode: 'FREE_BETA' });
   const [auditLogs, setAuditLogs] = useState([]);
+  const [billing, setBilling] = useState(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [auditLoading, setAuditLoading] = useState(true);
   const [configSaving, setConfigSaving] = useState(false);
@@ -404,11 +270,20 @@ export default function PlatformDashboard() {
     }
   }, []);
 
+  const loadBilling = useCallback(async () => {
+    try {
+      setBilling(await getBillingSummary());
+    } catch {
+      setBilling(null);
+    }
+  }, []);
+
   useEffect(() => {
     loadOverview();
     loadConfig();
     loadAuditLogs();
-  }, [loadOverview, loadConfig, loadAuditLogs]);
+    loadBilling();
+  }, [loadOverview, loadConfig, loadAuditLogs, loadBilling]);
 
   // Live platform counters: tenant lifecycle changes are broadcast to the
   // zero-PII platform room, so the overview can refresh without polling.
@@ -427,6 +302,7 @@ export default function PlatformDashboard() {
     loadOverview();
     loadConfig();
     loadAuditLogs();
+    loadBilling();
   };
 
   const handleToggleBillingMode = async () => {
@@ -499,7 +375,7 @@ export default function PlatformDashboard() {
         key: 'branches',
         label: 'Active Branches',
         value: overview.totalBranchesCount ?? 0,
-        meta: `${overview.activePlans ?? 0} active plans`,
+        meta: 'Across all tenants',
         icon: MdAccountTree,
         tone: 'brand',
       },
@@ -762,6 +638,51 @@ export default function PlatformDashboard() {
           </div>
         </Col>
       </Row>
+
+      {billing && (
+        <div className="platform-card mb-3">
+          <div className="platform-card-head">
+            <div>
+              <h2 className="platform-card-title">Billing</h2>
+              <p className="platform-card-subtitle">Payments you recorded, and subscriptions ending in the next 14 days.</p>
+            </div>
+          </div>
+          <div className="platform-billing-body">
+            <div className="platform-billing-totals">
+              <div>
+                <span>Received this month</span>
+                <b>{formatInr(billing.thisMonth.total)}</b>
+                <em>{billing.thisMonth.count} payment{billing.thisMonth.count === 1 ? '' : 's'}</em>
+              </div>
+              <div>
+                <span>This financial year</span>
+                <b>{formatInr(billing.thisFinancialYear.total)}</b>
+                <em>{billing.thisFinancialYear.count} payment{billing.thisFinancialYear.count === 1 ? '' : 's'}</em>
+              </div>
+            </div>
+            <div className="platform-billing-due">
+              <div className="platform-billing-due-title">Ending soon</div>
+              {billing.dueSoon.length === 0 ? (
+                <div className="platform-empty-note">No subscriptions end in the next 14 days.</div>
+              ) : (
+                billing.dueSoon.map((row) => (
+                  <Link key={row.organizationId} to={`/platform/organizations/${row.organizationId}`} className="platform-billing-due-row">
+                    <span>{row.organizationName}</span>
+                    <span className={row.daysLeft < 0 ? 'is-overdue' : row.daysLeft <= 3 ? 'is-soon' : ''}>
+                      {row.daysLeft < 0
+                        ? `Ended ${Math.abs(row.daysLeft)} day${Math.abs(row.daysLeft) === 1 ? '' : 's'} ago`
+                        : row.daysLeft === 0
+                        ? 'Ends today'
+                        : `${row.daysLeft} day${row.daysLeft === 1 ? '' : 's'} left`}{' '}
+                      · {row.status === 'TRIAL' ? 'Trial' : 'Paid plan'}
+                    </span>
+                  </Link>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="platform-card">
         <div className="platform-card-head">

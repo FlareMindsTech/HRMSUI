@@ -27,6 +27,7 @@ import {
 } from '../../redux/slices/authSlice';
 import { buildAccessContext, canAccessPath, canSelfPunch } from '../../config/accessRules';
 import { useSelfPunch } from '../../hooks/useSelfPunch';
+import SelfieCaptureModal from '../Attendance/SelfieCaptureModal';
 import { useBranch } from '../../context/BranchContext';
 import { resolveMediaUrl } from '../../config/brand';
 import './ProfileDrawer.css';
@@ -78,6 +79,8 @@ function DrawerPunchCard({ onClose }) {
     message,
     disabledReason,
     attendanceMode,
+    needsSelfie,
+    cancelSelfie,
   } = useSelfPunch();
   const [notice, setNotice] = useState(null);
 
@@ -167,6 +170,13 @@ function DrawerPunchCard({ onClose }) {
               </>
             )}
           </button>
+          <SelfieCaptureModal
+            show={needsSelfie}
+            busy={loading}
+            punchLabel={isCheckedIn ? 'Punch out' : 'Punch in'}
+            onCancel={cancelSelfie}
+            onCapture={(selfie) => punch({ selfie })}
+          />
           {notice?.text && (
             <div className={`th-profile-drawer-punch-notice is-${notice.type || 'info'}`}>
               {notice.text}

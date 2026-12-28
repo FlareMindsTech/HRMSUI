@@ -1,0 +1,40 @@
+.selfie-capture {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.selfie-capture-frame {
+  width: 100%;
+  max-width: 280px;
+  aspect-ratio: 3 / 4;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0F172A;
+}
+.selfie-capture-frame video,
+.selfie-capture-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.selfie-capture-frame img { transform: none; }
+.selfie-capture-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary, #64748B);
+  text-align: center;
+}
+.selfie-capture-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--primary, #0F766E);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 6px;
+  cursor: pointer;
+}

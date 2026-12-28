@@ -1088,3 +1088,44 @@
 .att-roster-table th { white-space: nowrap; }
 .att-roster-table td, .att-roster-table th { padding-left: 10px; padding-right: 10px; }
 .att-roster-table .badge { white-space: nowrap; }
+
+.att-self-punch-btn {
+  width: 100%;
+  border: none;
+  border-radius: 12px;
+  padding: 14px 16px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.att-self-punch-btn.is-in { background: #0F172A; color: #A7F3D0; }
+.att-self-punch-btn.is-out { background: #D97706; color: #FFFFFF; }
+.att-self-punch-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+@media (min-width: 768px) { .att-self-punch-btn { width: auto; min-width: 200px; } }
+
+.att-punch-place {
+  border: 1px solid var(--border-color, #E2E8F0);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.att-punch-place-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
+.att-punch-place-map { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 12.5px; }
+.att-punch-place-selfie img {
+  display: block;
+  margin-top: 8px;
+  width: 96px;
+  height: 128px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.att-punch-place-selfie--loading {
+  display: block;
+  margin-top: 8px;
+  width: 96px;
+  height: 128px;
+  border-radius: 8px;
+  background: var(--surface-muted, #F1F5F9);
+}

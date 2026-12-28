@@ -380,6 +380,9 @@ const NAV_RULES = {
   '/attendance?tab=regularization': {
     anyPermissions: ['attendance.read.own', 'attendance.regularize.apply', 'attendance.modify'],
   },
+  '/attendance?tab=devices': {
+    anyPermissions: ['attendance.modify'],
+  },
   '/attendance?tab=overtime': {
     anyPermissions: ['attendance.read.team', 'attendance.overtime.view', 'attendance.read.own'],
   },

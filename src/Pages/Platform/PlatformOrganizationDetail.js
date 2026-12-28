@@ -22,6 +22,7 @@ import {
   getPlatformPlans,
   updatePlatformOrganizationSubscription,
 } from '../../services/platformService';
+import OrgPaymentsCard from '../../Components/Platform/OrgPaymentsCard';
 import './PlatformDashboard.css';
 
 const STATUS_MAP = {
@@ -531,6 +532,12 @@ export default function PlatformOrganizationDetail() {
           </div>
         </Col>
       </Row>
+
+      <OrgPaymentsCard
+        organizationId={id}
+        organizationName={organization?.organizationName || ''}
+        onChanged={loadDetail}
+      />
 
       <div className="platform-card">
         <div className="platform-card-head">

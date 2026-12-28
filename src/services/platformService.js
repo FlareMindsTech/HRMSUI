@@ -176,6 +176,36 @@ export const extendPlatformSubscription = async (id, days) => {
   return res.data;
 };
 
+export const getOrganizationPayments = async (id) => {
+  const res = await apiFetch(`/platform/organizations/${id}/payments`, { method: "GET" });
+  if (!res.ok) throw apiError(res, "Failed to load payments.");
+  return res.data?.data || res.data;
+};
+
+export const recordOrganizationPayment = async (id, payload) => {
+  const res = await apiFetch(`/platform/organizations/${id}/payments`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw apiError(res, "Failed to record the payment.");
+  return res.data;
+};
+
+export const voidOrganizationPayment = async (paymentId, reason) => {
+  const res = await apiFetch(`/platform/payments/${paymentId}/void`, {
+    method: "PATCH",
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.ok) throw apiError(res, "Failed to void the payment.");
+  return res.data;
+};
+
+export const getBillingSummary = async () => {
+  const res = await apiFetch("/platform/billing/summary", { method: "GET" });
+  if (!res.ok) throw apiError(res, "Failed to load billing summary.");
+  return res.data?.data || res.data;
+};
+
 const platformService = {
   getPlatformDashboard,
   getPlatformOverview,

@@ -49,7 +49,8 @@ import {
   fetchRegularizationRequests,
   submitRegularizationRequest,
   reviewRegularizationRequest,
-  fetchMyTeamAttendance
+  fetchMyTeamAttendance,
+  fetchPunchSelfieObjectUrl
 } from '../../Api/Attendance/attendance';
 import { fetchBranchesDropdown } from '../../services/organizationService';
 import {
@@ -61,6 +62,8 @@ import { formatTime, formatFullDate, formatShortDate } from '../../utils/dateFor
 import { getCurrentCoordinates } from '../../utils/geolocation';
 import OptionalHolidays from './OptionalHolidays';
 import { useSelfPunch, formatWorkingMinutes, sessionMinutes } from '../../hooks/useSelfPunch';
+import SelfieCaptureModal from '../../Components/Attendance/SelfieCaptureModal';
+import PunchDevicesPanel from '../../Components/Attendance/PunchDevicesPanel';
 import './Attendance.css';
 
 // ── Calendar Helper Utilities ──
@@ -275,41 +278,95 @@ function AttendanceCalendar({ monthlyRecords, month, year, onMonthChange, onDayC
 }
 
 // ── Location Verification Modal ──
+const hasCoords = (loc) =>
+  loc && Number.isFinite(Number(loc.latitude)) && Number.isFinite(Number(loc.longitude)) &&
+  !(Number(loc.latitude) === 0 && Number(loc.longitude) === 0);
+
+const mapLink = (loc) =>
+  `https://www.google.com/maps?q=${Number(loc.latitude).toFixed(6)},${Number(loc.longitude).toFixed(6)}`;
+
+// Punch selfies are private: load them with the session token, never as a
+// public link, and free the object URL when the modal closes.
+function PunchSelfie({ attendanceId, kind, label }) {
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let objectUrl = '';
+    let alive = true;
+    setSrc('');
+    setFailed(false);
+    fetchPunchSelfieObjectUrl(attendanceId, kind)
+      .then((url) => {
+        objectUrl = url;
+        if (alive) setSrc(url);
+        else URL.revokeObjectURL(url);
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [attendanceId, kind]);
+  if (failed) return <div className="extra-small text-muted">Photo could not be loaded.</div>;
+  if (!src) return <div className="att-punch-place-selfie att-punch-place-selfie--loading" aria-label="Loading photo" />;
+  return (
+    <a href={src} target="_blank" rel="noopener noreferrer" className="att-punch-place-selfie">
+      <img src={src} alt={`${label} selfie`} />
+    </a>
+  );
+}
+
+function PunchPlace({ label, time, loc, selfieUrl, attendanceId, kind }) {
+  return (
+    <div className="att-punch-place">
+      <div className="att-punch-place-head">
+        <span className="fw-semibold">{label}</span>
+        <span className="text-muted">{time ? formatTime(time) : '—'}</span>
+      </div>
+      {hasCoords(loc) ? (
+        <a className="att-punch-place-map" href={mapLink(loc)} target="_blank" rel="noopener noreferrer">
+          <FaMapMarkerAlt size={11} /> Open on map
+          {Number(loc.accuracy) > 0 ? <span className="text-muted"> (within {Math.round(Number(loc.accuracy))} m)</span> : null}
+        </a>
+      ) : (
+        <div className="extra-small text-muted">No GPS location recorded</div>
+      )}
+      {selfieUrl && attendanceId ? (
+        <PunchSelfie attendanceId={attendanceId} kind={kind} label={label} />
+      ) : null}
+    </div>
+  );
+}
+
 function LocationModal({ show, onHide, record }) {
   if (!record) return null;
-  const loc = record.locationId || record.punchInLocation || record.lastKnownLocation;
+  const isField = String(record.locationType || '').toUpperCase() === 'FIELD';
   const isGeofenceInside = record.lastKnownLocation?.isInsideGeofence !== false;
-  const distance = record.lastKnownLocation?.distanceFromOffice || 0;
+  const distance = Number(record.lastKnownLocation?.distanceFromOffice) || 0;
+  const inLoc = hasCoords(record.punchInLocation) ? record.punchInLocation : record.workingSessions?.[0]?.startLocation;
+  const outLoc = record.punchOutLocation;
 
   return (
     <Modal show={show} onHide={onHide} centered size="sm">
       <Modal.Header className="border-0 pb-0">
         <Modal.Title className="h6 fw-bold d-flex align-items-center gap-2">
-          <FaMapMarkerAlt className="text-primary" /> Location Verification Details
+          <FaMapMarkerAlt className="text-primary" /> Punch location
         </Modal.Title>
       </Modal.Header>
       <Modal.Body className="p-3">
-        <div className="p-3 bg-light rounded-3 mb-3 border">
-          <div className="d-flex justify-content-between align-items-center mb-2">
-            <span className="fw-bold text-dark">{record.locationType || 'Office'}</span>
-            <Badge bg={isGeofenceInside ? 'success' : 'warning'} className="rounded-pill px-2.5 py-1">
-              {isGeofenceInside ? 'Inside Geofence' : 'Outside Geofence'}
+        <div className="d-flex justify-content-between align-items-center mb-2">
+          <span className="fw-bold text-dark">{isField ? 'Field' : (record.locationType || 'Office')}</span>
+          {!isField && (
+            <Badge bg={isGeofenceInside ? 'success' : 'warning'} className="rounded-pill px-2 py-1">
+              {isGeofenceInside ? 'Inside office area' : `Outside office area${distance ? ` (${distance} m)` : ''}`}
             </Badge>
-          </div>
-          <div className="small text-muted mb-1">
-            <strong>Location Name:</strong> {loc?.locationName || loc?.address || 'Main Office Location'}
-          </div>
-          <div className="small text-muted mb-1">
-            <strong>Coordinates:</strong> {loc?.latitude ? `${loc.latitude.toFixed(4)}, ${loc.longitude?.toFixed(4)}` : 'Captured via GPS'}
-          </div>
-          <div className="small text-muted mb-1">
-            <strong>Distance from office:</strong> {distance ? `${distance} meters` : 'Within perimeter (0-50m)'}
-          </div>
-          <div className="small text-muted">
-            <strong>Captured At:</strong> {record.loginTime ? formatTime(record.loginTime) : 'N/A'}
-          </div>
+          )}
         </div>
-        <div className="text-end">
+        <PunchPlace label="Punch in" time={record.loginTime} loc={inLoc} selfieUrl={record.punchInSelfieUrl} attendanceId={record._id} kind="in" />
+        {record.logoutTime ? (
+          <PunchPlace label="Punch out" time={record.logoutTime} loc={outLoc} selfieUrl={record.punchOutSelfieUrl} attendanceId={record._id} kind="out" />
+        ) : null}
+        <div className="text-end mt-2">
           <Button variant="secondary" size="sm" onClick={onHide}>Close</Button>
         </div>
       </Modal.Body>
@@ -367,6 +424,13 @@ function Attendance() {
     message: punchMessage,
     refresh: refreshToday,
     workingMinutes: selfWorkingMinutes,
+    punch: doSelfPunch,
+    status: selfPunchStatus,
+    needsSelfie: selfPunchNeedsSelfie,
+    cancelSelfie: cancelSelfPunchSelfie,
+    isFieldGps: selfIsFieldGps,
+    loading: selfPunchLoading,
+    disabledReason: selfPunchDisabledReason,
   } = useSelfPunch();
   const canPunch = canPunchIn || canPunchOut;
   const canReadOwn = Boolean(hasPermission && hasPermission('attendance.read.own'));
@@ -396,6 +460,8 @@ function Attendance() {
         return canReadOwn || canRegularize || canManualEntry;
       case 'audit':
         return canViewAudit;
+      case 'devices':
+        return canManualEntry;
       case 'optional-holidays':
       case 'holiday_list':
         return canReadOwn || canReadTeam;
@@ -1724,6 +1790,8 @@ function Attendance() {
       {/* ── TAB CONTENT: OPTIONAL HOLIDAYS (ALL ROLES — EMPLOYEE SELF-SERVICE) ── */}
       {(activeTab === 'optional-holidays' || activeTab === 'holiday_list') && <OptionalHolidays />}
 
+      {activeTab === 'devices' && canManualEntry && <PunchDevicesPanel />}
+
 
 
       {/* ── TAB CONTENT 9: MY TODAY / MY CALENDAR (EMPLOYEE & INTERN / PM) ── */}
@@ -1780,9 +1848,35 @@ function Attendance() {
                     </p>
                   </div>
                 ) : (canPunchIn || canPunchOut) ? (
-                  // Punching lives in the profile menu and the Dashboard; this page shows the day.
-                  <div className="extra-small text-muted mb-3">
-                    Punch in and out from your profile menu (top right) or the Dashboard.
+                  <div className="mb-3">
+                    <button
+                      type="button"
+                      className={`att-self-punch-btn ${selfPunchStatus === 'checked_in' ? 'is-out' : 'is-in'}`}
+                      onClick={doSelfPunch}
+                      disabled={
+                        selfPunchLoading ||
+                        Boolean(selfPunchDisabledReason) ||
+                        (selfPunchStatus === 'checked_in' ? !canPunchOut : !canPunchIn)
+                      }
+                      title={selfPunchDisabledReason || undefined}
+                    >
+                      {selfPunchLoading ? 'Working...' : selfPunchStatus === 'checked_in' ? 'Punch out' : 'Punch in'}
+                    </button>
+                    {selfPunchDisabledReason && (
+                      <div className="extra-small text-muted mt-2">{selfPunchDisabledReason}</div>
+                    )}
+                    {!selfPunchDisabledReason && selfIsFieldGps && (
+                      <div className="extra-small text-muted mt-2">
+                        Field punch: your location is saved with each punch. Keep GPS on.
+                      </div>
+                    )}
+                    <SelfieCaptureModal
+                      show={selfPunchNeedsSelfie}
+                      busy={selfPunchLoading}
+                      punchLabel={selfPunchStatus === 'checked_in' ? 'Punch out' : 'Punch in'}
+                      onCancel={cancelSelfPunchSelfie}
+                      onCapture={(selfie) => doSelfPunch({ selfie })}
+                    />
                   </div>
                 ) : (
                   <div className="extra-small text-muted mb-3">Punch actions are not available for your role.</div>
@@ -1828,7 +1922,7 @@ function Attendance() {
                       <div className="d-flex align-items-center gap-2">
                         <div className="badge rounded-circle bg-secondary p-1"><FaCheck size={10} /></div>
                         <div>
-                          <strong>{formatTime(todayRecord.logoutTime)}</strong> — Punch Out ({todayRecord.logoutType || 'Manual'})
+                          <strong>{formatTime(todayRecord.logoutTime)}</strong> — {String(todayRecord.logoutType || '').toUpperCase() === 'AUTO' ? 'Punch Out (auto-closed by system)' : 'Punch Out'}
                         </div>
                       </div>
                     ) : (
