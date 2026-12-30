@@ -147,7 +147,10 @@ export function SocketProvider({ children }) {
       path: socketConfig.path,
       auth: { token },
       withCredentials: true,
+      // Websocket first; if a proxy blocks the upgrade, fall back to polling
+      // instead of staying offline.
       transports: ['websocket', 'polling'],
+      tryAllTransports: true,
       reconnection: true,
     });
 

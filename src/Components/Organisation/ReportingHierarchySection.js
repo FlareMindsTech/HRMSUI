@@ -267,7 +267,7 @@ function HierarchyTreeNode({
 
   const fullName = node.name || `${node.firstName || ""} ${node.lastName || ""}`.trim() || "Employee";
   const count = hasChildren ? node.children.length : 0;
-  const tag = isExecutive && !hasChildren
+  const tag = isExecutive && !hasChildren && !isOwnerEntity(node)
     ? { cls: "rh-tag-warn", label: "No manager" }
     : node.isPrimary === false
     ? { cls: "rh-tag-soft", label: "Functional lead" }
