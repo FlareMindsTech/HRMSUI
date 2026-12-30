@@ -167,7 +167,7 @@ function DrawerPunchCard({ onClose }) {
             ) : (
               <>
                 <PunchIcon size={16} aria-hidden="true" />
-                {isCheckedIn ? 'Punch out' : 'Punch in'}
+                {isCheckedIn ? 'Punch out' : status === 'checked_out' ? 'Punch in again' : 'Punch in'}
               </>
             )}
           </button>

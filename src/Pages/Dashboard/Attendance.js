@@ -1860,7 +1860,7 @@ function Attendance() {
                       }
                       title={selfPunchDisabledReason || undefined}
                     >
-                      {selfPunchLoading ? 'Working...' : selfPunchStatus === 'checked_in' ? 'Punch out' : 'Punch in'}
+                      {selfPunchLoading ? 'Working...' : selfPunchStatus === 'checked_in' ? 'Punch out' : selfPunchStatus === 'checked_out' ? 'Punch in again' : 'Punch in'}
                     </button>
                     {selfPunchDisabledReason && (
                       <div className="extra-small text-muted mt-2">{selfPunchDisabledReason}</div>
