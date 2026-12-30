@@ -39,6 +39,9 @@ function ProfilePhoto({ user, name }) {
     }
   }, [alert]);
   const photo = pick(user?.avatarUrl, user?.profilePic, user?.profileImage, user?.avatar, user?.photoUrl);
+  // A stored URL can still fail to load (e.g. a storage/CDN mismatch); fall back to initials.
+  const [failedSrc, setFailedSrc] = useState(null);
+  const showPhoto = Boolean(photo) && failedSrc !== photo;
   const initials = (name || "?").split(" ").filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
 
   const handleFile = async (event) => {
@@ -74,8 +77,12 @@ function ProfilePhoto({ user, name }) {
 
   return (
     <div className="my-id-photo-wrap">
-      <div className="my-account-photo my-id-photo" aria-hidden={!photo}>
-        {photo ? <img src={photo} alt="Your profile" /> : <span>{initials}</span>}
+      <div className="my-account-photo my-id-photo" aria-hidden={!showPhoto}>
+        {showPhoto ? (
+          <img src={photo} alt="Your profile" onError={() => setFailedSrc(photo)} />
+        ) : (
+          <span>{initials}</span>
+        )}
       </div>
       <input
         ref={inputRef}

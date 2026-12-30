@@ -1115,3 +1115,17 @@
 .th-topnav-org-logo { width: 100%; height: 100%; object-fit: contain; display: block; }
 .th-topnav-org-initials { font-size: 12px; font-weight: 700; color: #0f172a; }
 .th-topnav-brand-link .th-topnav-brand-title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+
+/* Phones: the bell sits mid-bar, so a panel anchored to its right edge ran
+   off the left of the screen. Pin it across the viewport under the top bar. */
+@media (max-width: 576px) {
+  .th-notification-panel {
+    position: fixed;
+    top: 66px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: calc(100vh - 82px);
+    overflow-y: auto;
+  }
+}

@@ -25,6 +25,8 @@ import {
 } from "react-icons/fa";
 import {
   updateOrganizationSettings,
+  fetchBranchesDropdown,
+  fetchBranchById,
 } from "../../services/organizationService";
 import {
   updateAttendanceSettings,
@@ -46,6 +48,47 @@ import ThemeCustomizationSection from "./ThemeCustomizationSection";
 import AttendanceVerificationMethodConfig from "../Attendance/AttendanceVerificationMethodConfig";
 import { getLegacyOfficeRuleNotice } from "../../utils/attendanceWorkType";
 import "./OrganizationSettingsSection.css";
+
+const BRANCH_MODE_LABELS = {
+  NONE: "No restriction (punch from anywhere)",
+  MANUAL: "Manual entry only",
+  BIOMETRIC: "Biometric machine",
+  GPS: "Office location (Geofence)",
+};
+
+// Branches that saved their own attendance rule. That rule wins over the
+// company rule, so it is listed on the company screen instead of staying hidden.
+const useBranchAttendanceOverrides = () => {
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await fetchBranchesDropdown();
+        const ids = (Array.isArray(list) ? list : []).map((b) => b?._id).filter(Boolean).slice(0, 25);
+        const results = await Promise.allSettled(ids.map((id) => fetchBranchById(id)));
+        if (cancelled) return;
+        setRows(
+          results
+            .filter((r) => r.status === "fulfilled")
+            .map((r) => r.value?.data || r.value || {})
+            .filter((b) => b && b.attendanceMode)
+            .map((b) => ({
+              id: b._id,
+              name: b.branchName || b.name || "Branch",
+              mode: String(b.attendanceMode).toUpperCase(),
+            }))
+        );
+      } catch {
+        if (!cancelled) setRows([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return rows;
+};
 
 export const VERIFICATION_OPTIONS = [
   {
@@ -84,6 +127,7 @@ export const VERIFICATION_OPTIONS = [
 ];
 
 function OrganizationSettingsSection({ onNavigateTab }) {
+  const branchAttendanceOverrides = useBranchAttendanceOverrides();
   const [searchParams] = useSearchParams();
   const authUser = useSelector(selectAuthUser);
   const isOwner = authUser?.priority === 1 || (authUser?.roleCode || authUser?.roleName || "").toUpperCase() === "OWNER";
@@ -774,6 +818,26 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                         <strong>{getLegacyOfficeRuleNotice(formData.attendanceMode)}</strong> is currently saved on this organization. Pick a new rule below to switch; your existing value stays unchanged until you save.
                       </div>
                     )}
+                    {(() => {
+                      const companyMode = String(formData.attendanceMode || "GEOFENCE").toUpperCase();
+                      const differing = branchAttendanceOverrides.filter((b) => {
+                        const mode = b.mode === "GPS" ? "GEOFENCE" : b.mode;
+                        return mode !== companyMode;
+                      });
+                      if (!differing.length) return null;
+                      return (
+                        <div className="alert alert-warning py-2 px-3 small mb-3" role="alert">
+                          <strong>Some branches use their own rule, so this company rule does not apply there:</strong>{" "}
+                          {differing
+                            .map((b) => {
+                              const opt = VERIFICATION_OPTIONS.find((o) => o.key === b.mode);
+                              return `${b.name} (${opt ? opt.title : BRANCH_MODE_LABELS[b.mode] || b.mode})`;
+                            })
+                            .join(", ")}
+                          . To change it, open <a href="/settings/branches?tab=attendance">Branch Settings</a> for that branch.
+                        </div>
+                      );
+                    })()}
                     <div className="verification-methods-grid">
                       {VERIFICATION_OPTIONS.filter((opt) => !opt.advanced || showAdvancedAttendance).map((opt) => {
                         const Icon = opt.icon;
