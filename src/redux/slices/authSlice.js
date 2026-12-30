@@ -235,13 +235,17 @@ export const register = createAsyncThunk(
 // Login thunk (POST /api/auth/login).
 export const login = createAsyncThunk(
   'auth/login',
-  async ({ identifier, password, organizationCode = '' }, { rejectWithValue }) => {
+  async ({ identifier, password, organizationCode = '', twoFactorChallengeId = '', twoFactorCode = '' }, { rejectWithValue }) => {
     try {
       // Purge any previous tenant session before writing new credentials.
       clearLocalSession();
       const payload = { identifier, email: identifier, password };
       const trimmedOrganizationCode = String(organizationCode || '').trim();
       if (trimmedOrganizationCode) payload.organizationCode = trimmedOrganizationCode;
+      if (twoFactorChallengeId && twoFactorCode) {
+        payload.twoFactorChallengeId = twoFactorChallengeId;
+        payload.twoFactorCode = String(twoFactorCode).replace(/\s+/g, '');
+      }
 
       const res = await apiFetch('/api/auth/login', {
         method: 'POST',
@@ -249,6 +253,14 @@ export const login = createAsyncThunk(
       });
       const data = res?.data || {};
       if (!res.ok || data.success === false || data.error) {
+        if (data.twoFactorRequired) {
+          return rejectWithValue({
+            twoFactorRequired: true,
+            challengeId: data.challengeId || twoFactorChallengeId,
+            emailHint: data.emailHint || '',
+            message: data.message || 'Enter the login code we emailed you.',
+          });
+        }
         if (data.requiresOrganizationCode) {
           return rejectWithValue({
             requiresOrganizationCode: true,

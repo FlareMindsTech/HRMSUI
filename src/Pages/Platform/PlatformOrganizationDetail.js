@@ -242,8 +242,14 @@ export default function PlatformOrganizationDetail() {
           </p>
         </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
-          <StatusBadge status={organization.status} map={STATUS_MAP} />
-          <StatusBadge status={organization.subscriptionStatus} map={STATUS_MAP} />
+          <span className="platform-head-status">
+            <span className="platform-head-status-label">Company</span>
+            <StatusBadge status={organization.status} map={STATUS_MAP} />
+          </span>
+          <span className="platform-head-status">
+            <span className="platform-head-status-label">Subscription</span>
+            <StatusBadge status={organization.subscriptionStatus} map={STATUS_MAP} />
+          </span>
           <Button variant="secondary" icon={MdRefresh} onClick={loadDetail} loading={loading}>
             Refresh
           </Button>

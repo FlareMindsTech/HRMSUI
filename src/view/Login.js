@@ -10,6 +10,7 @@ import {
   FiEyeOff,
   FiCheck,
   FiBriefcase,
+  FiShield,
 } from 'react-icons/fi';
 import { login, register, fetchAuth, selectAuthError } from '../redux/slices/authSlice';
 import { buildAccessContext, getFirstAccessiblePath } from '../config/accessRules';
@@ -68,6 +69,9 @@ const Login = ({ onLogin, initialMode }) => {
     rememberMe: true,
   });
   const [requiresOrganizationCode, setRequiresOrganizationCode] = useState(false);
+  // Super Admin second step: set after the password is accepted and a code is emailed.
+  const [twoFactor, setTwoFactor] = useState(null);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
   const [signinErrors, setSigninErrors] = useState({});
   const [signinTouched, setSigninTouched] = useState({});
   const [showSigninPass, setShowSigninPass] = useState(false);
@@ -274,6 +278,10 @@ const Login = ({ onLogin, initialMode }) => {
     setInfoMessage('');
 
     if (!validateSignin()) return;
+    if (twoFactor && !/^\d{6}$/.test(twoFactorCode.replace(/\s+/g, ''))) {
+      setGeneralError('Enter the 6-digit code from your email.');
+      return;
+    }
 
     setLoading(true);
 
@@ -283,11 +291,14 @@ const Login = ({ onLogin, initialMode }) => {
           identifier: signinForm.usernameOrEmail,
           password: signinForm.password,
           organizationCode: signinForm.organizationCode,
+          ...(twoFactor ? { twoFactorChallengeId: twoFactor.challengeId, twoFactorCode } : {}),
         })
       );
       if (login.fulfilled.match(result)) {
         setLoading(false);
         setRequiresOrganizationCode(false);
+        setTwoFactor(null);
+        setTwoFactorCode('');
         onLogin && onLogin();
         // Resolve the real auth context (menus/permissions arrive with
         // /auth/me) before choosing the landing route, so roles without a
@@ -309,7 +320,21 @@ const Login = ({ onLogin, initialMode }) => {
         }
       } else {
         const payload = result.payload;
-        if (payload?.requiresOrganizationCode) {
+        if (payload?.twoFactorRequired) {
+          const isNewCode = !twoFactor || twoFactor.challengeId !== payload.challengeId;
+          setTwoFactor({ challengeId: payload.challengeId, emailHint: payload.emailHint || twoFactor?.emailHint || '' });
+          if (isNewCode) {
+            setTwoFactorCode('');
+            setInfoMessage(payload.message);
+          } else {
+            setGeneralError(payload.message);
+          }
+        } else if (twoFactor) {
+          // Expired or locked: start again from the password step.
+          setTwoFactor(null);
+          setTwoFactorCode('');
+          setGeneralError(payload?.message || 'Sign in again to get a new code.');
+        } else if (payload?.requiresOrganizationCode) {
           setRequiresOrganizationCode(true);
           setGeneralError(
             payload.message ||
@@ -903,6 +928,47 @@ const Login = ({ onLogin, initialMode }) => {
                     </div>
                   )}
 
+                  {twoFactor && (
+                    <div className={`auth-field auth-stagger-item stagger-form-4 ${twoFactorCode ? 'has-value' : ''}`}>
+                      <div className="auth-input-line-wrap">
+                        <label htmlFor="auth-signin-2fa" className="auth-floating-label">
+                          Login code
+                        </label>
+                        <input
+                          id="auth-signin-2fa"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          className="auth-input"
+                          value={twoFactorCode}
+                          autoFocus
+                          onChange={(e) => {
+                            setTwoFactorCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                            setGeneralError('');
+                          }}
+                        />
+                        <FiShield className="auth-input-icon" />
+                        <div className="auth-focus-underline" />
+                      </div>
+                      <span className="auth-hint-msg">
+                        Enter the 6-digit code sent to {twoFactor.emailHint || 'your email'}. It expires in 10 minutes.{' '}
+                        <button
+                          type="button"
+                          className="auth-forgot-btn"
+                          disabled={loading}
+                          onClick={() => {
+                            setTwoFactor(null);
+                            setTwoFactorCode('');
+                            setGeneralError('');
+                          }}
+                        >
+                          Start again
+                        </button>
+                      </span>
+                    </div>
+                  )}
+
                   {/* Row: Checkbox "Keep me signed in" & "Forgot password?" */}
                   <div className="auth-remember-row auth-stagger-item stagger-form-4">
                     <label
@@ -936,7 +1002,7 @@ const Login = ({ onLogin, initialMode }) => {
                       className="auth-submit-btn"
                       disabled={loading || phase !== 'idle'}
                     >
-                      {loading ? 'Signing in…' : 'Sign in'}
+                      {loading ? (twoFactor ? 'Checking code…' : 'Signing in…') : (twoFactor ? 'Verify code' : 'Sign in')}
                     </button>
                   </div>
 

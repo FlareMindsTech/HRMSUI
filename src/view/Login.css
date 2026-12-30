@@ -1123,3 +1123,16 @@
   margin-top: 12px;
   text-align: center;
 }
+
+/* Super Admin login code step */
+.auth-hint-msg {
+  display: block;
+  font-size: 11px;
+  color: #64748B;
+  margin-top: 4px;
+  line-height: 1.4;
+}
+.auth-hint-msg .auth-forgot-btn {
+  padding: 0;
+  font-size: 11px;
+}
