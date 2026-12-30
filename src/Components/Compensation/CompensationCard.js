@@ -322,6 +322,14 @@ const CompensationCard = ({
               />
               <Form.Check
                 type="switch"
+                id="cc-overtime"
+                label="Pay overtime (extra hours from attendance at 2x the hourly rate)"
+                checked={comp.overtimeEligible === true}
+                disabled={!editable}
+                onChange={(e) => update({ overtimeEligible: e.target.checked })}
+              />
+              <Form.Check
+                type="switch"
                 id="cc-auto"
                 label="Work out Basic, HRA, PF and ESI for me"
                 checked={autoCalc}

@@ -68,6 +68,15 @@ export const unlockPayrollApi = (month, reason) =>
     "Failed to unlock payroll."
   );
 
+export const setPayrollOvertimeApi = (lineId, body) =>
+  unwrap(
+    apiFetch(`/api/finance/payroll-runs/lines/${encodeURIComponent(lineId)}/overtime`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+    "Failed to update overtime."
+  );
+
 export const addPayrollAdjustmentApi = (lineId, body) =>
   unwrap(
     apiFetch(`/api/finance/payroll-runs/lines/${encodeURIComponent(lineId)}/adjustments`, {
@@ -133,6 +142,15 @@ export const getSalaryHistoryApi = async (userId) => {
   if (!res.ok || res.data?.success === false) throw new Error(res.data?.message || "Failed to load salary history.");
   return res.data?.data || [];
 };
+
+export const setOvertimeEligibilityApi = (userId, eligible) =>
+  unwrap(
+    apiFetch(`/api/compensation/overtime/${encodeURIComponent(userId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ eligible }),
+    }),
+    "Failed to change overtime pay."
+  );
 
 export const reviseSalaryApi = (userId, body) =>
   unwrap(

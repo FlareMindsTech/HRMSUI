@@ -15,6 +15,7 @@ import {
   monthLabel,
   removePayrollAdjustmentApi,
   runPayrollApi,
+  setPayrollOvertimeApi,
   unlockPayrollApi,
 } from "../../../Api/Finance/financeBasicApi";
 
@@ -52,6 +53,99 @@ function StatusPill({ status }) {
   if (status === "LOCKED") return <span className="fin-pill fin-pill--ok">Locked, payslips published</span>;
   if (status === "DRAFT") return <span className="fin-pill fin-pill--warn">Draft</span>;
   return <span className="fin-pill fin-pill--muted">Not run yet</span>;
+}
+
+function OvertimePanel({ row, editable, onChanged, onError }) {
+  const ot = row.overtime;
+  const [hours, setHours] = useState("");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  if (!ot?.eligible) return null;
+
+  const save = async (body) => {
+    setSaving(true);
+    try {
+      await setPayrollOvertimeApi(row.lineId, body);
+      setHours("");
+      setReason("");
+      onChanged();
+    } catch (err) {
+      onError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fin-run-ot">
+      <div className="fin-run-detail-title">Overtime</div>
+      <div className="small">
+        Paid: <strong>{ot.hours} h</strong> x {formatINR(ot.hourlyRate)} = <strong>{formatINR(ot.amount)}</strong>
+        <span className="text-muted"> (attendance recorded {ot.recordedHours} h; rate is 2x Basic / 26 / 8)</span>
+      </div>
+      {row.overtimeOverride && (
+        <div className="small text-muted">
+          Changed by {row.overtimeOverride.byName || "HR"}: {row.overtimeOverride.reason}
+        </div>
+      )}
+      {ot.overQuarterLimit && (
+        <div className="small text-danger">
+          {ot.quarterHours} h this quarter, above the {ot.quarterLimit} h limit. Check before you lock.
+        </div>
+      )}
+      {(ot.days || []).length > 0 && (
+        <ul className="fin-run-list">
+          {ot.days.map((d) => (
+            <li key={d.date}>
+              {new Date(`${d.date}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", weekday: "short" })}
+              {" · "}
+              {d.hours} h
+            </li>
+          ))}
+        </ul>
+      )}
+      {editable && (
+        <form
+          className="fin-run-adj-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save({ hours: Number(hours), reason });
+          }}
+        >
+          <label className="fin-run-ot-field">
+            <span>Approved hours</span>
+            <input
+              className="form-control form-control-sm"
+              type="number"
+              min="0"
+              step="0.5"
+              value={hours}
+              onChange={(e) => setHours(e.target.value)}
+              required
+            />
+          </label>
+          <label className="fin-run-ot-field">
+            <span>Reason</span>
+            <input
+              className="form-control form-control-sm"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              required
+              minLength={3}
+            />
+          </label>
+          <Button type="submit" size="sm" disabled={saving}>
+            Set hours
+          </Button>
+          {row.overtimeOverride && (
+            <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={() => save({ reset: true })}>
+              Use attendance hours
+            </Button>
+          )}
+        </form>
+      )}
+    </div>
+  );
 }
 
 function AdjustmentPanel({ row, editable, onChanged, onError }) {
@@ -105,6 +199,7 @@ function AdjustmentPanel({ row, editable, onChanged, onError }) {
             {row.lopDetail.notTrackedDays} day(s) before attendance was set up are not counted as LOP.
           </div>
         )}
+        <OvertimePanel row={row} editable={editable} onChanged={onChanged} onError={onError} />
       </div>
       <div>
         <div className="fin-run-detail-title">Adjustments</div>
@@ -241,7 +336,7 @@ export default function PayrollRun({ canManage, isOwner }) {
   const exportCsv = () =>
     downloadCsv(
       `payroll-${month}.csv`,
-      ["Employee ID", "Name", "Branch", "Days on payroll", "LOP days", "Paid days", "Gross", "Deductions", "Adjustments", "Net pay"],
+      ["Employee ID", "Name", "Branch", "Days on payroll", "LOP days", "Paid days", "Overtime hours", "Overtime pay", "Gross", "Deductions", "Adjustments", "Net pay"],
       (data?.rows || []).map((r) => [
         r.employee.employeeCode,
         r.employee.name,
@@ -249,6 +344,8 @@ export default function PayrollRun({ canManage, isOwner }) {
         r.payableDays,
         r.lopDays,
         r.paidDays,
+        r.overtime?.hours || 0,
+        r.overtime?.amount || 0,
         r.gross,
         r.totalDeductions,
         r.adjustmentTotal,
@@ -365,6 +462,7 @@ export default function PayrollRun({ canManage, isOwner }) {
                     <th>Branch</th>
                     <th className="num">LOP days</th>
                     <th className="num">Paid days</th>
+                    <th className="num">Overtime</th>
                     <th className="num">Gross</th>
                     <th className="num">Deductions</th>
                     <th className="num">Adjustments</th>
@@ -379,7 +477,7 @@ export default function PayrollRun({ canManage, isOwner }) {
                         onClick={() => setOpenLine(openLine === r.lineId ? null : r.lineId)}
                         tabIndex={0}
                         onKeyDown={(e) => e.key === "Enter" && setOpenLine(openLine === r.lineId ? null : r.lineId)}
-                        title="Show LOP days and adjustments"
+                        title="Show LOP days, overtime and adjustments"
                         aria-expanded={openLine === r.lineId}
                       >
                         <td>
@@ -389,6 +487,9 @@ export default function PayrollRun({ canManage, isOwner }) {
                         <td>{String(r.employee.branch || "-").replace(/\s*branch$/i, "") || r.employee.branch}</td>
                         <td className={`num ${r.lopDays > 0 ? "text-danger fw-semibold" : ""}`}>{r.lopDays}</td>
                         <td className="num">{r.paidDays} / {r.payableDays}</td>
+                        <td className={`num ${r.overtime?.overQuarterLimit ? "text-danger fw-semibold" : ""}`}>
+                          {r.overtime?.hours ? `${r.overtime.hours} h` : "-"}
+                        </td>
                         {r.hasStructure ? (
                           <>
                             <td className="num">{formatINR(r.gross)}</td>
@@ -404,7 +505,7 @@ export default function PayrollRun({ canManage, isOwner }) {
                       </tr>
                       {openLine === r.lineId && (
                         <tr className="fin-run-detail-row">
-                          <td colSpan={8}>
+                          <td colSpan={9}>
                             <AdjustmentPanel row={r} editable={editable} onChanged={load} onError={setError} />
                           </td>
                         </tr>

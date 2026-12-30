@@ -17,6 +17,7 @@ import {
   MdLogout,
   MdVerifiedUser,
   MdHelpOutline,
+  MdMenuBook,
 } from 'react-icons/md';
 import { LuClock, LuLogIn, LuLogOut, LuMapPin, LuUserCog } from 'react-icons/lu';
 import {
@@ -437,6 +438,16 @@ export default function ProfileDrawer({ isOpen, onClose, onLogout }) {
     subtitle: 'Profile and password',
     path: '/my-account',
   });
+
+  if (!user?.mustChangePassword) {
+    actionItems.push({
+      key: 'settings-guide',
+      icon: MdMenuBook,
+      title: 'Settings guide',
+      subtitle: 'What each setting does, with examples',
+      path: '/help/settings-guide',
+    });
+  }
 
   if (
     !isChairman &&

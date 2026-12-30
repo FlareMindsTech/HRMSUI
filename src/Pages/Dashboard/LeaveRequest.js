@@ -45,6 +45,7 @@ import {
   calculateLeaveDaysApi,
   fetchEffectiveLeaveViewConfigApi
 } from "../../Api/leave/leave";
+import { MyCompOffCard, PendingCompOffCard } from "../../Components/Leave/CompOffPanel";
 import "./LeaveRequest.css";
 import { formatShortDate } from '../../utils/dateFormatter';
 
@@ -1107,6 +1108,8 @@ function LeaveRequest({ page = "my-leave" }) {
         </div>
       )}
 
+      {page === "approvals" && approvalFilter === "pending" && canApprove && <PendingCompOffCard />}
+
       <Tab.Container activeKey={activeTab}>
         <Card className="leave-main-card">
           <Card.Body className="p-3">
@@ -1901,6 +1904,10 @@ function LeaveRequest({ page = "my-leave" }) {
           </Card.Body>
         </Card>
       </Tab.Container>
+
+      {page === "my-leave" && canReadOwn && (
+        <MyCompOffCard canRequest={hasPermission("leave.create.own")} />
+      )}
 
       {/* Reject Reason Modal */}
       <Modal show={showRejectModal} onHide={() => setShowRejectModal(false)} centered>

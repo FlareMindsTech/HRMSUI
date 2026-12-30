@@ -41,6 +41,7 @@ import {
   MdRequestQuote,
   MdApproval,
   MdHistory,
+  MdCampaign,
   MdVpnKey,
   MdExitToApp,
   MdHowToReg,
@@ -268,6 +269,7 @@ const NAV_SECTIONS = {
         items: [
           { name: 'Approval Workflows', path: '/approval-workflows', icon: MdApproval },
           { name: 'Audit Logs', path: '/audit-logs', icon: MdHistory },
+          { name: 'Announcements', path: '/announcements', icon: MdCampaign },
         ],
       },
       {
@@ -337,6 +339,7 @@ const ROUTE_ICON_MAP = {
   '/roles': MdAdminPanelSettings,
   '/approval-workflows': MdApproval,
   '/audit-logs': MdHistory,
+  '/announcements': MdCampaign,
   '/settings': MdSettings,
   '/platform': MdDashboard,
   '/platform/organizations': MdBusiness,
@@ -390,7 +393,7 @@ const getSectionFromPath = (pathname) => {
   // 5. finance: /payslip, /epfo, /mis, /reimbursement, /finance
   if (['/payslip', '/epfo', '/mis', '/reimbursement', '/claim-approvals', '/finance'].some((p) => pathname.startsWith(p))) return 'finance';
   // 6. control: /approval-workflows, /audit-logs, /settings, /control
-  if (['/approval-workflows', '/audit-logs', '/settings', '/control', '/my-account'].some((p) => pathname.startsWith(p))) return 'control';
+  if (['/approval-workflows', '/audit-logs', '/announcements', '/settings', '/control', '/my-account'].some((p) => pathname.startsWith(p))) return 'control';
   // 7. dashboard
   if (pathname === '/dashboard' || pathname === '/') return 'home';
   return 'home';

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Modal } from "react-bootstrap";
 import {
   MdDashboard,
@@ -18,6 +19,10 @@ import {
   MdPayments,
   MdEventRepeat,
   MdLogout,
+  MdMenuBook,
+  MdSettings,
+  MdMoreTime,
+  MdEventAvailable,
 } from "react-icons/md";
 import Button from "./Button";
 import { fetchSetupChecklist } from "../../services/organizationService";
@@ -51,6 +56,31 @@ const LABOUR_CODE_POINTS = [
     icon: MdLogout,
     title: "Full & final settlement",
     desc: "Draft worked out on exit: salary to the last day, leave encashment, gratuity (5 years, or 1 year for fixed-term staff), notice recovery. Due within 2 working days.",
+  },
+];
+
+// The settings people ask about most, in one line each. The full list is in
+// the Settings guide (/help/settings-guide).
+const SETTINGS_POINTS = [
+  {
+    icon: MdSettings,
+    title: "Company defaults, branch overrides",
+    desc: "Shifts, calendars, holidays and attendance method are set once for the company. A branch can override any of them.",
+  },
+  {
+    icon: MdAccessTime,
+    title: "Work type per employee",
+    desc: "Office (office Wi-Fi or area), Remote / Hybrid, Field (phone with GPS) or Manual. Optional selfie and registered devices.",
+  },
+  {
+    icon: MdMoreTime,
+    title: "Overtime pay",
+    desc: "Off for everyone until you switch it on per employee. Extra hours beyond the shift are paid at 2x.",
+  },
+  {
+    icon: MdEventAvailable,
+    title: "Comp-off",
+    desc: "Worked on a holiday or weekly off? The employee asks, the manager approves, and a day off is added. Use within 60 days.",
   },
 ];
 
@@ -99,6 +129,7 @@ export default function WelcomeTourModal({
   onOpenFastTrack,
   saving = false,
 }) {
+  const navigate = useNavigate();
   const [slideIndex, setSlideIndex] = useState(0);
   const [checklistItems, setChecklistItems] = useState(FALLBACK_CHECKLIST_ITEMS);
 
@@ -118,13 +149,19 @@ export default function WelcomeTourModal({
   const requiredChecklistItems = checklistItems.filter((item) => item?.required !== false);
   const optionalChecklistItems = checklistItems.filter((item) => item?.required === false);
 
-  const totalSlides = 5;
+  const totalSlides = 6;
   const isFirst = slideIndex === 0;
   const isLast = slideIndex === totalSlides - 1;
 
   const handleFinishOrSkip = () => {
     if (saving) return;
     onComplete?.();
+  };
+
+  const handleOpenGuide = () => {
+    if (saving) return;
+    onComplete?.();
+    navigate("/help/settings-guide");
   };
 
   const handleFastTrackClick = () => {
@@ -153,7 +190,8 @@ export default function WelcomeTourModal({
             {slideIndex === 1 && "Dynamic Left Sidebar"}
             {slideIndex === 2 && "Dashboard Setup Checklist"}
             {slideIndex === 3 && "Built for India's Labour Codes"}
-            {slideIndex === 4 && (isOwner ? "Add Your Admin / HR" : "Ready to Configure Your Workspace")}
+            {slideIndex === 4 && "How Your Settings Work"}
+            {slideIndex === 5 && (isOwner ? "Add Your Admin / HR" : "Ready to Configure Your Workspace")}
           </Modal.Title>
         </div>
       </Modal.Header>
@@ -292,6 +330,42 @@ export default function WelcomeTourModal({
         )}
 
         {slideIndex === 4 && (
+          <div>
+            <p className="text-muted small mb-3">
+              Every setting has a plain explanation, an example and a link to where you change it in the Settings guide.
+            </p>
+            <div className="row g-2">
+              {SETTINGS_POINTS.map((point) => {
+                const Icon = point.icon;
+                return (
+                  <div className="col-12 col-md-6" key={point.title}>
+                    <div className="d-flex align-items-start gap-2 p-2 rounded-3 border bg-light-subtle h-100">
+                      <span
+                        className="d-inline-flex align-items-center justify-content-center rounded-2 bg-primary-subtle text-primary flex-shrink-0"
+                        style={{ width: "30px", height: "30px" }}
+                      >
+                        <Icon size={17} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="fw-semibold small text-dark">{point.title}</div>
+                        <div className="text-muted" style={{ fontSize: "12px", lineHeight: 1.35 }}>
+                          {point.desc}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-3">
+              <Button variant="secondary" size="sm" icon={MdMenuBook} onClick={handleOpenGuide} disabled={saving}>
+                Open the Settings guide
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {slideIndex === 5 && (
           <div className="p-3 rounded-3 border bg-light-subtle">
             <div className="d-flex align-items-start gap-3">
               <span
@@ -320,7 +394,7 @@ export default function WelcomeTourModal({
                   <>
                     <h6 className="fw-bold text-dark mb-1">You are ready to configure daily operations</h6>
                     <p className="text-muted small mb-0">
-                      Use the Dashboard setup checklist to configure Shifts, Calendars, Leave Types, and Attendance Policy, then manage onboarding and user accounts from Staff &amp; Roles. You can reopen this Product tour anytime from your profile drawer.
+                      Use the Dashboard setup checklist to configure Shifts, Calendars, Leave Types, and Attendance Policy, then manage onboarding and user accounts from Staff &amp; Roles. You can reopen this Product tour and the Settings guide anytime from your profile menu.
                     </p>
                   </>
                 )}

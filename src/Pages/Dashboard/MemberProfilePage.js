@@ -25,8 +25,10 @@ import {
   FaFileAlt,
   FaLaptop,
   FaUser,
+  FaFileSignature,
 } from "react-icons/fa";
 import PageShell from "../../Components/Common/PageShell";
+import HrLettersModal from "../../Components/Letters/HrLettersModal";
 import Button from "../../Components/Common/Button";
 import LoadingSpinner from "../../Components/Common/LoadingSpinner";
 import EmptyState from "../../Components/Common/EmptyState";
@@ -196,6 +198,9 @@ function MemberProfilePage() {
   const currentUser = useSelector(selectAuthUser);
   const isSystemAdmin = useSelector(selectIsSystemAdmin);
   const hasPermission = useHasPermission();
+  // Issuing HR letters uses the same right as probation and offboarding.
+  const canIssueLetters = hasPermission("user.manage_status");
+  const [showLetters, setShowLetters] = useState(false);
   const rawRoles = useSelector(selectRoles);
   const rawAssignableRoles = useSelector(selectAssignableRoles);
   const { organization, branches: contextBranches } = useBranch();
@@ -1525,6 +1530,11 @@ function MemberProfilePage() {
           </div>
 
           <div className="member-profile-actions">
+            {canIssueLetters && (
+              <Button size="sm" variant="outline" onClick={() => setShowLetters(true)}>
+                <FaFileSignature size={11} className="me-1" /> Letters
+              </Button>
+            )}
             {canEdit && (
               <Button
                 size="sm"
@@ -1596,6 +1606,15 @@ function MemberProfilePage() {
             )}
           </div>
         </div>
+
+        {canIssueLetters && (
+          <HrLettersModal
+            show={showLetters}
+            onHide={() => setShowLetters(false)}
+            userId={id}
+            employeeName={[member.firstName, member.lastName].filter(Boolean).join(" ")}
+          />
+        )}
 
         {member.profileDetailsPending === true && (
           <div className="member-profile-pending-bar">

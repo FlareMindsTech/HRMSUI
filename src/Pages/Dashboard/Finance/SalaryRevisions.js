@@ -16,6 +16,7 @@ import {
   listSalaryOverviewApi,
   monthLabel,
   reviseSalaryApi,
+  setOvertimeEligibilityApi,
 } from "../../../Api/Finance/financeBasicApi";
 import "./SalaryRevisions.css";
 
@@ -76,6 +77,7 @@ export default function SalaryRevisions({ canManage }) {
   const [open, setOpen] = useState(null); // overview row
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [overtimeSaving, setOvertimeSaving] = useState(false);
   const [form, setForm] = useState({ amount: "", month: nextMonthKey(), reason: "" });
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -314,6 +316,30 @@ export default function SalaryRevisions({ canManage }) {
                   <div className="sr-current-amount">{fmtDate(current?.effectiveFrom)}</div>
                 </div>
               </div>
+
+              {canManage && type === "SALARY" && current && (
+                <Form.Check
+                  type="switch"
+                  id="sr-overtime"
+                  className="mb-3"
+                  label="Pay overtime (extra hours from attendance at 2x the hourly rate)"
+                  checked={current.overtimeEligible === true}
+                  disabled={overtimeSaving}
+                  onChange={async (e) => {
+                    const eligible = e.target.checked;
+                    setOvertimeSaving(true);
+                    try {
+                      await setOvertimeEligibilityApi(open.userId, eligible);
+                      setHistory(await getSalaryHistoryApi(open.userId));
+                      toast.success(eligible ? "Overtime pay is on" : "Overtime pay is off", eligible ? "Re-run the draft payroll to include it." : undefined);
+                    } catch (err) {
+                      toast.error(err.message);
+                    } finally {
+                      setOvertimeSaving(false);
+                    }
+                  }}
+                />
+              )}
 
               {canManage && type !== "UNPAID" && (
                 <div className="sr-form">

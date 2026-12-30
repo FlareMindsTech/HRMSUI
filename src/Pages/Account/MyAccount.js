@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Container, Form } from "react-bootstrap";
 import { useDispatch, useSelector } from "react-redux";
 import { Navigate, useSearchParams } from "react-router-dom";
-import { LuUser, LuShieldCheck, LuCamera, LuBell } from "react-icons/lu";
+import { LuUser, LuShieldCheck, LuCamera, LuBell, LuFileText } from "react-icons/lu";
+import MyLettersPanel from "../../Components/Letters/MyLettersPanel";
 import PageHeader from "../../Components/Common/PageHeader";
 import Button from "../../Components/Common/Button";
 import { toastAlert } from "../../Components/Common/StateToast";
@@ -286,11 +287,12 @@ const SETTINGS_TABS = [
   { key: "profile", label: "Profile", icon: LuUser, hint: "Your details and photo" },
   { key: "security", label: "Security", icon: LuShieldCheck, hint: "Change password" },
   { key: "notifications", label: "Notifications", icon: LuBell, hint: "Your alerts and pop-ups" },
+  { key: "letters", label: "My letters", icon: LuFileText, hint: "Offer, appointment and other letters" },
 ];
 
 /**
  * My Settings: every role's own settings page (profile, password, alerts).
- * Same two-column layout as Organization Settings. Tabs: ?tab=profile|security|notifications.
+ * Same two-column layout as Organization Settings. Tabs: ?tab=profile|security|notifications|letters.
  */
 export default function MyAccount() {
   const user = useSelector(selectAuthUser);
@@ -332,6 +334,7 @@ export default function MyAccount() {
           {activeTab === "profile" && <ProfilePanel user={user} />}
           {activeTab === "security" && <SecurityPanel />}
           {activeTab === "notifications" && <NotificationsPanel user={user} />}
+          {activeTab === "letters" && <MyLettersPanel />}
         </div>
       </div>
     </Container>

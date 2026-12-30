@@ -53,6 +53,8 @@ const InitialSetupPage = lazy(() => import('./Pages/Dashboard/InitialSetupPage')
 const SubscriptionRenewalPage = lazy(() => import('./Pages/Dashboard/SubscriptionRenewalPage'));
 const LifecycleManagement = lazy(() => import('./Pages/Dashboard/LifecycleManagement'));
 const MyAccount = lazy(() => import('./Pages/Account/MyAccount'));
+const SettingsGuide = lazy(() => import('./Pages/Help/SettingsGuide'));
+const Announcements = lazy(() => import('./Pages/Dashboard/Announcements'));
 const MyResignationPage = lazy(() => import('./Pages/Resignation/MyResignationPage'));
 const ReimbursementManagement = lazy(() => import('./Pages/Dashboard/ReimbursementManagement'));
 const ApprovalWorkflows = lazy(() => import('./Pages/Dashboard/ApprovalWorkflows'));
@@ -407,6 +409,7 @@ function App() {
               <Route path="/lifecycle" element={<LifecycleManagement />} />
               <Route path="/resignation" element={<LifecycleManagement />} />
               <Route path="/my-account" element={<MyAccount />} />
+              <Route path="/help/settings-guide" element={<SettingsGuide />} />
               {/* Old link: approvals live in the Attendance menu (Leave / Resignation Approvals). */}
               <Route path="/my-approvals" element={<Navigate to="/resignation-approvals" replace />} />
               <Route path="/my-resignation" element={<MyResignationPage />} />
@@ -438,6 +441,7 @@ function App() {
               <Route path="/approval-workflows" element={<ApprovalWorkflows />} />
               <Route path="/approvals" element={<ApprovalWorkflows />} />
               <Route path="/audit-logs" element={<AuditLogs />} />
+              <Route path="/announcements" element={<Announcements />} />
               <Route path="/audit" element={<AuditLogs />} />
               <Route path="/platform" element={<PlatformDashboard />} />
               <Route path="/platform/organizations" element={<PlatformOrganizations />} />

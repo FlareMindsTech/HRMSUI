@@ -305,3 +305,30 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Overtime block inside a payroll line */
+.fin-run-ot {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color, #e5e7eb);
+}
+.fin-run-ot .fin-run-adj-form {
+  grid-template-columns: minmax(110px, 0.8fr) 1.6fr auto auto;
+  align-items: end;
+  margin-top: 8px;
+}
+.fin-run-ot-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+.fin-run-ot-field span {
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+}
+@media (max-width: 768px) {
+  .fin-run-ot .fin-run-adj-form {
+    grid-template-columns: 1fr;
+  }
+}

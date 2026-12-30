@@ -1,0 +1,113 @@
+.hrl-section + .hrl-section {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-color, #e5e7eb);
+}
+.hrl-heading {
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+.hrl-table th {
+  font-size: 12px;
+  color: var(--secondary-text-color, #64748b);
+  font-weight: 600;
+}
+.hrl-table td {
+  font-size: 13px;
+  vertical-align: middle;
+}
+.hrl-types {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.hrl-type {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 10px;
+  background: var(--surface-color, #fff);
+  text-align: left;
+  color: var(--text-color, #1f2937);
+}
+.hrl-type:hover {
+  border-color: var(--primary-color, #2563eb);
+}
+.hrl-type.active {
+  border-color: var(--primary-color, #2563eb);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, #2563eb) 20%, transparent);
+}
+.hrl-type.disabled {
+  opacity: 0.65;
+}
+.hrl-type-label {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.hrl-type-note {
+  font-size: 11.5px;
+  color: var(--secondary-text-color, #64748b);
+  line-height: 1.3;
+}
+.hrl-form {
+  margin-top: 16px;
+}
+.hrl-form .form-label {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.hrl-paragraphs {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+.hrl-paragraphs-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.hrl-paragraph {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+.hrl-paragraph textarea {
+  font-size: 13px;
+}
+.hrl-remove {
+  border: 0;
+  background: transparent;
+  color: var(--secondary-text-color, #64748b);
+  padding: 4px 6px;
+  align-self: flex-start;
+}
+.hrl-remove:hover {
+  color: var(--danger-color, #dc2626);
+}
+.hrl-salary {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--background-color, #f8fafc);
+}
+.hrl-my-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hrl-my-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 10px;
+}

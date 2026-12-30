@@ -43,7 +43,7 @@ export const MODULE_META = {
   attendance: { key: 'attendance', label: 'Attendance', title: 'Attendance', path: '/attendance?tab=overview', matchPrefixes: ['/attendance', '/leave'] },
   projects: { key: 'projects', label: 'Projects', title: 'Projects', path: '/projects', matchPrefixes: ['/projects'] },
   finance: { key: 'finance', label: 'Finance', title: 'Finance', path: '/payslip', matchPrefixes: ['/payslip', '/epfo', '/reimbursement', '/claim-approvals', '/mis', '/finance'] },
-  control: { key: 'control', label: 'Control', title: 'Control', path: '/approval-workflows', matchPrefixes: ['/approval-workflows', '/audit-logs', '/settings', '/control', '/my-account'] },
+  control: { key: 'control', label: 'Control', title: 'Control', path: '/approval-workflows', matchPrefixes: ['/approval-workflows', '/audit-logs', '/announcements', '/settings', '/control', '/my-account'] },
 };
 
 export const hasPermission = (access, code) => {
@@ -207,6 +207,7 @@ const ONBOARDING_RULE = {
 const ROUTE_RULES = [
   { test: /^\/platform(?:\/|$)/, platformOnly: true },
   { test: /^\/(?:audit-logs|audit)(?:\/|$)/, permission: 'control.audit_logs.view' },
+  { test: /^\/announcements(?:\/|$)/, permission: 'announcement.manage' },
   { test: /^\/settings(?:\/|$)/, ...SETTINGS_RULE },
   { test: /^\/(?:approval-workflows|approvals)(?:\/|$)/, ...APPROVAL_RULE },
   { test: /^\/(?:lifecycle|resignation|offboarding)(?:\/|$)/, ...LIFECYCLE_RULE },
@@ -414,6 +415,7 @@ const NAV_RULES = {
   },
   '/approval-workflows': APPROVAL_RULE,
   '/audit-logs': { permission: 'control.audit_logs.view' },
+  '/announcements': { permission: 'announcement.manage' },
   '/lifecycle': LIFECYCLE_RULE,
   '/settings': SETTINGS_RULE,
   '/platform': { platformOnly: true },
@@ -551,7 +553,7 @@ export const SECTION_NAV_ITEMS = {
   projects: ['/projects', '/tasks'],
   project: ['/projects', '/tasks'],
   finance: ['/payslip', '/epfo', '/mis', '/reimbursement', '/claim-approvals'],
-  control: ['/approval-workflows', '/audit-logs', '/settings', '/my-account'],
+  control: ['/approval-workflows', '/audit-logs', '/announcements', '/settings', '/my-account'],
 };
 
 export const canAccessPath = (access, path = '') => {

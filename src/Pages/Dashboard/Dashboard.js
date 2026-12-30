@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import AnnouncementsCard from '../../Components/Announcements/AnnouncementsCard';
 import PageShell from '../../Components/Common/PageShell';
 import Button from '../../Components/Common/Button';
 import { Container, Row, Col } from 'react-bootstrap';
@@ -694,6 +695,9 @@ function Dashboard() {
             )}
           </div>
         </div>
+
+        {/* ── Announcements for this person ── */}
+        <AnnouncementsCard canManage={hasPermission('announcement.manage')} />
 
         {/* ── 2. Progressive organization setup checklist ── */}
         <SetupChecklist

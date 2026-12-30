@@ -13,8 +13,6 @@ import {
   FaClock,
   FaCalendarCheck,
   FaShieldAlt,
-  FaBell,
-  FaIdCard,
   FaPalette,
   FaFileAlt,
   FaMapMarkerAlt,
@@ -501,7 +499,9 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     }
   };
 
-  const validTabKeys = ["general", "appearance", "attendance", "leave", "payroll", "system", "alerts"];
+  // Payroll defaults and notification switches are hidden until they take
+  // effect (payroll is monthly on calendar days; overtime is set per employee).
+  const validTabKeys = ["general", "appearance", "attendance", "leave", "system"];
   const requestedTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState(
     validTabKeys.includes(requestedTab) ? requestedTab : "general"
@@ -645,30 +645,12 @@ function OrganizationSettingsSection({ onNavigateTab }) {
           </button>
           <button
             type="button"
-            className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "payroll" ? "active" : ""}`}
-            onClick={() => setActiveTab("payroll")}
-          >
-            <FaIdCard className="org-settings-nav-icon" />
-            <span>Payroll Defaults</span>
-            {!canUpdatePayroll && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
-          </button>
-          <button
-            type="button"
             className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "system" ? "active" : ""}`}
             onClick={() => setActiveTab("system")}
           >
             <FaFileAlt className="org-settings-nav-icon" />
             <span>ID Codes &amp; Standards</span>
             {!canUpdateSystem && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
-          </button>
-          <button
-            type="button"
-            className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "alerts" ? "active" : ""}`}
-            onClick={() => setActiveTab("alerts")}
-          >
-            <FaBell className="org-settings-nav-icon" />
-            <span>Notification Alerts</span>
-            {!canUpdateAlerts && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
           </button>
         </div>
 
@@ -1197,110 +1179,8 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                       </Form.Group>
                     </Col>
                     <Col md={12}>
-                      <div className="p-3 bg-light rounded border">
-                        <Form.Check
-                          type="checkbox"
-                          id="allowNegBalanceCheck"
-                          label="Allow Negative Leave Balance (Advance Leave Booking)"
-                          checked={formData.allowNegativeLeaveBalance}
-                          onChange={(e) => setFormData({ ...formData, allowNegativeLeaveBalance: e.target.checked })}
-                          disabled={!canUpdateLeave}
-                        />
-                      </div>
-                    </Col>
-                  </Row>
-                </div>
-              )}
-
-              {/* TAB 4: Payroll Defaults */}
-              {activeTab === "payroll" && (
-                <div>
-                  <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    Payroll Cycles & Processing Dates
-                  </h5>
-                  <p className="text-muted small mb-4">
-                    Configure recurring payroll frequencies, processing cutoffs, payout disbursement dates, and overtime policies.
-                  </p>
-
-                  <Row className="g-3">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Payroll Cycle Frequency</Form.Label>
-                        <Form.Select
-                          value={formData.payrollCycle}
-                          onChange={(e) => setFormData({ ...formData, payrollCycle: e.target.value })}
-                          disabled={!canUpdatePayroll}
-                        >
-                          <option value="MONTHLY">Monthly</option>
-                          <option value="BI_WEEKLY">Bi-Weekly</option>
-                          <option value="WEEKLY">Weekly</option>
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Salary Calculation Basis</Form.Label>
-                        <Form.Select
-                          value={formData.salaryCalculationBasis}
-                          onChange={(e) => setFormData({ ...formData, salaryCalculationBasis: e.target.value })}
-                          disabled={!canUpdatePayroll}
-                        >
-                          <option value="CALENDAR_DAYS">Actual Calendar Days in Month (28-31 Days)</option>
-                          <option value="WORKING_DAYS">Actual Working Days (Excluding Weekends/Holidays)</option>
-                          <option value="FIXED_30_DAYS">Fixed 30-Day Base</option>
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Payroll Cutoff / Processing Day of Month (1-31)</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="1"
-                          max="31"
-                          value={formData.payrollProcessingDay}
-                          onChange={(e) => setFormData({ ...formData, payrollProcessingDay: e.target.value })}
-                          disabled={!canUpdatePayroll}
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Salary Payout Day of Month (1-31)</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="1"
-                          max="31"
-                          value={formData.payrollPayDay}
-                          onChange={(e) => setFormData({ ...formData, payrollPayDay: e.target.value })}
-                          disabled={!canUpdatePayroll}
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={12}>
-                      <div className="p-3 bg-light rounded border">
-                        <Form.Check
-                          type="checkbox"
-                          id="allowOvertimeCheck"
-                          label="Enable Overtime (OT) Compensation Calculation"
-                          checked={formData.allowOvertime}
-                          onChange={(e) => setFormData({ ...formData, allowOvertime: e.target.checked })}
-                          disabled={!canUpdatePayroll}
-                        />
-                        {formData.allowOvertime && (
-                          <div className="mt-2" style={{ maxWidth: "250px" }}>
-                            <Form.Label className="small fw-semibold">Overtime Rate Multiplier (e.g. 1.5x)</Form.Label>
-                            <Form.Control
-                              type="number"
-                              step="0.1"
-                              min="1"
-                              max="3"
-                              value={formData.overtimeRateMultiplier}
-                              onChange={(e) => setFormData({ ...formData, overtimeRateMultiplier: e.target.value })}
-                              disabled={!canUpdatePayroll}
-                            />
-                          </div>
-                        )}
+                      <div className="small text-muted">
+                        Advance (negative) leave is allowed per leave type in Leave Settings.
                       </div>
                     </Col>
                   </Row>
@@ -1354,32 +1234,6 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                         />
                       </Form.Group>
                     </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Max Document Upload Size (MB)</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="1"
-                          max="50"
-                          value={formData.documentUploadMaxSize}
-                          onChange={(e) => setFormData({ ...formData, documentUploadMaxSize: e.target.value })}
-                          disabled={!canUpdateSystem}
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Session Timeout (Minutes)</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="15"
-                          max="480"
-                          value={formData.sessionTimeoutMinutes}
-                          onChange={(e) => setFormData({ ...formData, sessionTimeoutMinutes: e.target.value })}
-                          disabled={!canUpdateSystem}
-                        />
-                      </Form.Group>
-                    </Col>
                     <Col md={12}>
                       <div className="p-3 bg-light rounded border">
                         <Form.Check
@@ -1392,60 +1246,6 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                         />
                         <div className="small text-muted mt-1">
                           Example generated code preview: <strong>{String(formData.employeeCodePrefix || "EMP").toUpperCase().replace(/[^A-Z0-9]/g, "") || "EMP"}{String(Math.max(1, Math.floor(Number(formData.employeeCodeStartingNumber)) || 1)).padStart(Math.min(12, Math.max(1, Math.floor(Number(formData.employeeCodeLength)) || 4)), "0")}</strong>
-                        </div>
-                      </div>
-                    </Col>
-                  </Row>
-                </div>
-              )}
-
-              {/* TAB 6: Notification Alerts */}
-              {activeTab === "alerts" && (
-                <div>
-                  <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    Automated Communications & Alerts
-                  </h5>
-                  <p className="text-muted small mb-4">
-                    Toggle automatic dispatch channels for leave request approvals, attendance alerts, and payroll notices.
-                  </p>
-
-                  <Row className="g-3">
-                    <Col md={12}>
-                      <div className="p-4 bg-light rounded border">
-                        <div className="fw-semibold text-dark mb-3">Communication Channels</div>
-                        <div className="d-flex flex-column gap-3">
-                          <Form.Check
-                            type="switch"
-                            id="emailNotifCheck"
-                            label="Email Notifications (Attendance, Leave Approvals, Salary Slips)"
-                            checked={formData.emailNotificationEnabled}
-                            onChange={(e) => setFormData({ ...formData, emailNotificationEnabled: e.target.checked })}
-                            disabled={!canUpdateAlerts}
-                          />
-                          <Form.Check
-                            type="switch"
-                            id="inAppNotifCheck"
-                            label="In-App Real-time Bell Notifications"
-                            checked={formData.inAppNotificationEnabled}
-                            onChange={(e) => setFormData({ ...formData, inAppNotificationEnabled: e.target.checked })}
-                            disabled={!canUpdateAlerts}
-                          />
-                          <Form.Check
-                            type="switch"
-                            id="smsNotifCheck"
-                            label="SMS Alerts (Critical Security, OTP, and Emergency Updates)"
-                            checked={formData.smsNotificationEnabled}
-                            onChange={(e) => setFormData({ ...formData, smsNotificationEnabled: e.target.checked })}
-                            disabled={!canUpdateAlerts}
-                          />
-                          <Form.Check
-                            type="switch"
-                            id="whatsappNotifCheck"
-                            label="WhatsApp Business Notifications"
-                            checked={formData.whatsappNotificationEnabled}
-                            onChange={(e) => setFormData({ ...formData, whatsappNotificationEnabled: e.target.checked })}
-                            disabled={!canUpdateAlerts}
-                          />
                         </div>
                       </div>
                     </Col>

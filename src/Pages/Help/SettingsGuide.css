@@ -1,0 +1,113 @@
+.sg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+.sg-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 10px;
+  background: var(--surface-color, #fff);
+  min-width: 260px;
+}
+.sg-search input {
+  border: 0;
+  outline: none;
+  background: transparent;
+  width: 100%;
+  font-size: 14px;
+}
+.sg-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sg-jump a {
+  font-size: 12.5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  color: var(--text-color, #1f2937);
+  text-decoration: none;
+}
+.sg-jump a:hover {
+  border-color: var(--primary-color, #2563eb);
+  color: var(--primary-color, #2563eb);
+}
+.sg-section {
+  margin-bottom: 28px;
+  scroll-margin-top: 80px;
+}
+.sg-section-title {
+  font-size: 17px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.sg-intro {
+  font-size: 13px;
+  color: var(--text-muted, #64748b);
+  margin-bottom: 12px;
+}
+.sg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+.sg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 12px;
+  background: var(--surface-color, #fff);
+}
+.sg-card-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  margin: 0;
+}
+.sg-what {
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.45;
+}
+.sg-example {
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--background-color, #f8fafc);
+  color: var(--secondary-text-color, #475569);
+}
+.sg-example span {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+.sg-where {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted, #64748b);
+}
+.sg-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--primary-color, #2563eb);
+}
