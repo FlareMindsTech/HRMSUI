@@ -46,6 +46,9 @@ import {
   MdExitToApp,
   MdHowToReg,
   MdManageAccounts,
+  MdDirectionsRun,
+  MdAssignment,
+  MdTimer,
 } from 'react-icons/md';
 import { useSelector } from 'react-redux';
 import { selectAuthUser, selectAuthMenus, selectAuthPermissions } from '../../redux/slices/authSlice';
@@ -59,10 +62,29 @@ import {
   SECTION_NAV_ITEMS,
 } from '../../config/accessRules';
 import { useBranch } from '../../context/BranchContext';
-import { SAAS_NAME, resolveMediaUrl } from '../../config/brand';
+import { BRANCH_NAV_GROUPS } from '../Organisation/navigation/orgNavConfig';
+
+import { SAAS_NAME, SAAS_LOGO, resolveMediaUrl } from '../../config/brand';
 import { fetchPendingApprovalLeavesApi } from '../../Api/leave/leave';
 import { getPendingApprovals } from '../../services/approvalWorkflowService';
 import './Sidebar.css';
+
+const BRANCH_TAB_ICONS = {
+  overview: MdDomain,
+  members: MdPeople,
+  departments: MdAccountTree,
+  designations: MdBadge,
+  teams: MdGroups,
+  reporting: MdLan,
+  locations: MdLocationOn,
+  'work-calendars': MdDateRange,
+  shifts: MdSchedule,
+  holidays: MdEvent,
+  'job-grades': MdLayers,
+  'cost-centers': MdAttachMoney,
+  'financial-years': MdAccountBalance,
+  'leave-settings': MdTune,
+};
 
 /* ==========================================================================
    NAVIGATION SCHEMA — High Fidelity, Clean Enterprise
@@ -221,7 +243,16 @@ const NAV_SECTIONS = {
         header: 'DELIVERY',
         items: [
           { name: 'Projects Overview', path: '/projects', icon: MdWork, exact: true },
-          { name: 'Tasks & Sprints', path: '/tasks', icon: MdChecklist },
+          { name: 'My Tasks', path: '/tasks', icon: MdChecklist },
+          { name: 'Sprints', path: '/projects/sprints', icon: MdDirectionsRun },
+        ],
+      },
+      {
+        header: 'REPORTS & TIME',
+        items: [
+          { name: 'Daily Reports', path: '/projects/daily-reports', icon: MdAssignment },
+          { name: 'Timesheets', path: '/projects/timesheets', icon: MdTimer },
+          { name: 'Project Reports', path: '/projects/reports', icon: MdInsights },
         ],
       },
     ],
@@ -508,7 +539,7 @@ export default function Sidebar({
     return () => window.removeEventListener('teamhub:nav-section', handler);
   }, []);
 
-  const { branches, organization: activeOrganization } = useBranch();
+  const { branches } = useBranch();
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const branchId = searchParams.get('branchId');
   const isBranchActive = location.pathname.startsWith('/organisation/branches') && Boolean(branchId);
@@ -527,96 +558,21 @@ export default function Sidebar({
       icon: MdDomain,
       theme: 'amber',
       backLink: { label: 'Back to All Branches', path: '/organisation/branches' },
+      // Same sections and permissions as the branch workspace (one menu only).
       groups: [
-        {
-          header: 'BRANCH OVERVIEW',
-          items: [
-            {
-              name: 'Branch Overview',
-              path: `/organisation/branches?branchId=${branchId}`,
-              tabKey: 'overview',
-              icon: MdDomain,
-            },
-            {
-              name: 'Branch Members & Staff',
-              path: `/organisation/branches?branchId=${branchId}&tab=members`,
-              tabKey: 'members',
-              icon: MdPeople,
-            },
-            {
-              name: 'Departments',
-              path: `/organisation/branches?branchId=${branchId}&tab=departments`,
-              tabKey: 'departments',
-              icon: MdAccountTree,
-            },
-            {
-              name: 'Teams',
-              path: `/organisation/branches?branchId=${branchId}&tab=teams`,
-              tabKey: 'teams',
-              icon: MdGroups,
-            },
-            {
-              name: 'Reporting Hierarchy',
-              path: `/organisation/branches?branchId=${branchId}&tab=reporting`,
-              tabKey: 'reporting',
-              icon: MdLan,
-            },
-            {
-              name: 'Locations',
-              path: `/organisation/branches?branchId=${branchId}&tab=locations`,
-              tabKey: 'locations',
-              icon: MdLocationOn,
-            },
-            {
-              name: 'Work Calendar',
-              path: `/organisation/branches?branchId=${branchId}&tab=work-calendars`,
-              tabKey: 'work-calendars',
-              icon: MdDateRange,
-            },
-            {
-              name: 'Shifts',
-              path: `/organisation/branches?branchId=${branchId}&tab=shifts`,
-              tabKey: 'shifts',
-              icon: MdSchedule,
-            },
-            {
-              name: 'Holiday Calendars',
-              path: `/organisation/branches?branchId=${branchId}&tab=holidays`,
-              tabKey: 'holidays',
-              icon: MdEvent,
-            },
-            {
-              name: 'Leave Settings',
-              path: `/organisation/branches?branchId=${branchId}&tab=leave-settings`,
-              tabKey: 'leave-settings',
-              icon: MdTune,
-            },
-            {
-              name: 'Job Grades',
-              path: `/organisation/branches?branchId=${branchId}&tab=job-grades`,
-              tabKey: 'job-grades',
-              icon: MdLayers,
-            },
-            {
-              name: 'Cost Centers',
-              path: `/organisation/branches?branchId=${branchId}&tab=cost-centers`,
-              tabKey: 'cost-centers',
-              icon: MdAttachMoney,
-            },
-            {
-              name: 'Financial Years',
-              path: `/organisation/branches?branchId=${branchId}&tab=financial-years`,
-              tabKey: 'financial-years',
-              icon: MdAccountBalance,
-            },
-            {
-              name: 'Branch Settings',
-              path: `/organisation/branches?branchId=${branchId}&tab=settings`,
-              tabKey: 'settings',
-              icon: MdSettings,
-            },
-          ],
-        },
+        ...BRANCH_NAV_GROUPS.map((group) => ({
+          header: group.groupId === 'overview' ? 'BRANCH' : group.groupTitle.toUpperCase(),
+          items: group.tabs.map((tab) => ({
+            name: tab.label,
+            path:
+              tab.key === 'overview'
+                ? `/organisation/branches?branchId=${branchId}`
+                : `/organisation/branches?branchId=${branchId}&tab=${tab.key}`,
+            tabKey: tab.key,
+            icon: BRANCH_TAB_ICONS[tab.key] || MdDomain,
+            explicitRule: { permission: tab.perm },
+          })),
+        })),
         ...(Array.isArray(branches) && branches.length > 1
           ? [
               {
@@ -766,36 +722,7 @@ export default function Sidebar({
     (link) => !link.isSectionHeader && isLinkActive(link)
   );
 
-  const orgDisplayName = access.isPlatform
-    ? SAAS_NAME
-    : activeOrganization?.displayName ||
-      activeOrganization?.organizationName ||
-      user?.organizationName ||
-      'yasertech';
-  const orgLogoSrc = resolveMediaUrl(
-    activeOrganization?.logo ||
-      activeOrganization?.logoUrl ||
-      activeOrganization?.branding?.logo ||
-      user?.organizationLogo ||
-      user?.organization?.logo ||
-      user?.organization?.logoUrl ||
-      ''
-  );
-  const orgInitials =
-    orgDisplayName
-      .trim()
-      .split(/\s+/)
-      .map((part) => part[0])
-      .filter(Boolean)
-      .slice(0, 2)
-      .join('')
-      .toUpperCase() || 'O';
-
-  const [orgLogoError, setOrgLogoError] = useState(false);
   const [branchLogoError, setBranchLogoError] = useState(false);
-  useEffect(() => {
-    setOrgLogoError(false);
-  }, [orgLogoSrc]);
 
   const assignedBranch = useMemo(() => {
     if (currentBranch) return currentBranch;
@@ -837,21 +764,6 @@ export default function Sidebar({
     <nav className={`th-sidebar ${isExpanded ? 'is-expanded' : ''}`} aria-label="Main Navigation">
       {/* Stacked Workspace Header */}
       <div className="th-sb-header-block">
-        <div className="th-sb-org-row" title={orgDisplayName}>
-          <div className="th-sb-org-logo-wrap">
-            {orgLogoSrc && !orgLogoError ? (
-              <img
-                src={orgLogoSrc}
-                alt={`${orgDisplayName} logo`}
-                className="th-sb-org-logo"
-                onError={() => setOrgLogoError(true)}
-              />
-            ) : (
-              <span className="th-sb-org-initials">{orgInitials}</span>
-            )}
-          </div>
-          <div className="th-sb-brand-title">{orgDisplayName}</div>
-        </div>
         <div className="th-sb-brand-subtitle" title={sidebarSubtitle}>
           {isScopedBranchView && (
             <span className="th-sb-branch-logo-wrap" aria-hidden="true">
@@ -924,6 +836,15 @@ export default function Sidebar({
           );
         })}
       </ul>
+
+      {!access.isPlatform && (
+        <div className="th-sb-powered" title={`Powered by ${SAAS_NAME}`}>
+          <img src={SAAS_LOGO} alt="" className="th-sb-powered-logo" aria-hidden="true" />
+          <span className="th-sb-powered-text">
+            Powered by <span className="th-sb-powered-name">{SAAS_NAME}</span>
+          </span>
+        </div>
+      )}
     </nav>
   );
 }

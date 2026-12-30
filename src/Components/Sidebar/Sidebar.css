@@ -348,3 +348,27 @@
   background: rgba(255, 255, 255, 0.16);
   color: inherit;
 }
+
+/* Product mark at the bottom: small and light, the company brand stays on top */
+.th-sb-powered {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.th-sb-powered-logo { width: 16px; height: 16px; object-fit: contain; opacity: 0.75; flex-shrink: 0; }
+.th-sb-powered-name { font-weight: 500; color: rgba(255, 255, 255, 0.72); }
+.th-sidebar-container:not(:hover):not(.is-hovered):not(.is-pinned):not(.is-expanded):not(.is-mobile-open) .th-sb-powered-text {
+  display: none;
+}
+.th-sidebar-container:not(:hover):not(.is-hovered):not(.is-pinned):not(.is-expanded):not(.is-mobile-open) .th-sb-powered {
+  justify-content: center;
+  padding: 10px 0 12px;
+}

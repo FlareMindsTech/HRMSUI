@@ -1099,3 +1099,19 @@
     font-size: 13px;
   }
 }
+
+/* Customer company brand in the top bar */
+.th-topnav-org-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.th-topnav-org-logo { width: 100%; height: 100%; object-fit: contain; display: block; }
+.th-topnav-org-initials { font-size: 12px; font-weight: 700; color: #0f172a; }
+.th-topnav-brand-link .th-topnav-brand-title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }

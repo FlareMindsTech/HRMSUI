@@ -33,6 +33,10 @@ const ServerDownPage = lazy(() => import('./Pages/Errors/ServerDownPage'));
 
 // Route-level code-splitting with React.lazy
 const Dashboard = lazy(() => import('./Pages/Dashboard/Dashboard'));
+const ProjectReports = lazy(() => import('./Pages/Dashboard/Projects/insights/ProjectReports'));
+const ProjectTimesheets = lazy(() => import('./Pages/Dashboard/Projects/insights/Timesheets'));
+const ProjectDailyReports = lazy(() => import('./Pages/Dashboard/Projects/insights/DailyReports'));
+const ProjectSprints = lazy(() => import('./Pages/Dashboard/Projects/insights/SprintsPage'));
 const Organisation = lazy(() => import('./Pages/Dashboard/Organisation'));
 const BranchesPage = lazy(() => import('./Pages/Dashboard/BranchesPage'));
 const HrOnboarding = lazy(() => import('./Pages/Dashboard/HrOnboarding'));
@@ -404,6 +408,10 @@ function App() {
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/projects" element={<ProjectManagement />} />
               <Route path="/projects/tasks" element={<TasksPage />} />
+              <Route path="/projects/sprints" element={<ProjectSprints />} />
+              <Route path="/projects/daily-reports" element={<ProjectDailyReports />} />
+              <Route path="/projects/timesheets" element={<ProjectTimesheets />} />
+              <Route path="/projects/reports" element={<ProjectReports />} />
               <Route path="/tasks" element={<TasksPage />} />
               <Route path="/epfo" element={<Epfo />} />
               <Route path="/lifecycle" element={<LifecycleManagement />} />

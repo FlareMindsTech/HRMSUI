@@ -1,3 +1,4 @@
+import Footer from '../Components/Footer/Footer';
 import React, { useState, useEffect } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useSelector, useDispatch } from "react-redux";
@@ -152,6 +153,7 @@ export default function Layout() {
           <React.Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </React.Suspense>
+          <Footer />
         </main>
       </div>
     </div>

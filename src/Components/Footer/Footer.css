@@ -1,29 +1,18 @@
-/* ==========================================================================
-   Footer Stylesheet (Footer.css)
-   Scoped styling for TeamHub Enterprise HRMS bottom status & copyright bar.
-   Tokens only, 12px grey.
-   ========================================================================== */
-
+/* Light "Powered by" footer shown under every page */
 .app-footer {
-  font-size: var(--fs-small);
-  color: var(--c-text-2);
   display: flex;
   align-items: center;
-  gap: var(--s-2);
-  letter-spacing: 0.01em;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 18px 16px 22px;
+  margin-top: 24px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-tertiary, #64748b);
+  border-top: 1px solid var(--color-border, #e6e2dc);
   user-select: none;
 }
-
-.app-footer-brand {
-  color: var(--c-gold);
-  font-weight: 700;
-}
-
-.app-footer-dot {
-  color: var(--c-gold);
-}
-
-.app-footer-copy {
-  color: var(--c-text-2);
-  white-space: nowrap;
-}
+.app-footer-brand { font-weight: 600; color: var(--ink-secondary, #475569); }
+.app-footer-dot { opacity: 0.6; }
+.app-footer-copy { white-space: nowrap; }

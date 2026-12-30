@@ -97,11 +97,7 @@ import HolidayCalendarsSection from "./HolidayCalendarsSection";
 import FinancialYearsSection from "./FinancialYearsSection";
 import LeaveSettingsSection from "./LeaveSettingsSection";
 import BranchSettingsSection from "./BranchSettingsSection";
-import {
-  BRANCH_NAV_GROUPS,
-  filterNavGroups,
-  sanitizeBranchTab,
-} from "./navigation/orgNavConfig";
+import { sanitizeBranchTab } from "./navigation/orgNavConfig";
 
 const BRANCH_TYPES = [
   { value: "HEAD_OFFICE", label: "Head Office (HQ)" },
@@ -1481,9 +1477,6 @@ export default function BranchesSection({
       ? managerName.split(" ").map((n) => n[0]).filter(Boolean).slice(0, 2).join("").toUpperCase()
       : "BM";
 
-    const branchNavGroups = filterNavGroups(BRANCH_NAV_GROUPS, canViewCode);
-    const branchFlatTabs = branchNavGroups.flatMap((g) => g.tabs);
-    const branchDeptCount = getBranchDepartments(lockedBId).length;
 
     return (
       <div className="branch-detail-workspace">
@@ -1602,36 +1595,6 @@ export default function BranchesSection({
             </div>
           </div>
 
-          {/* Horizontal Branch Sub-Page Navigation Tabs */}
-          <nav className="branch-workspace-tabs" aria-label="Branch workspace sections">
-            {branchFlatTabs.map((tab) => {
-              const isActive = detailActiveTab === tab.key;
-              const shortLabel =
-                tab.key === "overview"
-                  ? "Overview"
-                  : tab.key === "members"
-                    ? `Staff (${branchMembers.length})`
-                    : tab.key === "departments"
-                      ? `Departments (${branchDeptCount})`
-                      : tab.key === "reporting"
-                        ? "Hierarchy"
-                        : tab.key === "holidays"
-                          ? "Holidays"
-                          : tab.key === "settings"
-                            ? "Settings"
-                            : tab.label;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  className={`branch-workspace-tab-btn ${isActive ? "active" : ""}`}
-                  onClick={() => handleDetailTabChange(tab.key)}
-                >
-                  {shortLabel}
-                </button>
-              );
-            })}
-          </nav>
         </div>
 
         {/* ── Workspace Content Area ── */}

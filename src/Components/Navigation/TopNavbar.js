@@ -24,6 +24,7 @@ import {
   getSectionLandingPath,
 } from '../../config/accessRules';
 import { useBranch } from '../../context/BranchContext';
+import useOrgBrand from '../../hooks/useOrgBrand';
 import { useSocket } from '../../context/SocketContext';
 import { SAAS_NAME, SAAS_LOGO, resolveMediaUrl } from '../../config/brand';
 import ProfileDrawer from './ProfileDrawer';
@@ -76,6 +77,9 @@ export default function TopNavbar() {
 
   const isSuperAdmin = useSelector(selectIsSystemAdmin);
   const { branches } = useBranch();
+  const orgBrand = useOrgBrand();
+  const [orgLogoFailed, setOrgLogoFailed] = useState(false);
+  useEffect(() => setOrgLogoFailed(false), [orgBrand.logo]);
   const {
     unreadCount,
     notifications,
@@ -101,6 +105,8 @@ export default function TopNavbar() {
   ];
 
   const access = buildAccessContext(user, menus, permissions);
+  // Tenant users see their own company; only platform admins see the product brand.
+  const showOrgBrand = !access.isPlatform && Boolean(orgBrand.name);
 
   /* ----------------------------------------------------------------------
    * 2. If we have valid dynamic navigation, merge it while preserving the
@@ -378,12 +384,30 @@ export default function TopNavbar() {
               <LuPanelLeft size={19} />
             </button>
           )}
-          <Link to={brandPath} className="th-topnav-brand-link" title={SAAS_NAME}>
-            <div className="th-topnav-brand-badge th-topnav-saas-badge">
-              <img src={SAAS_LOGO} alt={SAAS_NAME} className="th-topnav-saas-logo" />
-            </div>
-            <span className="th-topnav-brand-title">{SAAS_NAME}</span>
-          </Link>
+          {showOrgBrand ? (
+            <Link to={brandPath} className="th-topnav-brand-link" title={orgBrand.name}>
+              <div className="th-topnav-brand-badge th-topnav-org-badge">
+                {orgBrand.logo && !orgLogoFailed ? (
+                  <img
+                    src={orgBrand.logo}
+                    alt={`${orgBrand.name} logo`}
+                    className="th-topnav-org-logo"
+                    onError={() => setOrgLogoFailed(true)}
+                  />
+                ) : (
+                  <span className="th-topnav-org-initials">{orgBrand.initials}</span>
+                )}
+              </div>
+              <span className="th-topnav-brand-title">{orgBrand.name}</span>
+            </Link>
+          ) : (
+            <Link to={brandPath} className="th-topnav-brand-link" title={SAAS_NAME}>
+              <div className="th-topnav-brand-badge th-topnav-saas-badge">
+                <img src={SAAS_LOGO} alt={SAAS_NAME} className="th-topnav-saas-logo" />
+              </div>
+              <span className="th-topnav-brand-title">{SAAS_NAME}</span>
+            </Link>
+          )}
         </div>
 
         {/* ── Center Nav ── */}

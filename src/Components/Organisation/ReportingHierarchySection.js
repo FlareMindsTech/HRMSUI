@@ -12,14 +12,10 @@ import {
   FaProjectDiagram,
   FaPlus,
   FaTrash,
-  FaUserTie,
-  FaUser,
   FaChevronDown,
-  FaChevronUp,
   FaLink,
   FaSearch,
   FaTimes,
-  FaBuilding,
   FaArrowRight,
   FaCheckCircle,
 } from "react-icons/fa";
@@ -269,122 +265,78 @@ function HierarchyTreeNode({
     ? "Organization Owner"
     : (node.designation || node.role?.roleName || "Team Member");
 
+  const fullName = node.name || `${node.firstName || ""} ${node.lastName || ""}`.trim() || "Employee";
+  const count = hasChildren ? node.children.length : 0;
+  const tag = isExecutive && !hasChildren
+    ? { cls: "rh-tag-warn", label: "No manager" }
+    : node.isPrimary === false
+    ? { cls: "rh-tag-soft", label: "Functional lead" }
+    : null;
+
   return (
-    <div className="rep-tree-node-block">
-      {/* Node Card */}
+    <div className="rh-node">
       <div
-        className={`rep-node-card ${cardType} ${isMatched ? "highlighted" : ""} ${isDimmed ? "dimmed" : ""}`}
+        className={`rh-row ${cardType} ${isMatched ? "is-match" : ""} ${isDimmed ? "is-dim" : ""} ${hasChildren ? "has-kids" : ""}`}
+        style={{ "--rh-level": level }}
       >
-        {/* Top Badges & Actions */}
-        <div className="d-flex align-items-center justify-content-between mb-1.5">
-          <div className="d-flex align-items-center gap-1.5 flex-wrap">
-            {isExecutive && hasChildren ? (
-              <span className="rep-card-top-tag rep-tag-crown">
-                <LuUserCheck size={11} /> Reporting Head
-              </span>
-            ) : isExecutive ? (
-              <span className="rep-card-top-tag rep-tag-unassigned">
-                <LuUser size={11} /> No Manager Assigned
-              </span>
-            ) : isManager ? (
-              <span className="rep-card-top-tag rep-tag-manager">
-                <FaUserTie size={9} /> Line Manager
-              </span>
-            ) : (
-              <span className="rep-card-top-tag rep-tag-direct">
-                <FaUser size={9} /> Direct Report
-              </span>
-            )}
+        <button
+          type="button"
+          className={`rh-caret ${hasChildren ? "" : "is-empty"} ${isExpanded ? "is-open" : ""}`}
+          onClick={() => hasChildren && onToggleExpand(nodeId)}
+          disabled={!hasChildren}
+          aria-expanded={hasChildren ? isExpanded : undefined}
+          aria-label={hasChildren ? `${isExpanded ? "Hide" : "Show"} ${count} reports of ${fullName}` : undefined}
+        >
+          {hasChildren && <FaChevronDown size={10} />}
+        </button>
 
-            {node.isPrimary === false && (
-              <span className="rep-card-top-tag rep-tag-functional">
-                Functional Lead
-              </span>
-            )}
+        <div className={`rh-avatar ${isExecutive ? "is-dark" : ""}`} aria-hidden="true">{initials}</div>
+
+        <div className="rh-main" onClick={() => hasChildren && onToggleExpand(nodeId)}>
+          <div className="rh-name" title={fullName}>
+            {fullName}
+            <span className="rh-code">{node.employeeCode || ""}</span>
           </div>
-
-          <div className="rep-card-actions">
-            {hasChildren && (
-              <button
-                type="button"
-                className={`rep-reports-toggle-btn ${isExpanded ? "expanded" : ""}`}
-                onClick={() => onToggleExpand(nodeId)}
-                title={isExpanded ? "Collapse Direct Reports" : "Expand Direct Reports"}
-              >
-                {isExpanded ? <FaChevronUp size={9} /> : <FaChevronDown size={9} />}
-                <span>
-                  {node.children.length} {node.children.length === 1 ? "Report" : "Reports"}
-                </span>
-              </button>
-            )}
-
-            {onAddDirectReport && (
-              <button
-                type="button"
-                className="rep-card-action-btn"
-                title={`Assign a direct report under ${node.name || node.firstName}`}
-                onClick={() => onAddDirectReport(node)}
-              >
-                <FaPlus size={9} /> Add Report
-              </button>
-            )}
+          <div className="rh-role" title={displayDesignation}>
+            {displayDesignation}
+            {node.department ? <span className="rh-dot">·</span> : null}
+            {node.department || ""}
           </div>
         </div>
 
-        {/* Card Main Info */}
-        <div className="rep-card-main">
-          <div className={`rep-card-avatar ${isExecutive ? "rep-avatar-dark" : "rep-avatar-light"}`}>
-            {initials}
-            <span className="rep-avatar-status-dot" title="Active Member" />
-          </div>
+        <span className={`employee-role-badge employee-role-badge--${roleMeta.tier} rh-badge`}>{roleMeta.label}</span>
+        {tag && <span className={`rh-tag ${tag.cls}`}>{tag.label}</span>}
 
-          <div className="rep-card-details">
-            <div
-              className="rep-card-name"
-              title={node.name || `${node.firstName || ""} ${node.lastName || ""}`}
-            >
-              {node.name || `${node.firstName || ""} ${node.lastName || ""}`.trim() || "Employee"}
-            </div>
-            <div
-              className="rep-card-role"
-              title={displayDesignation}
-            >
-              {displayDesignation}
-            </div>
-          </div>
-        </div>
+        <span className={`rh-count ${count ? "" : "is-zero"}`} title={`${count} direct ${count === 1 ? "report" : "reports"}`}>
+          {count ? `${count} ${count === 1 ? "report" : "reports"}` : ""}
+        </span>
 
-        {/* Meta Row: Employee Code + Department */}
-        <div className="rep-card-meta-row">
-          <span className="rep-code-chip">{node.employeeCode || "EMP"}</span>
-          <span className={`employee-role-badge employee-role-badge--${roleMeta.tier}`}>
-            {roleMeta.label}
-          </span>
-          {node.department && (
-            <span className="rep-dept-chip" title={node.department}>
-              <FaBuilding size={9} className="me-1 opacity-75" />
-              {node.department}
-            </span>
-          )}
-        </div>
+        {onAddDirectReport && (
+          <button
+            type="button"
+            className="rh-add"
+            title={`Add a person who reports to ${fullName}`}
+            aria-label={`Add a person who reports to ${fullName}`}
+            onClick={() => onAddDirectReport(node)}
+          >
+            <FaPlus size={10} /> <span>Add report</span>
+          </button>
+        )}
       </div>
 
-      {/* Recursive Children with Guide Rails */}
       {hasChildren && isExpanded && (
-        <div className="rep-branch-nest">
+        <div className="rh-children">
           {node.children.map((child) => (
-            <div key={child._id || child.employeeCode} className="rep-branch-item">
-              <span className="rep-branch-feeder-arm" />
-              <HierarchyTreeNode
-                node={child}
-                level={level + 1}
-                searchQuery={searchQuery}
-                expandedIds={expandedIds}
-                onToggleExpand={onToggleExpand}
-                onAddDirectReport={onAddDirectReport}
-                matchedIdSet={matchedIdSet}
-              />
-            </div>
+            <HierarchyTreeNode
+              key={child._id || child.employeeCode}
+              node={child}
+              level={level + 1}
+              searchQuery={searchQuery}
+              expandedIds={expandedIds}
+              onToggleExpand={onToggleExpand}
+              onAddDirectReport={onAddDirectReport}
+              matchedIdSet={matchedIdSet}
+            />
           ))}
         </div>
       )}
@@ -505,12 +457,9 @@ function ReportingHierarchySection({ lockedBranchId }) {
     [employees, isOwner, formData.employeeId]
   );
 
-  // Auto-expand all nodes when tree loads
+  // Start collapsed: only the top people show; click a row to see their team.
   useEffect(() => {
-    if (rootNodes && rootNodes.length > 0) {
-      const allIds = collectAllNodeIds(rootNodes);
-      setExpandedIds(allIds);
-    }
+    setExpandedIds(new Set());
   }, [rootNodes]);
 
   // KPI Metrics
@@ -828,9 +777,9 @@ function ReportingHierarchySection({ lockedBranchId }) {
                 bodyClassName="py-5"
               />
             ) : (
-              <div className="rep-tree-flow-container">
+              <div className="rh-tree" role="tree" aria-label="Reporting hierarchy">
                 {rootNodes.map((rootNode, idx) => (
-                  <div key={rootNode._id || rootNode.employeeCode || idx} className="rep-tree-flow-root">
+                  <div key={rootNode._id || rootNode.employeeCode || idx} className="rh-root">
                     <HierarchyTreeNode
                       node={rootNode}
                       level={0}
