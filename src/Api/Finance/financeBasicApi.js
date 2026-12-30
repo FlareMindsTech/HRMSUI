@@ -160,3 +160,9 @@ export const reviseSalaryApi = (userId, body) =>
 
 export const cancelSalaryRevisionApi = (id) =>
   unwrap(apiFetch(`/api/compensation/revise/${encodeURIComponent(id)}`, { method: "DELETE" }), "Failed to cancel the revision.");
+
+export const getPayRulesApi = (month) =>
+  unwrap(apiFetch(`/api/finance/pay-rules?month=${encodeURIComponent(month || "")}`), "Failed to load pay rules.");
+
+export const confirmPayRulesApi = () =>
+  unwrap(apiFetch("/api/finance/pay-rules/confirm", { method: "POST" }), "Failed to confirm pay rules.");

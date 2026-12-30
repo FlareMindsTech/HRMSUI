@@ -17,7 +17,10 @@ import {
   runPayrollApi,
   setPayrollOvertimeApi,
   unlockPayrollApi,
+  getPayRulesApi,
+  confirmPayRulesApi,
 } from "../../../Api/Finance/financeBasicApi";
+import { PayRulesCard, PayRulesCheckModal } from "./PayRules";
 
 const previousMonthKey = () => {
   const d = new Date();
@@ -42,6 +45,7 @@ const LOP_KIND_LABEL = {
   HALF_DAY_UNPAID_LEAVE: "Half day + unpaid leave",
   HALF_LEAVE_HALF_ABSENT: "Half-day leave + absent",
   UNPAID_HALF_LEAVE: "Unpaid half-day leave",
+  LATE_MARKS: "Late marks",
 };
 
 const monthIsOver = (key) => {
@@ -189,10 +193,18 @@ function AdjustmentPanel({ row, editable, onChanged, onError }) {
               <li key={d.date}>
                 {new Date(`${d.date}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", weekday: "short" })}
                 {" · "}
-                {LOP_KIND_LABEL[d.kind] || d.kind} ({d.lop} day)
+                {d.kind === "LATE_MARKS" && row.lopDetail?.latesPerHalfDay
+                  ? `${row.lopDetail.latesPerHalfDay} late marks`
+                  : LOP_KIND_LABEL[d.kind] || d.kind}{" "}
+                ({d.lop} day)
               </li>
             ))}
           </ul>
+        )}
+        {row.lopDetail?.latesPerHalfDay > 0 && row.lopDetail?.lateMarks > 0 && (
+          <div className="small text-muted mt-1">
+            Late {row.lopDetail.lateMarks} time(s) this month. Every {row.lopDetail.latesPerHalfDay} late marks cut half a day.
+          </div>
         )}
         {row.lopDetail?.notTrackedDays > 0 && (
           <div className="small text-muted mt-1">
@@ -295,9 +307,43 @@ export default function PayrollRun({ canManage, isOwner }) {
     load();
   }, [load]);
 
+  const [payRules, setPayRules] = useState(null);
+  const [showRulesCheck, setShowRulesCheck] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getPayRulesApi(month)
+      .then((d) => alive && setPayRules(d))
+      .catch(() => alive && setPayRules(null));
+    return () => {
+      alive = false;
+    };
+  }, [month]);
+
   const run = data?.run || null;
   const status = run?.status || "NOT_RUN";
   const editable = canManage && status === "DRAFT";
+
+  const runNow = () => act(() => runPayrollApi(month), "Payroll calculated. Review the lines, then lock.");
+  // First payroll: show the pay rules once and ask HR to confirm them.
+  const startRun = () => {
+    if (payRules && !payRules.confirmed && payRules.canConfirm) setShowRulesCheck(true);
+    else runNow();
+  };
+  const confirmRulesAndRun = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await confirmPayRulesApi();
+      setPayRules((prev) => (prev ? { ...prev, confirmed: res?.confirmed || { at: new Date().toISOString() } } : prev));
+      setShowRulesCheck(false);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    runNow();
+  };
 
   const act = async (fn, message) => {
     setBusy(true);
@@ -371,7 +417,7 @@ export default function PayrollRun({ canManage, isOwner }) {
         </div>
         <div className="d-flex gap-2 flex-wrap">
           {canManage && status !== "LOCKED" && (
-            <Button onClick={() => act(() => runPayrollApi(month), "Payroll calculated. Review the lines, then lock.")} disabled={busy}>
+            <Button onClick={startRun} disabled={busy}>
               {run ? <MdRefresh className="me-1" aria-hidden="true" /> : <MdPlayArrow className="me-1" aria-hidden="true" />}
               {run ? "Re-run" : "Run payroll"}
             </Button>
@@ -399,6 +445,8 @@ export default function PayrollRun({ canManage, isOwner }) {
 
       {error && <FeedbackAlert variant="danger" message={error} className="mb-3" />}
       {notice && <FeedbackAlert variant="success" message={notice} className="mb-3" />}
+
+      <PayRulesCard data={payRules} />
 
       {run && (
         <div className="fin-kpis">
@@ -534,6 +582,14 @@ export default function PayrollRun({ canManage, isOwner }) {
           </>
         )}
       </div>
+
+      <PayRulesCheckModal
+        show={showRulesCheck}
+        data={payRules}
+        busy={busy}
+        onConfirm={confirmRulesAndRun}
+        onHide={() => setShowRulesCheck(false)}
+      />
 
       <Modal show={confirm === "lock"} onHide={() => setConfirm(null)} centered>
         <Modal.Header closeButton>

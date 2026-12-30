@@ -62,6 +62,20 @@ export const GUIDE_SECTIONS = [
         path: "/settings/organization?tab=attendance",
       },
       {
+        name: "Full day and half day hours",
+        what: "How many hours make a full day (Present) and a half day. Hours are real work: punch in to punch out, minus the shift's lunch break. Less than the half-day hours is Absent. If full day is left empty, 7 h is used (or the shift's own hours if the shift is shorter).",
+        example: "Shift 9:30 to 6:30 with 1 h lunch. Punch 9:35 to 6:30 = 7 h 55 min real work = Present. 10:30 to 5:30 = 6 h = Half Day. 2 h = Absent.",
+        where: "Control > Settings > Attendance & Shifts",
+        path: "/settings/organization?tab=attendance",
+      },
+      {
+        name: "Late coming cut (optional)",
+        what: "Every few late marks in a month cut half a day's pay. Off by default; the company picks the number.",
+        example: "Every 3 late marks = half day: late 7 times in December cuts 1 day (2 x half day).",
+        where: "Control > Settings > Attendance & Shifts",
+        path: "/settings/organization?tab=attendance",
+      },
+      {
         name: "Auto punch-out",
         what: "If someone forgets to punch out, the day is closed automatically a few hours after the shift ends, and marked as closed by the system.",
         example: "Shift ends 6:30 PM, cutoff 2 hours: closed at 8:30 PM if still open.",

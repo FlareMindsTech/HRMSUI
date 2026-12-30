@@ -930,20 +930,6 @@ export default function AttendanceWorkspaceSection({ onNavigateTab }) {
                       <span className="attendance-form-hint">Minimum minutes for half-day credit (240 min = 4 hrs).</span>
                     </div>
 
-                    <div className="attendance-field">
-                      <label className="attendance-form-label">Late Cutoff Time</label>
-                      <input
-                        type="time"
-                        className="attendance-form-control"
-                        value={lateCutoff}
-                        onChange={(e) => {
-                          setLateCutoff(e.target.value);
-                          setOrgDirty(true);
-                        }}
-                        disabled={!canEditOrg}
-                      />
-                      <span className="attendance-form-hint">Punch-ins after this time mark as late arrival.</span>
-                    </div>
 
                     <div className="attendance-field">
                       <label className="attendance-form-label">Punch-In Grace Period</label>
@@ -1080,24 +1066,6 @@ export default function AttendanceWorkspaceSection({ onNavigateTab }) {
                       Overtime Thresholds &amp; Caps
                     </div>
                     <div className="attendance-grid-3col">
-                      <div className="attendance-field">
-                        <label className="attendance-form-label">OT Starts After</label>
-                        <div className="attendance-input-wrap">
-                          <input
-                            type="number"
-                            min="0"
-                            className="attendance-form-control has-unit"
-                            value={overtimeStartAfterMinutes}
-                            onChange={(e) => {
-                              setOvertimeStartAfterMinutes(e.target.value);
-                              setOrgDirty(true);
-                            }}
-                            disabled={!canEditOrg}
-                          />
-                          <span className="attendance-input-unit">min</span>
-                        </div>
-                        <span className="attendance-form-hint">Buffer after shift end before OT accrues.</span>
-                      </div>
 
                       <div className="attendance-field">
                         <label className="attendance-form-label">Minimum OT Window</label>

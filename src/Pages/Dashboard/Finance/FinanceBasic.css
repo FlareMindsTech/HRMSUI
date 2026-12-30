@@ -332,3 +332,23 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Pay rules */
+.fin-rules-card { padding: 14px 18px; }
+.fin-rules-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.fin-rules-toggle {
+  display: inline-flex; align-items: center; background: none; border: 0; padding: 4px 0;
+  color: var(--color-text, inherit); font-size: 0.95rem; text-align: left;
+}
+.fin-rules-toggle:focus-visible { outline: 2px solid var(--color-primary, #2563eb); outline-offset: 2px; border-radius: 6px; }
+.fin-rules { margin: 0; display: grid; gap: 0; }
+.fin-rule {
+  display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 12px;
+  padding: 10px 0; border-top: 1px solid var(--color-border, #e6e2dc);
+}
+.fin-rule:first-child { border-top: 0; }
+.fin-rule dt { font-weight: 600; font-size: 0.875rem; }
+.fin-rule dd { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.fin-rule-value { font-size: 0.9rem; }
+.fin-rule-note { font-size: 0.8rem; color: var(--color-text-muted, #6b7280); }
+@media (max-width: 576px) { .fin-rule { grid-template-columns: 1fr; gap: 2px; } }

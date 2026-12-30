@@ -1259,6 +1259,21 @@ function LeaveSettingsSection({ lockedBranchId }) {
                     ? ` Up to ${policyFormData.carryForwardLimit} day(s) will move.`
                     : ` Left at 0, up to one year's quota (${policyFormData.entitlement || 0} days) moves.`}
                 </Form.Text>
+                <Form.Label htmlFor="maximumBalance" className="small fw-semibold mt-2 mb-1">
+                  Most days an employee can hold
+                </Form.Label>
+                <Form.Control
+                  id="maximumBalance"
+                  type="number"
+                  min="0"
+                  value={policyFormData.maximumBalance}
+                  onChange={(e) => setPolicyFormData({ ...policyFormData, maximumBalance: Number(e.target.value) })}
+                />
+                <Form.Text className="text-muted">
+                  {Number(policyFormData.maximumBalance) > 0
+                    ? `This year's quota plus carried days can't go above ${policyFormData.maximumBalance} days.`
+                    : "0 = no limit."}
+                </Form.Text>
               </>
             )}
           </Col>
@@ -1331,6 +1346,13 @@ function LeaveSettingsSection({ lockedBranchId }) {
                 className="mt-2"
               />
             )}
+            <Form.Text className="text-muted d-block">
+              {policyFormData.probationRestriction
+                ? Number(policyFormData.probationDays) > 0
+                  ? `New joiners can use this leave ${policyFormData.probationDays} days after their joining date.`
+                  : "New joiners can't use this leave until their probation is confirmed. Or enter days after joining."
+                : "Off: new joiners can use this leave from day one."}
+            </Form.Text>
           </Col>
           <Col md={6}>
             <Form.Check

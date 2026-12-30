@@ -161,7 +161,9 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     gracePeriodMinutes: 15,
     attendanceGracePeriod: 15,
     halfDayThresholdHours: 4.5,
-    fullDayThresholdHours: 8,
+    fullDayThresholdHours: "",
+    lateDeductionEnabled: false,
+    latesPerHalfDay: 3,
     overtimeEnabled: true,
     overtimeStartAfterMinutes: 540,
     minimumOvertimeMinutes: 30,
@@ -290,7 +292,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
           currency: sett?.currency || "INR",
           currencySymbol: sett?.currencySymbol || "₹",
           weekStartDay: pol?.weekStartDay || sett?.weekStartDay || "Monday",
-          defaultWorkingHours: sett?.defaultWorkingHours || (standardMins ? standardMins / 60 : 9),
+          defaultWorkingHours: standardMins ? Math.round((standardMins / 60) * 100) / 100 : (sett?.defaultWorkingHours || 9),
           status: sett?.status || "ACTIVE",
 
           // Attendance Policy fields preserved from single source of truth
@@ -307,10 +309,11 @@ function OrganizationSettingsSection({ onNavigateTab }) {
           lateCutoff: pol?.lateCutoff || "09:15 AM",
           gracePeriodMinutes: graceMins,
           attendanceGracePeriod: graceMins,
-          halfDayThresholdHours: sett?.halfDayThresholdHours !== undefined
-            ? sett.halfDayThresholdHours
-            : (halfDayMins ? halfDayMins / 60 : 4.5),
-          fullDayThresholdHours: sett?.fullDayThresholdHours !== undefined ? sett.fullDayThresholdHours : 8,
+          halfDayThresholdHours: halfDayMins ? Math.round((halfDayMins / 60) * 100) / 100 : 4.5,
+          // Empty = a full day is the shift's working hours.
+          fullDayThresholdHours: Number(pol?.fullDayMinutes) > 0 ? Math.round((pol.fullDayMinutes / 60) * 100) / 100 : "",
+          lateDeductionEnabled: pol?.lateDeductionEnabled === true,
+          latesPerHalfDay: Number(pol?.latesPerHalfDay) > 0 ? pol.latesPerHalfDay : 3,
           overtimeEnabled: pol?.overtimeEnabled !== undefined ? pol.overtimeEnabled : true,
           overtimeStartAfterMinutes: pol?.overtimeStartAfterMinutes !== undefined
             ? pol.overtimeStartAfterMinutes
@@ -383,8 +386,28 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     try {
       setSaveLoading(true);
 
-      const standardMins = Number(formData.standardWorkingMinutes) || (Number(formData.defaultWorkingHours) * 60) || 540;
-      const halfDayMins = Number(formData.halfDayMinutes) || (Number(formData.halfDayThresholdHours) * 60) || 270;
+      const standardMins = Math.round(Number(formData.defaultWorkingHours) * 60) || Number(formData.standardWorkingMinutes) || 540;
+      const halfDayMins = Math.round(Number(formData.halfDayThresholdHours) * 60) || Number(formData.halfDayMinutes) || 270;
+      const fullDayHours = String(formData.fullDayThresholdHours ?? "").trim();
+      const fullDayMins = fullDayHours === "" ? null : Math.round(Number(fullDayHours) * 60);
+      if (activeTab === "attendance") {
+        if (fullDayMins !== null && (!Number.isFinite(fullDayMins) || fullDayMins < 60 || fullDayMins > 1440)) {
+          setError("Full day hours must be between 1 and 24, or left empty to use the shift hours.");
+          setSaveLoading(false);
+          return;
+        }
+        if (fullDayMins !== null && halfDayMins >= fullDayMins) {
+          setError("Half day hours must be less than full day hours.");
+          setSaveLoading(false);
+          return;
+        }
+        const lates = Number(formData.latesPerHalfDay);
+        if (formData.lateDeductionEnabled && (!Number.isInteger(lates) || lates < 1 || lates > 31)) {
+          setError("Late marks per half day must be a whole number from 1 to 31.");
+          setSaveLoading(false);
+          return;
+        }
+      }
       const graceMins = Number(formData.gracePeriodMinutes ?? formData.attendanceGracePeriod) || 0;
 
       const orgPayload = {
@@ -392,7 +415,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         defaultWorkingHours: Math.round((standardMins / 60) * 10) / 10,
         attendanceGracePeriod: graceMins,
         halfDayThresholdHours: Math.round((halfDayMins / 60) * 10) / 10,
-        fullDayThresholdHours: Number(formData.fullDayThresholdHours) || 8,
+        fullDayThresholdHours: fullDayMins ? Math.round((fullDayMins / 60) * 10) / 10 : 8,
         leaveNoticeDays: Number(formData.leaveNoticeDays) || 0,
         carryForwardLimit: Number(formData.carryForwardLimit) || 0,
         payrollProcessingDay: Number(formData.payrollProcessingDay) || 28,
@@ -438,6 +461,9 @@ function OrganizationSettingsSection({ onNavigateTab }) {
         timeZone: formData.timeZone || "Asia/Kolkata",
         standardWorkingMinutes: standardMins,
         halfDayMinutes: halfDayMins,
+        fullDayMinutes: fullDayMins,
+        lateDeductionEnabled: Boolean(formData.lateDeductionEnabled),
+        latesPerHalfDay: Number(formData.latesPerHalfDay) || 3,
         lateCutoff: formData.lateCutoff || "09:15 AM",
         gracePeriodMinutes: graceMins,
         overtimeEnabled: Boolean(formData.overtimeEnabled),
@@ -667,60 +693,15 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                     Regional & Localization Defaults
                   </h5>
                   <p className="text-muted small mb-4">
-                    Standardize global timezone, default currency symbols, date/time formatting, and weekly work hours.
+                    Time zone for punch times and the standard work hours used for overtime.
                   </p>
 
                   <Row className="g-3">
                     <Col md={6}>
                       <Form.Group>
-                        <Form.Label className="small fw-semibold">Date Format</Form.Label>
-                        <Form.Select
-                          value={formData.dateFormat}
-                          onChange={(e) => setFormData({ ...formData, dateFormat: e.target.value })}
-                          disabled={!canUpdateGeneral}
-                        >
-                          <option value="YYYY-MM-DD">YYYY-MM-DD (2026-09-25)</option>
-                          <option value="DD/MM/YYYY">DD/MM/YYYY (25/09/2026)</option>
-                          <option value="MM/DD/YYYY">MM/DD/YYYY (09/25/2026)</option>
-                          <option value="DD-MMM-YYYY">DD-MMM-YYYY (25-Sep-2026)</option>
-                          <option value="YYYY/MM/DD">YYYY/MM/DD (2026/09/25)</option>
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Time Format</Form.Label>
-                        <Form.Select
-                          value={formData.timeFormat}
-                          onChange={(e) => setFormData({ ...formData, timeFormat: e.target.value })}
-                          disabled={!canUpdateGeneral}
-                        >
-                          <option value="HH:mm">24-Hour (14:30)</option>
-                          <option value="hh:mm A">12-Hour AM/PM (02:30 PM)</option>
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
                         <Form.Label className="small fw-semibold">Default Currency</Form.Label>
-                        <Form.Select
-                          value={formData.currency}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            const sym = val === "INR" ? "₹" : val === "USD" ? "$" : val === "EUR" ? "€" : val === "GBP" ? "£" : val === "AED" ? "د.إ" : val === "SGD" ? "S$" : "$";
-                            setFormData({ ...formData, currency: val, currencySymbol: sym });
-                          }}
-                          disabled={!canUpdateGeneral}
-                        >
-                          <option value="INR">INR (₹ - Indian Rupee)</option>
-                          <option value="USD">USD ($ - US Dollar)</option>
-                          <option value="EUR">EUR (€ - Euro)</option>
-                          <option value="GBP">GBP (£ - British Pound)</option>
-                          <option value="AED">AED (د.إ - UAE Dirham)</option>
-                          <option value="SGD">SGD (S$ - Singapore Dollar)</option>
-                          <option value="CAD">CAD (CA$ - Canadian Dollar)</option>
-                          <option value="AUD">AUD (A$ - Australian Dollar)</option>
-                        </Form.Select>
+                        <Form.Control type="text" value="INR (₹ Indian Rupee)" readOnly disabled />
+                        <Form.Text className="extra-small text-muted">Payroll, PF and ESI are calculated in Indian rupees.</Form.Text>
                       </Form.Group>
                     </Col>
                     <Col md={6}>
@@ -738,20 +719,6 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                           <option value="Asia/Dubai">Asia/Dubai (GST +04:00)</option>
                           <option value="Asia/Singapore">Asia/Singapore (SGT +08:00)</option>
                           <option value="UTC">UTC (Coordinated Universal Time)</option>
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Week Starts On</Form.Label>
-                        <Form.Select
-                          value={formData.weekStartDay}
-                          onChange={(e) => setFormData({ ...formData, weekStartDay: e.target.value })}
-                          disabled={!canUpdateGeneral}
-                        >
-                          <option value="Monday">Monday</option>
-                          <option value="Sunday">Sunday</option>
-                          <option value="Saturday">Saturday</option>
                         </Form.Select>
                       </Form.Group>
                     </Col>
@@ -953,7 +920,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                             onChange={(e) => setFormData({ ...formData, defaultWorkingHours: e.target.value })}
                             disabled={!canUpdateAttendance}
                           />
-                          <Form.Text className="extra-small text-muted">Equivalent to standard working minutes</Form.Text>
+                          <Form.Text className="extra-small text-muted">Used for overtime when an employee has no shift</Form.Text>
                         </Form.Group>
                       </Col>
                       <Col md={4}>
@@ -968,7 +935,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                             onChange={(e) => setFormData({ ...formData, halfDayThresholdHours: e.target.value })}
                             disabled={!canUpdateAttendance}
                           />
-                          <Form.Text className="extra-small text-muted">Punches below this trigger Half-Day status</Form.Text>
+                          <Form.Text className="extra-small text-muted">Less than this counts as Absent; from this up to a full day counts as Half Day</Form.Text>
                         </Form.Group>
                       </Col>
                       <Col md={4}>
@@ -982,21 +949,44 @@ function OrganizationSettingsSection({ onNavigateTab }) {
                             value={formData.fullDayThresholdHours}
                             onChange={(e) => setFormData({ ...formData, fullDayThresholdHours: e.target.value })}
                             disabled={!canUpdateAttendance}
+                            aria-describedby="full-day-help"
                           />
+                          <Form.Text id="full-day-help" className="extra-small text-muted">
+                            Real work (punch time minus the shift's lunch break) this long or more = Present. Empty = 7 h default.
+                          </Form.Text>
                         </Form.Group>
                       </Col>
-                      <Col md={6}>
-                        <Form.Group>
-                          <Form.Label className="small fw-semibold">Late Arrival Cutoff Time</Form.Label>
-                          <Form.Control
-                            type="text"
-                            placeholder="09:15 AM"
-                            value={formData.lateCutoff}
-                            onChange={(e) => setFormData({ ...formData, lateCutoff: e.target.value })}
+                      <Col md={12}>
+                        <div className="d-flex flex-wrap align-items-center gap-3">
+                          <Form.Check
+                            type="switch"
+                            id="late-deduction-switch"
+                            label="Cut half a day for repeated late coming"
+                            checked={Boolean(formData.lateDeductionEnabled)}
+                            onChange={(e) => setFormData({ ...formData, lateDeductionEnabled: e.target.checked })}
                             disabled={!canUpdateAttendance}
                           />
-                          <Form.Text className="extra-small text-muted">Arrivals after this timestamp are flagged as Late</Form.Text>
-                        </Form.Group>
+                          {formData.lateDeductionEnabled && (
+                            <div className="d-flex align-items-center gap-2">
+                              <span className="small">Every</span>
+                              <Form.Control
+                                type="number"
+                                min="1"
+                                max="31"
+                                step="1"
+                                style={{ width: 80 }}
+                                aria-label="Late marks per half day"
+                                value={formData.latesPerHalfDay}
+                                onChange={(e) => setFormData({ ...formData, latesPerHalfDay: e.target.value })}
+                                disabled={!canUpdateAttendance}
+                              />
+                              <span className="small">late marks in a month = half day loss of pay</span>
+                            </div>
+                          )}
+                        </div>
+                        <Form.Text className="extra-small text-muted">
+                          Off by default. Only full days worked late are counted. Payroll shows each cut with its date.
+                        </Form.Text>
                       </Col>
                       <Col md={6}>
                         <Form.Group>
