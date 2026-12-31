@@ -2047,7 +2047,7 @@ function UserManagement({ initialTab = "users" }) {
                 </div>
               ) : resetRules.length === 0 ? (
                 <div className="text-center py-4 text-muted small">
-                  No custom reset rules configured. Click &quot;Configure Rule&quot; to define role hierarchy.
+                  No rules set. Default: anyone who forgets their password gets a reset code by email. Add a rule only if a role should need approval first.
                 </div>
               ) : (
                 <Table hover className="user-mgmt-table align-middle mb-0">
