@@ -1,19 +1,78 @@
-.subscription-section .subscription-upgrade-btn {
-  background: #FFFFFF !important;
-  background-color: #FFFFFF !important;
-  background-image: none !important;
-  border: 1px solid #CBD5E1 !important;
-  border-color: #CBD5E1 !important;
-  color: #475569 !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+.plan-page { width: 100%; }
+.plan-card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  padding: 20px 22px;
+}
+.plan-eyebrow { font-size: 12px; font-weight: 600; color: #64748b; letter-spacing: 0.02em; }
+
+/* Current plan */
+.plan-hero { position: relative; display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; overflow: hidden; padding-bottom: 24px; }
+.plan-hero-main { min-width: 240px; }
+.plan-hero-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 6px; }
+.plan-hero-title h2 { font-size: 24px; font-weight: 700; color: #0f172a; margin: 0; }
+.plan-hero-price { font-size: 15px; font-weight: 600; color: #334155; }
+.plan-hero-note { font-size: 12.5px; color: #64748b; margin-top: 6px; }
+.plan-hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: 14px; }
+.plan-hero-date { display: flex; gap: 10px; align-items: flex-start; color: #475569; text-align: right; }
+.plan-hero-date > svg { margin-top: 2px; }
+.plan-hero-date-value { font-size: 18px; font-weight: 700; color: #0f172a; }
+.plan-hero-days { font-size: 12.5px; color: #475569; }
+.plan-hero-days.is-warning { color: #b45309; font-weight: 600; }
+.plan-hero-actions { display: flex; gap: 8px; align-items: center; }
+.plan-icon-btn {
+  width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid #e2e8f0; background: #fff; color: #475569; border-radius: 8px;
+}
+.plan-icon-btn:hover { background: #f8fafc; color: #0f172a; }
+.plan-hero-track { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #eef2f7; }
+.plan-hero-track span { display: block; height: 100%; background: #3b82f6; }
+
+.plan-pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid transparent; }
+.plan-pill.is-info { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.plan-pill.is-success { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.plan-pill.is-warning { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.plan-pill.is-danger { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.plan-pill.is-neutral { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+
+.plan-request {
+  display: flex; align-items: center; gap: 10px; margin-top: 14px;
+  padding: 10px 14px; border-radius: 10px; font-size: 13px;
+  background: #f8fafc; border: 1px solid #e2e8f0; color: #334155;
+}
+.plan-request span { flex: 1; }
+.plan-link { background: none; border: 0; padding: 0; color: #2563eb; font-weight: 600; font-size: 13px; }
+.plan-link:hover { text-decoration: underline; }
+
+.plan-section-title { font-size: 15px; font-weight: 700; color: #0f172a; margin: 26px 0 12px; }
+
+/* Usage */
+.plan-usage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.plan-usage-tile { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 18px 20px; }
+.plan-usage-head { display: flex; align-items: center; gap: 8px; color: #475569; font-size: 13px; font-weight: 600; }
+.plan-usage-icon { width: 28px; height: 28px; border-radius: 8px; background: #f1f5f9; display: inline-flex; align-items: center; justify-content: center; color: #334155; }
+.plan-usage-count { margin: 12px 0 10px; color: #64748b; font-size: 14px; }
+.plan-usage-count strong { font-size: 26px; color: #0f172a; font-weight: 700; margin-right: 2px; }
+.plan-usage-bar { height: 6px; border-radius: 999px; background: #eef2f7; overflow: hidden; }
+.plan-usage-fill { display: block; height: 100%; border-radius: 999px; background: #10b981; }
+.plan-usage-fill.is-warning { background: #f59e0b; }
+.plan-usage-fill.is-danger { background: #ef4444; }
+.plan-usage-foot { font-size: 12.5px; color: #64748b; margin-top: 8px; }
+.plan-usage-foot.is-warning { color: #b45309; }
+.plan-usage-foot.is-danger { color: #b91c1c; font-weight: 600; }
+
+/* Included */
+.plan-included { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 20px; }
+.plan-included li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: #1e293b; }
+.plan-included li svg { color: #059669; flex-shrink: 0; }
+.plan-included-foot {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-top: 16px; padding-top: 14px; border-top: 1px solid #f1f5f9; font-size: 13px; color: #64748b;
 }
 
-.subscription-section .subscription-upgrade-btn:hover,
-.subscription-section .subscription-upgrade-btn:focus,
-.subscription-section .subscription-upgrade-btn:active {
-  background: #F8FAFC !important;
-  background-color: #F8FAFC !important;
-  background-image: none !important;
-  border-color: #94A3B8 !important;
-  color: #0F172A !important;
+@media (max-width: 640px) {
+  .plan-hero-side { align-items: flex-start; }
+  .plan-hero-date { text-align: left; }
+  .plan-hero-title h2 { font-size: 20px; }
 }

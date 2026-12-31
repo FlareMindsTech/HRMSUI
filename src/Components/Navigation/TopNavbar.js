@@ -164,6 +164,14 @@ export default function TopNavbar() {
           exact: false,
         },
         {
+          key: 'platform-plan-requests',
+          label: 'Plan Requests',
+          title: 'Plan Requests',
+          path: '/platform/plan-requests',
+          resolvedPath: '/platform/plan-requests',
+          exact: false,
+        },
+        {
           key: 'platform-audit',
           label: 'Audit Logs',
           title: 'Audit Logs',

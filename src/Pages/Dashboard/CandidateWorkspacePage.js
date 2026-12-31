@@ -174,6 +174,7 @@ function CandidateWorkspacePage() {
     requiredCompletedCount: 4,
     requiredTotalCount: 4,
     missingLabels: [],
+    missingItems: [],
   });
   const [candidate, setCandidate] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
@@ -279,6 +280,7 @@ function CandidateWorkspacePage() {
               ? data.requiredTotalCount
               : reqModules.length || 4,
           missingLabels: missing.map((m) => m.label),
+          missingItems: missing.map((m) => ({ key: m.key || m.label, label: m.label, href: m.href || "" })),
         });
       })
       .catch(() => null);
@@ -1389,7 +1391,7 @@ function CandidateWorkspacePage() {
                   <span className="cws-code-pill">{employeeCode}</span>
                   <span className={`cws-stage-chip is-${stageInfo.tone}`}>
                     <span className="cws-stage-dot" aria-hidden="true" />
-                    <span>{stageInfo.stageLabel}</span>
+                    <span>{stageInfo.stageLabel === "Ready to activate" && !canProceedToCompleteAndActivate ? "Waiting for setup" : stageInfo.stageLabel}</span>
                   </span>
                   {isProfileDetailsPending && (
                     <span className="cws-stage-chip is-warning">
@@ -1546,7 +1548,9 @@ function CandidateWorkspacePage() {
                         ? `Active · ${formatDate(candidate.completedDate)}`
                         : "Completed & active"
                     : currentStepNumber === 3
-                      ? "Ready to activate"
+                      ? canProceedToCompleteAndActivate
+                        ? "Ready to activate"
+                        : "Waiting for setup"
                       : "After verification"}
                 </div>
               </div>
@@ -1578,6 +1582,37 @@ function CandidateWorkspacePage() {
             </div>
           </div>
         </div>
+
+        {/* Why Complete & activate is not available yet, with a way to fix it */}
+        {currentStepNumber === 3 && canCompleteOnboarding && !activationDone && !canProceedToCompleteAndActivate && (
+          <div className="cws-blocker" role="status">
+            <LuTriangleAlert size={18} className="cws-blocker-icon" aria-hidden="true" />
+            <div className="flex-grow-1">
+              <div className="cws-blocker-title">Complete &amp; activate is waiting for company setup</div>
+              <div className="cws-blocker-text">
+                {coreSetupState.loaded && !coreSetupState.coreReady
+                  ? `Every employee needs these before they can log in, punch attendance and get paid. ${coreSetupState.requiredCompletedCount} of ${coreSetupState.requiredTotalCount} done. Finish the rest, then come back here.`
+                  : stage2BlockReason}
+              </div>
+              {coreSetupState.loaded && !coreSetupState.coreReady && coreSetupState.missingItems.length > 0 && (
+                <div className="cws-blocker-actions">
+                  {coreSetupState.missingItems.map((item) => (
+                    <Button
+                      key={item.key}
+                      variant="outline"
+                      size="sm"
+                      className="cws-btn-outline"
+                      onClick={() => item.href && navigate(item.href)}
+                      disabled={!item.href}
+                    >
+                      Set up {item.label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Inline 422 / Missing Requirements Banner */}
         {activationErrors.length > 0 && (

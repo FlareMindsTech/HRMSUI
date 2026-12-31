@@ -242,7 +242,7 @@ const AttendanceVerificationMethodConfig = ({
         <div className="verification-detail-panel">
           <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
             <div className="verification-detail-panel-title mb-0">
-              <FaMapMarkerAlt className="text-success" /> Geofence Configuration
+              <FaMapMarkerAlt className="text-success" /> Office location
             </div>
             {onGeofenceChange && (
               <Button
@@ -266,7 +266,7 @@ const AttendanceVerificationMethodConfig = ({
             )}
           </div>
           <div className="verification-detail-panel-desc">
-            Verify attendance using office GPS coordinates and allowed boundary perimeter (default: 100 meters).
+            Stand in the office and click Use Current Location, or type the map position. Punch in works only inside this distance from the office (100 meters is a good start).
           </div>
 
           {onGeofenceChange && (
@@ -323,7 +323,7 @@ const AttendanceVerificationMethodConfig = ({
                 <Col md={4}>
                   <Form.Group>
                     <Form.Label className="extra-small fw-semibold">
-                      Allowed Radius (Meters) <span className="text-danger">*</span>
+                      Allowed distance (meters) <span className="text-danger">*</span>
                     </Form.Label>
                     <Form.Control
                       type="number"
@@ -406,7 +406,7 @@ const AttendanceVerificationMethodConfig = ({
         <div className="verification-detail-panel">
           <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
             <div className="verification-detail-panel-title mb-0">
-              <FaWifi className="text-primary" /> Office Static Public IP
+              <FaWifi className="text-primary" /> Office Wi-Fi IP
             </div>
             <Button
               type="button"
@@ -428,7 +428,7 @@ const AttendanceVerificationMethodConfig = ({
             </Button>
           </div>
           <div className="verification-detail-panel-desc">
-            Register the public static IP address(es) of your office network. Attendance check-ins are verified at the backend against this list.
+            Connect to the office Wi-Fi and click Use Current Wi-Fi IP. Punch in works only from these IPs. Your internet plan needs a fixed (static) IP, or it may change after a router restart.
           </div>
 
           {/* A div, not a form: this sits inside the settings form. Enter still adds the IP. */}
@@ -437,7 +437,7 @@ const AttendanceVerificationMethodConfig = ({
               <Form.Control
                 type="text"
                 size="sm"
-                placeholder="Enter static public IP (e.g. 203.0.113.50)"
+                placeholder="Office internet IP, for example 203.0.113.50"
                 value={newIpInput}
                 onChange={(e) => {
                   setNewIpInput(e.target.value);
@@ -543,10 +543,10 @@ const AttendanceVerificationMethodConfig = ({
       {value === "NONE" && (
         <div className="verification-detail-panel">
           <div className="verification-detail-panel-title">
-            <FaCheckCircle className="text-success" /> Manual / Standard Attendance (No GPS or IP Lock)
+            <FaCheckCircle className="text-success" /> Punch from anywhere
           </div>
           <div className="verification-detail-panel-desc mb-0">
-            Employees can punch in and punch out normally from web or mobile without GPS geofencing or Office Static IP restrictions.
+            Employees can punch in from any place on phone or computer. No location or Wi-Fi check.
           </div>
         </div>
       )}

@@ -3,17 +3,11 @@ import { useSearchParams } from "react-router-dom";
 import Button from "../Common/Button";
 import PageHeader from "../Common/PageHeader";
 import { LuSettings } from "react-icons/lu";
-import { Row, Col, Card, Form, Spinner } from "react-bootstrap";
+import { Card, Form, Spinner } from "react-bootstrap";
 import {
-  FaSave,
   FaClock,
   FaBuilding,
   FaShieldAlt,
-  FaCheckCircle,
-  FaUndo,
-  FaPlus,
-  FaExclamationTriangle,
-  FaMapMarkerAlt,
   FaSyncAlt,
 } from "react-icons/fa";
 
@@ -34,10 +28,16 @@ import {
 } from "../../redux/slices/organizationSlice";
 import FeedbackAlert from "../Common/FeedbackAlert";
 import { toast } from "../Common/StateToast";
-import LoadingSpinner from "../Common/LoadingSpinner";
 import { useBranch } from "../../context/BranchContext";
 import AttendanceVerificationMethodConfig from "../Attendance/AttendanceVerificationMethodConfig";
 import "./BranchSettingsSection.css";
+import {
+  SettingsHeader,
+  SettingsGroup,
+  SettingRow,
+  ChoiceCards,
+  SaveBar,
+} from "../Settings/SettingsUI";
 import { VERIFICATION_OPTIONS } from "./OrganizationSettingsSection";
 import { getLegacyOfficeRuleNotice } from "../../utils/attendanceWorkType";
 
@@ -141,10 +141,7 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
   const orgDefaultWcName = workCalendars.find((c) => c._id === orgDefaultWcId)?.calendarName;
   const orgDefaultHolName = holidayCalendars.find((h) => h._id === orgDefaultHolId)?.calendarName;
 
-  const activeOrgOption =
-    VERIFICATION_OPTIONS.find((opt) => opt.key === orgDefaultAttendanceMode) ||
-    VERIFICATION_OPTIONS[0];
-  const ActiveOrgIcon = activeOrgOption?.icon || FaMapMarkerAlt;
+  const activeOrgOption = VERIFICATION_OPTIONS.find((opt) => opt.key === orgDefaultAttendanceMode) || null;
 
   // Load Dropdowns & Policy
   const loadDropdowns = useCallback(async () => {
@@ -233,15 +230,6 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
     }
   }, [activeBranchId, loadBranchConfig]);
 
-  const handleEnableOverride = () => {
-    setFormData((prev) => ({
-      ...prev,
-      isOverridden: true,
-      attendanceMode: prev.attendanceMode || orgDefaultAttendanceMode || "GEOFENCE",
-      staticIp: prev.staticIp || { enabled: false, allowedIps: [] },
-    }));
-  };
-
   const handleRevertToOrgDefault = () => {
     setFormData((prev) => ({
       ...prev,
@@ -283,6 +271,23 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
     if (mode === "ANY") return hasValidBranchGeoCoords || hasValidBranchStaticIps;
     return true;
   })();
+
+  const BRANCH_NAV = [
+    { key: "attendance", label: "Attendance", hint: "Where staff can punch in", icon: FaShieldAlt },
+    { key: "schedules", label: "Shift and calendars", hint: "Shift, week-offs, holidays", icon: FaClock },
+    { key: "profile", label: "Branch details", hint: "Name and time zone", icon: FaBuilding },
+  ];
+
+  // Unsaved-changes tracking, refreshed whenever a branch finishes loading.
+  const [savedSnapshot, setSavedSnapshot] = useState("");
+  useEffect(() => {
+    if (loadState === "ready") setSavedSnapshot(JSON.stringify(formData));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadState, activeBranchId]);
+  const isDirty = loadState === "ready" && savedSnapshot !== "" && savedSnapshot !== JSON.stringify(formData);
+  const discardChanges = () => {
+    if (savedSnapshot) setFormData(JSON.parse(savedSnapshot));
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -380,8 +385,8 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
       {embedded ? (
         <div className="branch-settings-embedded-bar">
           <p className="branch-settings-embedded-text">
-            Branch values replace the organisation defaults for that branch only. Leave a field on
-            "Inherit" to use the organisation default.
+            Give one branch its own settings. Anything left on "Same as company" follows the
+            Organisation settings.
           </p>
           {!lockedBranchId && branches.length > 0 ? (
             <div className="d-flex align-items-center gap-2">
@@ -442,15 +447,12 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
       {loadState === "loading" ? (
         <div className="text-center py-5">
           <Spinner animation="border" variant="success" />
-          <p className="mt-3 text-muted">Loading branch configuration...</p>
+          <p className="mt-3 text-muted">Loading branch settings...</p>
         </div>
       ) : loadState === "error" ? (
         <Card className="border shadow-sm bg-white">
           <Card.Body className="p-4">
-            <FeedbackAlert
-              variant="danger"
-              message={loadError || "Failed to load branch configuration."}
-            />
+            <FeedbackAlert variant="danger" message={loadError || "Failed to load branch settings."} />
             <div className="d-flex justify-content-end mt-3">
               <Button variant="success" size="sm" onClick={() => loadBranchConfig(activeBranchId)}>
                 <FaSyncAlt className="me-2" /> Retry
@@ -459,416 +461,215 @@ export default function BranchSettingsSection({ lockedBranchId = null, onNavigat
           </Card.Body>
         </Card>
       ) : (
-        <Card className="border shadow-sm bg-white">
-          <Card.Header className="bg-white border-bottom p-0">
-            <div className="d-flex border-bottom flex-wrap" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "schedules"}
-                className={`branch-settings-tab ${activeTab === "schedules" ? "active" : ""}`}
-                onClick={() => setActiveTab("schedules")}
-              >
-                <FaClock className="me-2" /> Schedules &amp; Calendars
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "attendance"}
-                className={`branch-settings-tab ${activeTab === "attendance" ? "active" : ""}`}
-                onClick={() => setActiveTab("attendance")}
-              >
-                <FaShieldAlt className="me-2" /> Attendance &amp; Verification Override
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "profile"}
-                className={`branch-settings-tab ${activeTab === "profile" ? "active" : ""}`}
-                onClick={() => setActiveTab("profile")}
-              >
-                <FaBuilding className="me-2" /> Branch Profile / Timezone
-              </button>
-            </div>
-          </Card.Header>
+        <div className="st-layout">
+          <nav className="st-nav" aria-label="Branch settings sections">
+            {BRANCH_NAV.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={`st-nav-item ${activeTab === item.key ? "is-active" : ""}`}
+                  onClick={() => setActiveTab(item.key)}
+                  aria-current={activeTab === item.key ? "page" : undefined}
+                >
+                  <span className="st-nav-icon" aria-hidden="true"><Icon /></span>
+                  <span className="st-nav-text">
+                    <span className="st-nav-label">{item.label}</span>
+                    <span className="st-nav-hint">{item.hint}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
 
-          <Card.Body className="p-4">
+          <div className="st-content">
             <Form onSubmit={handleSave}>
-              {/* TAB 1: Schedules & Calendars */}
               {activeTab === "schedules" && (
-                <div>
-                  <h6 className="fw-bold text-dark mb-1">Branch Schedules &amp; Default Catalogs</h6>
-                  <p className="text-muted small mb-3">
-                    Assign the default work shift and calendars for employees belonging to this branch. Empty selections inherit organization defaults.
-                  </p>
-                  <Row className="g-3">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Default Work Shift</Form.Label>
-                        <Form.Select
-                          value={formData.defaultShiftId}
-                          onChange={(e) => setFormData({ ...formData, defaultShiftId: e.target.value })}
-                          disabled={!canUpdate}
-                        >
-                          <option value="">-- Inherit Organization Default --</option>
-                          {shifts.map((s) => (
-                            <option key={s._id} value={s._id}>
-                              {s.shiftName} ({s.startTime} - {s.endTime})
-                            </option>
-                          ))}
-                        </Form.Select>
-                        <Form.Text className="text-muted extra-small">
-                          {formData.defaultShiftId
-                            ? "Custom shift assigned for this branch."
-                            : `Currently inheriting Organization Default: ${orgDefaultShiftName || "Standard General Shift"}.`}
-                        </Form.Text>
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Default Work Calendar</Form.Label>
-                        <Form.Select
-                          value={formData.defaultWorkCalendarId}
-                          onChange={(e) => setFormData({ ...formData, defaultWorkCalendarId: e.target.value })}
-                          disabled={!canUpdate}
-                        >
-                          <option value="">-- Inherit Organization Default --</option>
-                          {workCalendars.map((c) => (
-                            <option key={c._id} value={c._id}>{c.calendarName}</option>
-                          ))}
-                        </Form.Select>
-                        <Form.Text className="text-muted extra-small">
-                          {formData.defaultWorkCalendarId
-                            ? "Custom work calendar assigned for this branch."
-                            : `Currently inheriting Organization Default: ${orgDefaultWcName || "Standard Work Week"}.`}
-                        </Form.Text>
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Holiday Calendar Catalog</Form.Label>
-                        <Form.Select
-                          value={formData.defaultHolidayCalendarId}
-                          onChange={(e) => setFormData({ ...formData, defaultHolidayCalendarId: e.target.value })}
-                          disabled={!canUpdate}
-                        >
-                          <option value="">-- Inherit Organization Default --</option>
-                          {holidayCalendars.map((h) => (
-                            <option key={h._id} value={h._id}>{h.calendarName} ({h.year})</option>
-                          ))}
-                        </Form.Select>
-                        <Form.Text className="text-muted extra-small">
-                          {formData.defaultHolidayCalendarId
-                            ? "Custom holiday calendar assigned for this branch."
-                            : `Currently inheriting Organization Default: ${orgDefaultHolName || "Standard Holiday Calendar"}.`}
-                        </Form.Text>
-                      </Form.Group>
-                    </Col>
-                  </Row>
-                </div>
+                <>
+                  <SettingsHeader
+                    title="Shift and calendars"
+                    description={`For employees of ${formData.branchName || "this branch"}. Leave on "Same as company" to use the company setting.`}
+                  />
+                  <SettingsGroup>
+                    <SettingRow
+                      label="Default shift"
+                      help={formData.defaultShiftId ? "This branch has its own shift." : `Using the company shift: ${orgDefaultShiftName || "not set"}.`}
+                      htmlFor="branch-shift"
+                    >
+                      <Form.Select id="branch-shift" value={formData.defaultShiftId} onChange={(e) => setFormData((p) => ({ ...p, defaultShiftId: e.target.value }))} disabled={!canUpdate}>
+                        <option value="">Same as company</option>
+                        {shifts.map((s) => (
+                          <option key={s._id} value={s._id}>{s.shiftName} ({s.startTime} - {s.endTime})</option>
+                        ))}
+                      </Form.Select>
+                    </SettingRow>
+                    <SettingRow
+                      label="Week-offs"
+                      help={formData.defaultWorkCalendarId ? "This branch has its own week-offs." : `Using the company week-offs: ${orgDefaultWcName || "not set"}.`}
+                      htmlFor="branch-calendar"
+                    >
+                      <Form.Select id="branch-calendar" value={formData.defaultWorkCalendarId} onChange={(e) => setFormData((p) => ({ ...p, defaultWorkCalendarId: e.target.value }))} disabled={!canUpdate}>
+                        <option value="">Same as company</option>
+                        {workCalendars.map((c) => (
+                          <option key={c._id} value={c._id}>{c.calendarName}</option>
+                        ))}
+                      </Form.Select>
+                    </SettingRow>
+                    <SettingRow
+                      label="Holiday list"
+                      help={formData.defaultHolidayCalendarId ? "This branch has its own holiday list." : `Using the company holiday list: ${orgDefaultHolName || "not set"}.`}
+                      htmlFor="branch-holidays"
+                    >
+                      <Form.Select id="branch-holidays" value={formData.defaultHolidayCalendarId} onChange={(e) => setFormData((p) => ({ ...p, defaultHolidayCalendarId: e.target.value }))} disabled={!canUpdate}>
+                        <option value="">Same as company</option>
+                        {holidayCalendars.map((h) => (
+                          <option key={h._id} value={h._id}>{h.calendarName} ({h.year})</option>
+                        ))}
+                      </Form.Select>
+                    </SettingRow>
+                  </SettingsGroup>
+                </>
               )}
 
-              {/* TAB 2: Attendance & Verification Override */}
               {activeTab === "attendance" && (
-                <div>
-                  <div className="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-                    <div>
-                      <h6 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                        <FaShieldAlt className="text-success" /> Attendance Verification Mode &amp; Network Rules
-                      </h6>
-                      <p className="text-muted small mb-0">
-                        Configure branch-level clock-in verification rules or inherit the organization baseline policy.
-                      </p>
-                    </div>
-
-                    {formData.isOverridden ? (
-                      <Button
-                        variant="outline-danger"
-                        size="sm"
-                        onClick={handleRevertToOrgDefault}
-                        disabled={!canUpdate || saving}
-                        className="d-flex align-items-center gap-1 fw-semibold"
-                      >
-                        <FaUndo /> Revert to Organization Default
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline-primary"
-                        size="sm"
-                        onClick={handleEnableOverride}
-                        disabled={!canUpdate || saving}
-                        className="d-flex align-items-center gap-1 fw-semibold"
-                      >
-                        <FaPlus /> Override for this Branch
-                      </Button>
+                <>
+                  <SettingsHeader
+                    title="Where can employees punch in?"
+                    description={`For employees of ${formData.branchName || "this branch"}. Most branches should use the company rule.`}
+                  />
+                  <SettingsGroup>
+                    {formData.isOverridden && getLegacyOfficeRuleNotice(formData.attendanceMode) && (
+                      <div className="st-note st-note--warning">
+                        This branch uses an older rule: <strong>{String(getLegacyOfficeRuleNotice(formData.attendanceMode)).replace(/^Legacy:\s*/i, "")}</strong>. Pick "Same as company" or another rule, then save.
+                      </div>
                     )}
-                  </div>
-
-                  {!formData.isOverridden ? (
-                    <div className="p-4 bg-light rounded-3 border mb-3">
-                      <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-                        <span className="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-semibold">
-                          <FaCheckCircle className="me-1" /> Inheriting Organization Default Policy
-                        </span>
-                        <span className="text-muted small">No branch-specific override configured</span>
-                      </div>
-                      <p className="text-secondary small mb-3">
-                        Employees assigned to <strong>{formData.branchName || "this branch"}</strong> verify clock-ins according to the active enterprise-wide organization attendance policy:
-                      </p>
-
-                      <div className="card p-3 border-0 bg-white rounded-3 shadow-xs">
-                        <div className="d-flex align-items-center gap-3">
-                          <div className={`verification-card__icon ${activeOrgOption?.iconClass || "verification-icon--geofence"}`}>
-                            <ActiveOrgIcon />
-                          </div>
-                          <div>
-                            <div className="fw-bold text-dark fs-6">
-                              {activeOrgOption?.title || getLegacyOfficeRuleNotice(orgDefaultAttendanceMode) || orgDefaultAttendanceMode}
-                            </div>
-                            <p className="text-muted extra-small mb-0">{activeOrgOption?.desc || "Inherited organization-wide attendance rule."}</p>
-                          </div>
-                          <span className="badge bg-secondary-subtle text-secondary ms-auto px-2 py-1">
-                            {activeOrgOption?.badge || "Org Default"}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 text-muted extra-small">
-                        Need branch-specific Wi-Fi IPs or different enforcement for this office? Click <strong>Override for this Branch</strong> above.
-                      </div>
-                    </div>
-                  ) : (
-                    <div>
-                      <div className="alert alert-warning py-2 px-3 small d-flex align-items-center justify-content-between mb-4 border">
-                        <div className="d-flex align-items-center gap-2">
-                          <FaExclamationTriangle className="text-warning flex-shrink-0" />
-                          <span>
-                            <strong>Branch Override Active:</strong> This branch enforces custom clock-in verification rules independent of the organization default. Click "Revert to Organization Default" at any time to clear this override.
-                          </span>
-                        </div>
-                      </div>
-
-                      {getLegacyOfficeRuleNotice(formData.attendanceMode) && (
-                        <div className="alert alert-warning py-2 px-3 small mb-3">
-                          <strong>{getLegacyOfficeRuleNotice(formData.attendanceMode)}</strong> is currently saved on this branch. Pick a new rule below to switch; your existing value stays unchanged until you save.
-                        </div>
-                      )}
-
-                      <div className="verification-options-grid mb-3">
-                        {VERIFICATION_OPTIONS.filter((opt) => !opt.advanced || showAdvancedAttendance).map((opt) => {
-                          const IconComp = opt.icon;
-                          const isSelected = formData.attendanceMode === opt.key;
-                          return (
-                            <div
-                              key={opt.key}
-                              className={`verification-card ${
-                                isSelected ? "verification-card--selected" : ""
-                              } ${!canUpdate ? "verification-card--disabled" : ""}`}
-                              onClick={() => {
-                                if (!canUpdate) return;
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  attendanceMode: opt.key,
-                                  staticIp: {
-                                    ...prev.staticIp,
-                                    enabled: opt.key === "STATIC_IP" || opt.key === "BOTH" || opt.key === "ANY",
-                                  },
-                                }));
-                              }}
-                              role="button"
-                              tabIndex={0}
-                            >
-                              <div className="verification-card-header">
-                                <div className={`verification-card__icon ${opt.iconClass}`}>
-                                  <IconComp />
-                                </div>
-                                <span
-                                  className={`badge ${
-                                    isSelected ? "bg-success" : "bg-light text-secondary border"
-                                  }`}
-                                >
-                                  {opt.badge}
-                                </span>
-                              </div>
-                              <h6 className="verification-card-title">{opt.title}</h6>
-                              <p className="verification-card-desc">{opt.desc}</p>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="mb-3">
-                        <Form.Check
-                          type="switch"
-                          id="branch-attendance-advanced-both"
-                          label="Show Advanced option (Both Wi-Fi + Location strict mode)"
-                          checked={showAdvancedAttendance}
-                          onChange={(e) => setShowAdvancedAttendance(e.target.checked)}
-                          className="small text-muted"
-                        />
-                      </div>
-
-                      {/* Reusable contextual verification config (IP list, Geofence coordinates) */}
-                      <AttendanceVerificationMethodConfig
-                        value={formData.attendanceMode}
-                        staticIp={formData.staticIp}
-                        geofence={{
-                          latitude: formData.latitude,
-                          longitude: formData.longitude,
-                          radiusMeters: formData.officeRadiusMeters,
-                        }}
-                        onGeofenceChange={(geo) => {
-                          setFormData((prev) => ({
-                            ...prev,
-                            latitude: geo.latitude,
-                            longitude: geo.longitude,
-                            officeRadiusMeters: geo.radiusMeters,
-                          }));
-                        }}
-                        onChange={(newMode, updatedStaticIp) => {
-                          setFormData((prev) => ({
-                            ...prev,
-                            attendanceMode: newMode,
-                            staticIp: updatedStaticIp,
-                          }));
-                        }}
-                        disabled={!canUpdate}
+                    <ChoiceCards
+                      name="Branch attendance rule"
+                      value={formData.isOverridden ? formData.attendanceMode : "INHERIT"}
+                      disabled={!canUpdate || saving}
+                      options={[
+                        {
+                          key: "INHERIT",
+                          title: "Same as company",
+                          desc: `Uses the company rule: ${activeOrgOption?.title || String(getLegacyOfficeRuleNotice(orgDefaultAttendanceMode) || "not set yet").replace(/^Legacy:\s*/i, "")}.`,
+                          icon: FaBuilding,
+                          badge: "Recommended",
+                        },
+                        ...VERIFICATION_OPTIONS.filter((opt) => !opt.advanced || showAdvancedAttendance || formData.attendanceMode === opt.key).map((opt) => ({ ...opt, badge: undefined })),
+                      ]}
+                      onChange={(key) => {
+                        if (key === "INHERIT") {
+                          handleRevertToOrgDefault();
+                          return;
+                        }
+                        setFormData((prev) => ({
+                          ...prev,
+                          isOverridden: true,
+                          attendanceMode: key,
+                          staticIp: {
+                            ...(prev.staticIp || { allowedIps: [] }),
+                            allowedIps: prev.staticIp?.allowedIps || [],
+                            enabled: key === "STATIC_IP" || key === "BOTH" || key === "ANY",
+                          },
+                        }));
+                      }}
+                    />
+                    <div className="st-inline-toggle">
+                      <Form.Check
+                        type="switch"
+                        id="branch-attendance-advanced-both"
+                        label="Show the strict option (Wi-Fi and location both needed)"
+                        checked={showAdvancedAttendance}
+                        onChange={(e) => setShowAdvancedAttendance(e.target.checked)}
                       />
                     </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 3: Branch Profile / Timezone */}
-              {activeTab === "profile" && (
-                <div>
-                  <h6 className="fw-bold text-dark mb-1">Branch Profile &amp; Timezone Configuration</h6>
-                  <p className="text-muted small mb-3">
-                    View branch information and configure the operational time zone for schedule calculations.
-                  </p>
-                  <Row className="g-3">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Branch Name</Form.Label>
-                        <Form.Control
-                          type="text"
-                          value={formData.branchName}
-                          disabled
-                          readOnly
-                          className="bg-light"
-                        />
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Branch Code</Form.Label>
-                        <Form.Control
-                          type="text"
-                          value={formData.branchCode}
-                          disabled
-                          readOnly
-                          className="bg-light"
-                        />
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Branch Type</Form.Label>
-                        <Form.Control
-                          type="text"
-                          value={formData.branchType}
-                          disabled
-                          readOnly
-                          className="bg-light"
-                        />
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Location (City / State)</Form.Label>
-                        <Form.Control
-                          type="text"
-                          value={[formData.city, formData.state].filter(Boolean).join(", ") || "N/A"}
-                          disabled
-                          readOnly
-                          className="bg-light"
-                        />
-                      </Form.Group>
-                    </Col>
-
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Branch Time Zone</Form.Label>
-                        <Form.Select
-                          value={formData.timeZone}
-                          onChange={(e) => setFormData({ ...formData, timeZone: e.target.value })}
+                    {formData.isOverridden ? (
+                      <div className="st-embedded">
+                        <div className="st-note">This branch has its own rule, so the company rule does not apply here. Add this office's location or Wi-Fi IP below.</div>
+                        <AttendanceVerificationMethodConfig
+                          value={formData.attendanceMode}
+                          staticIp={formData.staticIp}
+                          geofence={{
+                            latitude: formData.latitude,
+                            longitude: formData.longitude,
+                            radiusMeters: formData.officeRadiusMeters,
+                          }}
+                          onGeofenceChange={(geo) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              latitude: geo.latitude,
+                              longitude: geo.longitude,
+                              officeRadiusMeters: geo.radiusMeters,
+                            }))
+                          }
+                          onChange={(newMode, updatedStaticIp) =>
+                            setFormData((prev) => ({ ...prev, attendanceMode: newMode, staticIp: updatedStaticIp }))
+                          }
                           disabled={!canUpdate}
-                        >
-                          <option value="Asia/Kolkata">Asia/Kolkata (IST +05:30)</option>
-                          <option value="Asia/Dubai">Asia/Dubai (GST +04:00)</option>
-                          <option value="Asia/Singapore">Asia/Singapore (SGT +08:00)</option>
-                          <option value="Europe/London">Europe/London (GMT)</option>
-                          <option value="America/New_York">America/New_York (EST)</option>
-                          <option value="America/Chicago">America/Chicago (CST)</option>
-                          <option value="America/Denver">America/Denver (MST)</option>
-                          <option value="America/Los_Angeles">America/Los_Angeles (PST)</option>
-                          <option value="UTC">UTC (+00:00)</option>
-                        </Form.Select>
-                        <Form.Text className="text-muted extra-small">
-                          Shift schedules and attendance punch timestamps are evaluated in this branch time zone.
-                        </Form.Text>
-                      </Form.Group>
-                    </Col>
-                  </Row>
-                </div>
+                        />
+                      </div>
+                    ) : (
+                      <div className="st-embedded">
+                        <div className="st-note">
+                          This branch follows the company rule. To change the company rule, open <a href="/settings/organization?tab=attendance">Organisation › Attendance</a>.
+                        </div>
+                      </div>
+                    )}
+                  </SettingsGroup>
+                </>
               )}
 
-              {/* Action Footer */}
-              <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
-                <Button
-                  variant="outline-secondary"
-                  size="sm"
-                  onClick={() => loadBranchConfig(activeBranchId)}
-                  disabled={saving || loadState !== "ready"}
-                >
-                  Discard Changes
-                </Button>
-                {!canUpdate && (
-                  <span className="text-muted small d-flex align-items-center gap-2 me-auto">
-                    <FaShieldAlt className="text-secondary" />
-                    Read-only: your role cannot update this branch.
-                  </span>
-                )}
-                <Button
-                  variant="primary"
-                  size="sm"
-                  type="submit"
-                  className="d-flex align-items-center gap-1 fw-semibold px-3 org-action-btn"
-                  disabled={
-                    saving ||
-                    loadState !== "ready" ||
-                    !canUpdate ||
-                    !isBranchAttendanceValidForSave
-                  }
-                  title={
-                    !canUpdate
-                      ? "You do not have permission to update this branch"
-                      : loadState !== "ready"
-                        ? "Wait for the branch configuration to load successfully"
-                        : undefined
-                  }
-                >
-                  {saving ? <LoadingSpinner variant="button" size="sm" /> : <FaSave />} Save Branch Settings
-                </Button>
-              </div>
+              {activeTab === "profile" && (
+                <>
+                  <SettingsHeader title="Branch details" description="Name and address are changed in Organization › Branches." />
+                  <SettingsGroup>
+                    <SettingRow label="Branch name">
+                      <Form.Control type="text" value={formData.branchName || ""} disabled readOnly />
+                    </SettingRow>
+                    <SettingRow label="Branch code">
+                      <Form.Control type="text" value={formData.branchCode || ""} disabled readOnly />
+                    </SettingRow>
+                    <SettingRow label="Type">
+                      <Form.Control type="text" value={formData.branchType || ""} disabled readOnly />
+                    </SettingRow>
+                    <SettingRow label="City / state">
+                      <Form.Control type="text" value={[formData.city, formData.state].filter(Boolean).join(", ") || "Not set"} disabled readOnly />
+                    </SettingRow>
+                    <SettingRow label="Time zone" help="Shift times and punches at this branch use this time zone." htmlFor="branch-timezone">
+                      <Form.Select id="branch-timezone" value={formData.timeZone} onChange={(e) => setFormData((p) => ({ ...p, timeZone: e.target.value }))} disabled={!canUpdate}>
+                        <option value="Asia/Kolkata">India (IST, +05:30)</option>
+                        <option value="Asia/Dubai">Dubai (GST, +04:00)</option>
+                        <option value="Asia/Singapore">Singapore (SGT, +08:00)</option>
+                        <option value="Europe/London">London (GMT/BST)</option>
+                        <option value="America/New_York">New York (EST/EDT)</option>
+                        <option value="America/Chicago">Chicago (CST/CDT)</option>
+                        <option value="America/Denver">Denver (MST/MDT)</option>
+                        <option value="America/Los_Angeles">Los Angeles (PST/PDT)</option>
+                        <option value="UTC">UTC</option>
+                      </Form.Select>
+                    </SettingRow>
+                  </SettingsGroup>
+                </>
+              )}
+
+              <SaveBar
+                dirty={isDirty}
+                saving={saving}
+                onDiscard={discardChanges}
+                saveDisabled={loadState !== "ready" || !canUpdate || !isBranchAttendanceValidForSave}
+                saveTitle={
+                  !canUpdate
+                    ? "You do not have permission to change this branch"
+                    : !isBranchAttendanceValidForSave
+                      ? "Add this office's location or Wi-Fi IP for the chosen rule first"
+                      : undefined
+                }
+                readOnlyNote={!canUpdate ? "View only: your role cannot change this branch." : null}
+              />
             </Form>
-          </Card.Body>
-        </Card>
+          </div>
+        </div>
       )}
     </div>
   );

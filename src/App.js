@@ -67,6 +67,7 @@ const PlatformDashboard = lazy(() => import('./Pages/Platform/PlatformDashboard'
 const PlatformOrganizations = lazy(() => import('./Pages/Platform/PlatformOrganizations'));
 const PlatformOrganizationDetail = lazy(() => import('./Pages/Platform/PlatformOrganizationDetail'));
 const PlatformPlans = lazy(() => import('./Pages/Platform/PlatformPlans'));
+const PlatformPlanRequests = lazy(() => import('./Pages/Platform/PlatformPlanRequests'));
 const PlatformAuditLogs = lazy(() => import('./Pages/Platform/PlatformAuditLogs'));
 const SettingsPage = lazy(() => import('./Pages/Dashboard/SettingsPage'));
 const PeopleTeamsPage = lazy(() => import('./Pages/Dashboard/PeopleTeamsPage'));
@@ -455,6 +456,7 @@ function App() {
               <Route path="/platform/organizations" element={<PlatformOrganizations />} />
               <Route path="/platform/organizations/:id" element={<PlatformOrganizationDetail />} />
               <Route path="/platform/plans" element={<PlatformPlans />} />
+              <Route path="/platform/plan-requests" element={<PlatformPlanRequests />} />
               <Route path="/platform/audit-logs" element={<PlatformAuditLogs />} />
               <Route path="/platform/*" element={<Navigate to="/platform" replace />} />
               <Route path="/my-settings" element={<Navigate to="/my-account" replace />} />

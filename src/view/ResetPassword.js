@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { FiKey, FiEye, FiEyeOff, FiArrowRight } from "react-icons/fi";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { FiKey, FiEye, FiEyeOff, FiArrowRight, FiMail } from "react-icons/fi";
 import { resetPassword } from "../services/passwordResetService";
 import { toast } from "../Components/Common/StateToast";
 import { SAAS_NAME, SAAS_LOGO } from "../config/brand";
@@ -26,7 +26,12 @@ const getPasswordStrengthScore = (value = "") => {
 
 const ResetPassword = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const tokenInputRef = useRef(null);
+  // Email from the Forgot password page. A 6-digit code is only accepted
+  // together with the email or mobile it was sent to.
+  const emailFromRequest = String(location.state?.email || "").trim();
+  const [identifier, setIdentifier] = useState(emailFromRequest);
 
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -38,8 +43,31 @@ const ResetPassword = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const isShortCode = /^\d{6}$/.test(resetToken.trim());
+  // The email box shows when the email did not come from the Forgot password
+  // page, unless a long code from the email button is filled in.
+  const showIdentifier = !emailFromRequest && resetToken.trim().length <= 6;
 
   useEffect(() => {
+    // The reset email links here as /reset-password#code=... . Read the code
+    // from the fragment, fill it in, then remove it from the address bar.
+    const match = (window.location.hash || "").match(/[#&]code=([^&]+)/);
+    if (match) {
+      let code = match[1];
+      try {
+        code = decodeURIComponent(code);
+      } catch {
+        // keep the raw value
+      }
+      setResetToken(code.trim());
+      setFocused("newPassword");
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+      );
+      return;
+    }
     tokenInputRef.current?.focus();
   }, []);
 
@@ -60,6 +88,10 @@ const ResetPassword = () => {
       setError("Reset code is required.");
       return;
     }
+    if (isShortCode && !identifier.trim()) {
+      setError("Enter the email or mobile number you used to request the reset.");
+      return;
+    }
     if (!isStrongPassword(newPassword)) {
       setError(
         "Password must be at least 10 characters and include an uppercase letter, a lowercase letter, a number, and a special character."
@@ -76,6 +108,7 @@ const ResetPassword = () => {
       const res = await resetPassword({
         resetToken: resetToken.trim(),
         newPassword,
+        ...(isShortCode ? { identifier: identifier.trim() } : {}),
       });
       setSuccess(res?.message || "Password has been reset successfully.");
       setResetToken("");
@@ -136,7 +169,7 @@ const ResetPassword = () => {
                   <h2 className="auth-form-title">Reset password</h2>
                   <div className="auth-form-bar auth-stagger-item stagger-form-1" />
                   <p className="recovery-form-subtitle">
-                    Enter the one-time reset code from your email and choose a new password.
+                    Enter the 6-digit code from your email and choose a new password.
                   </p>
                 </div>
 
@@ -160,13 +193,37 @@ const ResetPassword = () => {
                   </div>
                 )}
 
+                {showIdentifier && (
+                  <div
+                    className={`auth-field auth-stagger-item stagger-form-2 ${focused === "identifier" ? "is-active" : ""} ${identifier ? "has-value" : ""}`}
+                  >
+                    <div className="auth-input-line-wrap">
+                      <label htmlFor="reset-identifier" className="auth-floating-label">
+                        Email or mobile number
+                      </label>
+                      <input
+                        id="reset-identifier"
+                        type="text"
+                        className="auth-input"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        onFocus={() => setFocused("identifier")}
+                        onBlur={() => setFocused(null)}
+                        autoComplete="username"
+                      />
+                      <FiMail className="auth-input-icon" />
+                      <div className="auth-focus-underline" />
+                    </div>
+                  </div>
+                )}
+
                 {/* Reset Code / Token */}
                 <div
                   className={`auth-field auth-stagger-item stagger-form-2 ${focused === "resetToken" ? `is-active${autoFocusDone ? " is-autofocused" : ""}` : ""} ${resetToken ? "has-value" : ""}`}
                 >
                   <div className="auth-input-line-wrap">
                     <label htmlFor="reset-token" className="auth-floating-label">
-                      Reset code / OTP
+                      6-digit reset code
                     </label>
                     <input
                       ref={tokenInputRef}
@@ -181,6 +238,7 @@ const ResetPassword = () => {
                         setAutoFocusDone(false);
                       }}
                       autoComplete="one-time-code"
+                      inputMode={resetToken.length > 6 ? "text" : "numeric"}
                     />
                     <FiKey className="auth-input-icon" />
                     <div className="auth-focus-underline" />

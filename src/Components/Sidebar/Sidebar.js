@@ -5,6 +5,7 @@ import {
   MdAccessTime,
   MdWork,
   MdBusiness,
+  MdWorkspacePremium,
   MdDomain,
   MdGroups,
   MdEventNote,
@@ -104,6 +105,7 @@ const NAV_SECTIONS = {
           { name: 'Overview', path: '/platform', icon: MdDashboard, exact: true },
           { name: 'Organizations', path: '/platform/organizations', icon: MdBusiness },
           { name: 'Plans & Pricing', path: '/platform/plans', icon: MdRequestQuote },
+          { name: 'Plan Requests', path: '/platform/plan-requests', icon: MdRequestQuote },
           { name: 'Audit Logs', path: '/platform/audit-logs', icon: MdHistory },
         ],
       },
@@ -138,6 +140,7 @@ const NAV_SECTIONS = {
         items: [
           { name: 'Organisation', path: '/organisation', exact: true, icon: MdBusiness },
           { name: 'Locations & Branches', path: '/organisation/branches', icon: MdLocationOn, exact: true, badge: '0' },
+          { name: 'Plan & Billing', path: '/organisation/subscription', icon: MdWorkspacePremium },
         ],
       },
       {
@@ -177,11 +180,11 @@ const NAV_SECTIONS = {
       {
         header: 'WORKFORCE',
         items: [
+          { name: 'Roles', path: '/roles', icon: MdAdminPanelSettings },
           { name: 'Members & Staff', path: '/people', icon: MdPeople },
           { name: 'Onboarding', path: '/hr-onboarding', icon: MdPersonAdd },
           { name: 'Teams', path: '/people/teams', icon: MdGroups },
           { name: 'Reporting Hierarchy', path: '/people/hierarchy', icon: MdAccountTree },
-          { name: 'Roles', path: '/roles', icon: MdAdminPanelSettings },
           { name: 'Password resets', path: '/password-governance', icon: MdVpnKey },
         ],
       },
@@ -319,6 +322,7 @@ const ROUTE_ICON_MAP = {
   '/dashboard': MdDashboard,
   '/organisation': MdBusiness,
   '/organisation/branches': MdLocationOn,
+  '/organisation/subscription': MdWorkspacePremium,
   '/organisation/departments': MdAccountTree,
   '/organisation/designations': MdBadge,
   '/organisation/job-grades': MdLayers,
@@ -375,6 +379,7 @@ const ROUTE_ICON_MAP = {
   '/platform': MdDashboard,
   '/platform/organizations': MdBusiness,
   '/platform/plans': MdRequestQuote,
+  '/platform/plan-requests': MdRequestQuote,
   '/platform/audit-logs': MdHistory,
 };
 

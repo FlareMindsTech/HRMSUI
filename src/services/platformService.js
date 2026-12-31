@@ -233,3 +233,18 @@ const platformService = {
 };
 
 export default platformService;
+
+export const getPlatformPlanRequests = async (params = {}) => {
+  const res = await apiFetch(`/platform/plan-requests${buildQuery(params)}`, { method: "GET" });
+  if (!res.ok) throw apiError(res, "Failed to load plan requests.");
+  return res.data;
+};
+
+export const updatePlatformPlanRequest = async (id, payload) => {
+  const res = await apiFetch(`/platform/plan-requests/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw apiError(res, "Failed to update the plan request.");
+  return res.data;
+};

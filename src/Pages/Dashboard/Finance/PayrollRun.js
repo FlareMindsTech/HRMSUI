@@ -20,7 +20,7 @@ import {
   getPayRulesApi,
   confirmPayRulesApi,
 } from "../../../Api/Finance/financeBasicApi";
-import { PayRulesCard, PayRulesCheckModal } from "./PayRules";
+import { PayRulesCard, PayRulesCheckModal, PayRulesEditModal } from "./PayRules";
 
 const previousMonthKey = () => {
   const d = new Date();
@@ -309,6 +309,9 @@ export default function PayrollRun({ canManage, isOwner }) {
 
   const [payRules, setPayRules] = useState(null);
   const [showRulesCheck, setShowRulesCheck] = useState(false);
+  // "card" or "check": where Edit rules was opened from, so saving returns there.
+  const [rulesEditFrom, setRulesEditFrom] = useState(null);
+  const [rulesVersion, setRulesVersion] = useState(0);
   useEffect(() => {
     let alive = true;
     getPayRulesApi(month)
@@ -317,7 +320,7 @@ export default function PayrollRun({ canManage, isOwner }) {
     return () => {
       alive = false;
     };
-  }, [month]);
+  }, [month, rulesVersion]);
 
   const run = data?.run || null;
   const status = run?.status || "NOT_RUN";
@@ -446,7 +449,7 @@ export default function PayrollRun({ canManage, isOwner }) {
       {error && <FeedbackAlert variant="danger" message={error} className="mb-3" />}
       {notice && <FeedbackAlert variant="success" message={notice} className="mb-3" />}
 
-      <PayRulesCard data={payRules} />
+      <PayRulesCard data={payRules} onEdit={() => setRulesEditFrom("card")} />
 
       {run && (
         <div className="fin-kpis">
@@ -589,6 +592,24 @@ export default function PayrollRun({ canManage, isOwner }) {
         busy={busy}
         onConfirm={confirmRulesAndRun}
         onHide={() => setShowRulesCheck(false)}
+        onEdit={() => {
+          setShowRulesCheck(false);
+          setRulesEditFrom("check");
+        }}
+      />
+
+      <PayRulesEditModal
+        show={Boolean(rulesEditFrom)}
+        onHide={() => {
+          if (rulesEditFrom === "check") setShowRulesCheck(true);
+          setRulesEditFrom(null);
+        }}
+        onSaved={() => {
+          setRulesVersion((v) => v + 1);
+          if (rulesEditFrom === "check") setShowRulesCheck(true);
+          else setNotice("Pay rules saved.");
+          setRulesEditFrom(null);
+        }}
       />
 
       <Modal show={confirm === "lock"} onHide={() => setConfirm(null)} centered>

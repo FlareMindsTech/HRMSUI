@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Button from "../Common/Button";
 import PageHeader from "../Common/PageHeader";
-import { LuCalendarCheck, LuLayers, LuSlidersHorizontal, LuPlus } from "react-icons/lu";
+import { LuCalendarCheck, LuPlus } from "react-icons/lu";
 import {
   Card,
   Badge,
@@ -37,7 +37,6 @@ import { useSelector } from "react-redux";
 import { selectAuthUser, selectAuthAccessLevel, useHasPermission, selectIsSystemAdmin } from "../../redux/slices/authSlice";
 import { toast } from "../Common/StateToast";
 import EmptyState from "../Common/EmptyState";
-import QuickStartTemplates from "./QuickStartTemplates";
 import DataTable from "../Common/DataTable";
 import SearchInput from "../Common/SearchInput";
 import ConfirmModal from "../Common/ConfirmModal";
@@ -194,6 +193,27 @@ function LeaveSettingsSection({ lockedBranchId }) {
   const [modalLoading, setModalLoading] = useState(false);
   const [modalError, setModalError] = useState("");
 
+  // The yearly rule edited together with a leave in the "Add leave" form.
+  const DEFAULT_RULE = {
+    entitlement: 12,
+    accrualFrequency: "Yearly",
+    accrualAmount: 0,
+    maximumBalance: 0,
+    carryForwardEnabled: false,
+    carryForwardLimit: 0,
+    allowNegativeBalance: false,
+    maxNegativeBalance: 0,
+    allowHalfDay: true,
+    allowBackdatedDays: 0,
+    minimumNoticeDays: 0,
+    maximumConsecutiveDays: 0,
+    probationRestriction: false,
+    probationDays: 0,
+    isActive: true,
+  };
+  const [ruleData, setRuleData] = useState(DEFAULT_RULE);
+  const [showLeaveMore, setShowLeaveMore] = useState(false);
+
   // Delete Modal State
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletingItemType, setDeletingItemType] = useState(""); // "type" | "policy"
@@ -235,8 +255,12 @@ function LeaveSettingsSection({ lockedBranchId }) {
           includeInactive: "true",
           branchId: filterBranchId || "all",
         };
-        const res = await fetchLeaveTypesApi(params);
+        const [res, polRes] = await Promise.all([
+          fetchLeaveTypesApi(params),
+          fetchLeavePoliciesApi({ branchId: filterBranchId || "all" }).catch(() => null),
+        ]);
         setLeaveTypes(extractList(res, "leaveTypes"));
+        if (polRes) setLeavePolicies(extractList(polRes, "leavePolicies"));
       } else {
         const typeParams = {
           includeInactive: "true",
@@ -270,8 +294,27 @@ function LeaveSettingsSection({ lockedBranchId }) {
   }, [loadData]);
 
   // ── Open Type Modal ──
+  const idOf = (v) => String(v?._id || v || "");
+
+  // The rule that applies to a leave at its own level (company or its branch).
+  const findRuleForType = (lt) => {
+    const typeBranch = idOf(lt.branchId);
+    return (
+      leavePolicies.find((p) => idOf(p.leaveTypeId) === idOf(lt._id) && idOf(p.branchId) === typeBranch && !p.isInherited) ||
+      leavePolicies.find((p) => idOf(p.leaveTypeId) === idOf(lt._id) && !p.branchId) ||
+      null
+    );
+  };
+
   const handleOpenTypeModal = (type = null) => {
     setModalError("");
+    setShowLeaveMore(false);
+    const existingRule = type ? findRuleForType(type) : null;
+    setRuleData(
+      existingRule
+        ? Object.fromEntries(Object.keys(DEFAULT_RULE).map((k) => [k, existingRule[k] ?? DEFAULT_RULE[k]]))
+        : DEFAULT_RULE
+    );
     if (type) {
       setEditingType(type);
       setTypeFormData({
@@ -311,13 +354,26 @@ function LeaveSettingsSection({ lockedBranchId }) {
         branchId: typeFormData.branchId || null,
       };
 
+      let leaveTypeId = editingType?._id || null;
       if (editingType) {
-        const res = await updateLeaveTypeApi(editingType._id, payload);
-        toast.success("Leave type updated", res?.message || "Leave type updated successfully.");
+        await updateLeaveTypeApi(editingType._id, payload);
       } else {
         const res = await createLeaveTypeApi(payload);
-        toast.success("Leave type created", res?.message || "Leave type created successfully.");
+        leaveTypeId = res?.data?._id || res?._id || null;
       }
+
+      if (leaveTypeId && typeFormData.isPaid) {
+        try {
+          await createOrUpdateLeavePolicyApi({
+            ...ruleData,
+            leaveTypeId,
+            branchId: payload.branchId,
+          });
+        } catch (ruleErr) {
+          toast.warning("Leave saved, days not saved", ruleErr?.message || "Open the leave again to set its days per year.");
+        }
+      }
+      toast.success(editingType ? "Leave updated" : "Leave added", `${typeFormData.name} is ready to use.`);
 
       setShowTypeModal(false);
       window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
@@ -329,58 +385,40 @@ function LeaveSettingsSection({ lockedBranchId }) {
     }
   };
 
-  const handleUseLeaveTemplate = async (tpl) => {
-    if (!canManage || !tpl?.payload) return;
-    try {
-      setApplyingTemplateId(tpl.id);
-      const scopedBranchId =
-        lockedBranchId ||
-        (filterBranchId && filterBranchId !== "all" && filterBranchId !== "org" ? filterBranchId : "") ||
-        (isBranchScoped ? (authUser?.branchId?._id || authUser?.branchId || "") : "") ||
-        null;
+  const missingStandardLeaves = LEAVE_TYPE_TEMPLATES.filter(
+    (tpl) => !leaveTypes.some((lt) => tpl.matchNames.some((n) => n.toLowerCase() === String(lt.name || "").toLowerCase()))
+  );
 
-      const createdRes = await createLeaveTypeApi({
-        ...tpl.payload,
-        branchId: scopedBranchId,
-      });
-      if (!createdRes || createdRes.success === false) {
-        throw new Error(createdRes?.message || `Failed to create ${tpl.title}.`);
-      }
-
-      const createdLeaveTypeId = createdRes?.data?._id || createdRes?._id || null;
-      let policyWarning = "";
-      if (createdLeaveTypeId && tpl.entitlement > 0) {
-        try {
+  // Adds Casual, Sick, Earned and Loss of Pay (whichever are missing), each with its days per year.
+  const handleAddStandardLeaves = async () => {
+    if (!canManage || missingStandardLeaves.length === 0) return;
+    setApplyingTemplateId("standard");
+    const scopedBranchId =
+      lockedBranchId || (isBranchScoped ? (authUser?.branchId?._id || authUser?.branchId || null) : null);
+    const added = [];
+    const failed = [];
+    for (const tpl of missingStandardLeaves) {
+      try {
+        const res = await createLeaveTypeApi({ ...tpl.payload, branchId: scopedBranchId });
+        const id = res?.data?._id || res?._id;
+        if (id && tpl.entitlement > 0) {
           await createOrUpdateLeavePolicyApi({
-            leaveTypeId: createdLeaveTypeId,
+            ...DEFAULT_RULE,
+            leaveTypeId: id,
             branchId: scopedBranchId,
             entitlement: tpl.entitlement,
-            accrualFrequency: "Yearly",
-            accrualAmount: 0,
-            maximumBalance: tpl.entitlement * 2,
-            allowHalfDay: true,
-            isActive: true,
           });
-        } catch (policyErr) {
-          policyWarning = policyErr?.message || "Default leave policy could not be saved.";
         }
+        added.push(tpl.payload.name);
+      } catch (err) {
+        failed.push(`${tpl.payload.name}: ${err?.message || "failed"}`);
       }
-
-      window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
-      await loadData();
-      if (policyWarning) {
-        toast.warning(
-          "Leave type created, policy failed",
-          `${tpl.title} was created, but its default leave policy failed to save: ${policyWarning}`
-        );
-      } else {
-        toast.success("Leave type added", createdRes?.message || `${tpl.title} added successfully.`);
-      }
-    } catch (err) {
-      toast.error("Failed to create leave type", err?.message || `Failed to create ${tpl.title}.`);
-    } finally {
-      setApplyingTemplateId(null);
     }
+    window.dispatchEvent(new CustomEvent("teamhub:setup-checklist-updated"));
+    await loadData();
+    setApplyingTemplateId(null);
+    if (added.length) toast.success("Leaves added", `${added.join(", ")} added.`);
+    if (failed.length) toast.error("Some leaves were not added", failed.join(". "));
   };
 
   // ── Open Policy Modal ──
@@ -565,45 +603,27 @@ function LeaveSettingsSection({ lockedBranchId }) {
     <div className="leave-settings-container leave-settings-section">
       {/* ── Section Header ── */}
       <PageHeader
-        title="Leave Types & Policies"
-        subtitle="Configure company leave entitlements, accrual rules, and branch-level leave policies."
+        title={activeSubTab === "types" ? "Leaves" : "Leave rules by branch"}
+        subtitle={
+          activeSubTab === "types"
+            ? "The leaves employees can apply for, and how many days they get each year."
+            : "Only needed when one branch gets different days or rules from the rest of the company."
+        }
         icon={<LuCalendarCheck size={20} />}
         actions={
           <div className="d-flex align-items-center gap-2 flex-wrap">
-            <div className="org-view-toggle" role="tablist" aria-label="Leave settings view">
-              <button
-                type="button"
-                className={`org-view-toggle-btn ${activeSubTab === "types" ? "active" : ""}`}
-                onClick={() => {
-                  setActiveSubTab("types");
-                  setSearch("");
-                }}
+            {activeSubTab === "types" && canManage && missingStandardLeaves.length > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleAddStandardLeaves}
+                disabled={applyingTemplateId === "standard"}
+                title={missingStandardLeaves.map((t) => t.title).join(", ")}
               >
-                <LuLayers size={13} /> Leave Types
-              </button>
-              <button
-                type="button"
-                className={`org-view-toggle-btn ${activeSubTab === "policies" ? "active" : ""}`}
-                onClick={() => {
-                  setActiveSubTab("policies");
-                  setSearch("");
-                }}
-              >
-                <LuSlidersHorizontal size={13} /> Leave Policies
-              </button>
-            </div>
-
-            {canManage && activeSubTab === "types" && (
-              <QuickStartTemplates
-                variant="dropdown"
-                templates={LEAVE_TYPE_TEMPLATES}
-                onUseTemplate={handleUseLeaveTemplate}
-                applyingId={applyingTemplateId}
-                disabled={!canManage}
-                existingKeys={leaveTypes.map((lt) => lt.name)}
-              />
+                {applyingTemplateId === "standard" ? "Adding..." : "Add standard leaves"}
+              </Button>
             )}
-            {canManage && activeSubTab === "types" && (
+            {activeSubTab === "types" && canManage && (
               <Button
                 variant="primary"
                 size="sm"
@@ -611,10 +631,22 @@ function LeaveSettingsSection({ lockedBranchId }) {
                 className="leave-settings-header-action"
               >
                 <LuPlus size={14} aria-hidden="true" />
-                <span>Add Leave Type</span>
+                <span>Add leave</span>
               </Button>
             )}
-            {canManage && activeSubTab === "policies" && (
+            {activeSubTab === "policies" && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setActiveSubTab("types");
+                  setSearch("");
+                }}
+              >
+                Back to leaves
+              </Button>
+            )}
+            {activeSubTab === "policies" && canManage && (
               <Button
                 variant="primary"
                 size="sm"
@@ -622,7 +654,7 @@ function LeaveSettingsSection({ lockedBranchId }) {
                 className="leave-settings-header-action"
               >
                 <LuPlus size={14} aria-hidden="true" />
-                <span>Configure Policy</span>
+                <span>Add branch rule</span>
               </Button>
             )}
           </div>
@@ -637,7 +669,7 @@ function LeaveSettingsSection({ lockedBranchId }) {
               <SearchInput
                 value={search}
                 onChange={setSearch}
-                placeholder={activeSubTab === "types" ? "Search leave types by name or code..." : "Search policies by leave type..."}
+                placeholder={activeSubTab === "types" ? "Search leaves..." : "Search by leave name..."}
               />
             </Col>
             {!lockedBranchId && (
@@ -646,8 +678,8 @@ function LeaveSettingsSection({ lockedBranchId }) {
                   value={filterBranchId}
                   onChange={(e) => setFilterBranchId(e.target.value)}
                 >
-                  <option value="">All Scopes (Org & Branches)</option>
-                  <option value="org">Organization-Wide Only</option>
+                  <option value="">Company and all branches</option>
+                  <option value="org">Company-wide only</option>
                   {branches.map((b) => (
                     <option key={b._id} value={b._id}>
                       {b.branchName || b.name}
@@ -669,6 +701,21 @@ function LeaveSettingsSection({ lockedBranchId }) {
                     </option>
                   ))}
                 </Form.Select>
+              </Col>
+            )}
+            {activeSubTab === "types" && !lockedBranchId && branches.length > 0 && (
+              <Col className="text-md-end small">
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1"
+                  onClick={() => {
+                    setActiveSubTab("policies");
+                    setSearch("");
+                  }}
+                  title="Only needed when one branch gets different days or rules"
+                >
+                  <FaBuilding aria-hidden="true" /> Leave rules by branch
+                </button>
               </Col>
             )}
           </Row>
@@ -698,57 +745,66 @@ function LeaveSettingsSection({ lockedBranchId }) {
                   icon={FaLayerGroup}
                   iconSize={26}
                   iconClassName="text-muted opacity-50 mb-2"
-                  title="No Leave Types Found"
-                  description="Use Quick Templates or + Add Leave Type above to create leave categories."
+                  title="No leaves added yet"
+                  description="Click Add standard leaves to add Casual (12 days), Sick (12), Earned (15) and Loss of Pay in one go, or Add leave for your own."
                   bodyClassName="py-5"
                 />
               }
               columns={[
                 {
                   key: "codeName",
-                  header: "Code & Name",
+                  header: "Leave",
                   render: (lt) => (
                     <div className="d-flex align-items-center gap-2">
                       <span
-                        className="badge px-2 py-1"
-                        style={{
-                          backgroundColor: lt.color || "#3B82F6",
-                          color: "#fff",
-                          fontWeight: 600,
-                          minWidth: "46px",
-                        }}
-                      >
-                        {lt.code || "—"}
-                      </span>
+                        aria-hidden="true"
+                        style={{ width: 10, height: 10, borderRadius: "50%", backgroundColor: lt.color || "#3B82F6", flexShrink: 0 }}
+                      />
                       <div>
                         <div className="fw-semibold text-dark">{lt.name}</div>
-                        {lt.description ? (
-                          <div className="small text-muted">{lt.description}</div>
-                        ) : null}
+                        {lt.code ? <div className="small text-muted">{lt.code}</div> : null}
                       </div>
                     </div>
                   ),
                 },
                 {
-                  key: "category",
-                  header: "Category",
-                  render: (lt) => <Badge bg="secondary">{lt.category || "OTHER"}</Badge>,
+                  key: "days",
+                  header: "Days per year",
+                  render: (lt) => {
+                    if (lt.isPaid === false) return <span className="text-muted small">Not counted</span>;
+                    const rule = findRuleForType(lt);
+                    if (!rule) {
+                      return canManage ? (
+                        <button type="button" className="btn btn-link btn-sm p-0 text-danger" onClick={() => handleOpenTypeModal(lt)}>
+                          Not set, add days
+                        </button>
+                      ) : (
+                        <span className="text-danger small">Not set</span>
+                      );
+                    }
+                    return (
+                      <div>
+                        <span className="fw-semibold">{rule.entitlement} days</span>
+                        {rule.carryForwardEnabled ? <div className="small text-muted">Unused days move to next year</div> : null}
+                      </div>
+                    );
+                  },
                 },
                 {
                   key: "scope",
-                  header: "Scope",
+                  header: "Who gets it",
                   render: (lt) =>
                     lt.branchId ? (
-                      <span className="text-primary small d-inline-flex align-items-center gap-1">
-                        <FaBuilding /> {lt.branchId?.branchName || lt.branchId?.name || "Branch Specific"}
+                      <span className="small d-inline-flex align-items-center gap-1">
+                        <FaBuilding className="text-secondary" /> {lt.branchId?.branchName || lt.branchId?.name || "One branch"}
                       </span>
                     ) : (
-                      <span className="text-muted small">Organization-Wide</span>
+                      <span className="text-muted small">Everyone</span>
                     ),
                 },
                 {
                   key: "isPaid",
-                  header: "Paid / Unpaid",
+                  header: "Pay",
                   render: (lt) =>
                     lt.isPaid !== false ? (
                       <Badge bg="success">Paid</Badge>
@@ -762,11 +818,11 @@ function LeaveSettingsSection({ lockedBranchId }) {
                   render: (lt) =>
                     lt.isActive !== false ? (
                       <Badge bg="success" className="d-inline-flex align-items-center gap-1">
-                        <FaCheckCircle /> Active
+                        <FaCheckCircle /> In use
                       </Badge>
                     ) : (
-                      <Badge bg="danger" className="d-inline-flex align-items-center gap-1">
-                        <FaTimesCircle /> Inactive
+                      <Badge bg="secondary" className="d-inline-flex align-items-center gap-1">
+                        <FaTimesCircle /> Switched off
                       </Badge>
                     ),
                 },
@@ -993,130 +1049,251 @@ function LeaveSettingsSection({ lockedBranchId }) {
         </Card>
       )}
 
-      {/* ── CREATE / EDIT LEAVE TYPE MODAL ── */}
+      {/* ── ADD / EDIT LEAVE (type + its yearly rule in one form) ── */}
       <CrudModal
         show={showTypeModal}
         onClose={() => !modalLoading && setShowTypeModal(false)}
-        title={editingType ? "Edit Leave Type" : "Create Leave Type"}
+        title={editingType ? "Edit leave" : "Add leave"}
         onSubmit={handleSaveType}
         saving={modalLoading}
         modalError={modalError}
-        saveLabel={editingType ? "Update" : "Create"}
+        saveLabel={editingType ? "Save" : "Add leave"}
       >
         <Row className="g-3">
-          <Col md={6}>
+          <Col md={8}>
             <Form.Group>
-              <Form.Label>Leave Type Code <span className="text-muted extra-small">(auto-generated when blank)</span></Form.Label>
+              <Form.Label htmlFor="leave-name">Leave name <span className="text-danger">*</span></Form.Label>
               <Form.Control
-                type="text"
-                value={typeFormData.code}
-                onChange={(e) => setTypeFormData({ ...typeFormData, code: e.target.value.toUpperCase() })}
-                placeholder="Auto — e.g. CL, SL, PL"
-                disabled={Boolean(editingType)}
-              />
-            </Form.Group>
-          </Col>
-          <Col md={6}>
-            <Form.Group>
-              <Form.Label>Name <span className="text-danger">*</span></Form.Label>
-              <Form.Control
+                id="leave-name"
                 type="text"
                 value={typeFormData.name}
                 onChange={(e) => setTypeFormData({ ...typeFormData, name: e.target.value })}
-                placeholder="e.g. Casual Leave"
+                placeholder="For example Casual Leave, Sick Leave"
                 required
+                autoFocus
               />
             </Form.Group>
           </Col>
-          <Col md={6}>
+          <Col md={4}>
             <Form.Group>
-              <Form.Label>Category</Form.Label>
+              <Form.Label htmlFor="leave-paid">Pay</Form.Label>
               <Form.Select
-                value={typeFormData.category}
-                onChange={(e) => setTypeFormData({ ...typeFormData, category: e.target.value })}
+                id="leave-paid"
+                value={typeFormData.isPaid ? "paid" : "unpaid"}
+                onChange={(e) => {
+                  const isPaid = e.target.value === "paid";
+                  setTypeFormData({ ...typeFormData, isPaid, category: !isPaid ? "UNPAID" : (typeFormData.category === "UNPAID" ? "CASUAL" : typeFormData.category) });
+                }}
               >
-                <option value="CASUAL">Casual</option>
-                <option value="SICK">Sick</option>
-                <option value="EARNED">Earned / Privilege</option>
-                <option value="UNPAID">Unpaid / LOP</option>
-                <option value="MATERNITY">Maternity</option>
-                <option value="PATERNITY">Paternity</option>
-                <option value="BEREAVEMENT">Bereavement</option>
-                <option value="COMPENSATORY">Compensatory Off</option>
-                <option value="SPECIAL">Special</option>
-                <option value="OTHER">Other</option>
+                <option value="paid">Paid</option>
+                <option value="unpaid">Unpaid (loss of pay)</option>
               </Form.Select>
             </Form.Group>
           </Col>
-          <Col md={6}>
-            <Form.Group>
-              <Form.Label>Badge Color</Form.Label>
-              <div className="d-flex gap-2 align-items-center">
+
+          {typeFormData.isPaid && (
+            <Col md={6}>
+              <Form.Group>
+                <Form.Label htmlFor="leave-days">Days per year <span className="text-danger">*</span></Form.Label>
                 <Form.Control
-                  type="color"
-                  value={typeFormData.color}
-                  onChange={(e) => setTypeFormData({ ...typeFormData, color: e.target.value })}
-                  style={{ width: "50px", height: "38px", padding: "2px" }}
+                  id="leave-days"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  required
+                  value={ruleData.entitlement}
+                  onChange={(e) => setRuleData({ ...ruleData, entitlement: Number(e.target.value) })}
                 />
-                <Form.Control
-                  type="text"
-                  value={typeFormData.color}
-                  onChange={(e) => setTypeFormData({ ...typeFormData, color: e.target.value })}
-                  placeholder="#3B82F6"
+                <Form.Text className="text-muted">New joiners get a share for the months left in the year.</Form.Text>
+              </Form.Group>
+            </Col>
+          )}
+
+          {!lockedBranchId && (
+            <Col md={typeFormData.isPaid ? 6 : 12}>
+              <Form.Group>
+                <Form.Label htmlFor="leave-branch">Who gets this leave?</Form.Label>
+                <Form.Select
+                  id="leave-branch"
+                  value={typeFormData.branchId}
+                  onChange={(e) => setTypeFormData({ ...typeFormData, branchId: e.target.value })}
+                  disabled={Boolean(editingType)}
+                >
+                  <option value="">Everyone in the company</option>
+                  {branches.map((b) => (
+                    <option key={b._id} value={b._id}>Only {b.branchName || b.name}</option>
+                  ))}
+                </Form.Select>
+              </Form.Group>
+            </Col>
+          )}
+
+          {typeFormData.isPaid && (
+            <>
+              <Col md={6}>
+                <Form.Check
+                  type="switch"
+                  id="leave-halfday"
+                  label="Half-day leave allowed"
+                  checked={ruleData.allowHalfDay}
+                  onChange={(e) => setRuleData({ ...ruleData, allowHalfDay: e.target.checked })}
                 />
-              </div>
-            </Form.Group>
-          </Col>
+              </Col>
+              <Col md={6}>
+                <Form.Check
+                  type="switch"
+                  id="leave-probation"
+                  label="Not during probation"
+                  checked={ruleData.probationRestriction}
+                  onChange={(e) => setRuleData({ ...ruleData, probationRestriction: e.target.checked })}
+                />
+              </Col>
+              <Col md={12}>
+                <Form.Check
+                  type="switch"
+                  id="leave-carry"
+                  label="Unused days move to next year"
+                  checked={ruleData.carryForwardEnabled}
+                  onChange={(e) => setRuleData({ ...ruleData, carryForwardEnabled: e.target.checked })}
+                />
+                {ruleData.carryForwardEnabled && (
+                  <div className="d-flex align-items-center gap-2 mt-2 ms-4 small">
+                    <span>Up to</span>
+                    <Form.Control
+                      type="number"
+                      min="0"
+                      size="sm"
+                      style={{ width: 90 }}
+                      aria-label="Most days that move to next year"
+                      value={ruleData.carryForwardLimit}
+                      onChange={(e) => setRuleData({ ...ruleData, carryForwardLimit: Number(e.target.value) })}
+                    />
+                    <span className="text-muted">days (0 = up to one year's days)</span>
+                  </div>
+                )}
+              </Col>
+            </>
+          )}
+
           <Col md={12}>
-            <Form.Group>
-              <Form.Label>Branch Scope</Form.Label>
-              <Form.Select
-                value={typeFormData.branchId}
-                onChange={(e) => setTypeFormData({ ...typeFormData, branchId: e.target.value })}
-                disabled={Boolean(lockedBranchId)}
-              >
-                <option value="">Organization-Wide (All Branches)</option>
-                {branches.map((b) => (
-                  <option key={b._id} value={b._id}>
-                    {b.branchName || b.name}
-                  </option>
-                ))}
-              </Form.Select>
-              {lockedBranchId && <Form.Text className="text-muted">Locked to current branch.</Form.Text>}
-            </Form.Group>
+            <button
+              type="button"
+              className="btn btn-link btn-sm p-0"
+              onClick={() => setShowLeaveMore((v) => !v)}
+              aria-expanded={showLeaveMore}
+            >
+              {showLeaveMore ? "Hide more options" : "More options (notice, limits, colour, code)"}
+            </button>
           </Col>
-          <Col md={12}>
-            <Form.Group>
-              <Form.Label>Description</Form.Label>
-              <Form.Control
-                as="textarea"
-                rows={2}
-                value={typeFormData.description}
-                onChange={(e) => setTypeFormData({ ...typeFormData, description: e.target.value })}
-                placeholder="Optional description of leave type purpose"
-              />
-            </Form.Group>
-          </Col>
-          <Col md={6}>
-            <Form.Check
-              type="checkbox"
-              id="isPaidCheck"
-              label="Paid Leave"
-              checked={typeFormData.isPaid}
-              onChange={(e) => setTypeFormData({ ...typeFormData, isPaid: e.target.checked })}
-              className="mt-2"
-            />
-          </Col>
-          <Col md={6}>
-            <Form.Check
-              type="checkbox"
-              id="isActiveCheck"
-              label="Active Status"
-              checked={typeFormData.isActive}
-              onChange={(e) => setTypeFormData({ ...typeFormData, isActive: e.target.checked })}
-              className="mt-2"
-            />
-          </Col>
+
+          {showLeaveMore && (
+            <>
+              {typeFormData.isPaid && (
+                <>
+                  <Col md={6}>
+                    <Form.Group>
+                      <Form.Label htmlFor="leave-accrual">How days are given</Form.Label>
+                      <Form.Select
+                        id="leave-accrual"
+                        value={ruleData.accrualFrequency}
+                        onChange={(e) => setRuleData({ ...ruleData, accrualFrequency: e.target.value })}
+                      >
+                        <option value="Yearly">All at the start of the year</option>
+                        <option value="Monthly">A little every month</option>
+                        <option value="Quarterly">Every 3 months</option>
+                        <option value="None">HR adds them by hand</option>
+                      </Form.Select>
+                    </Form.Group>
+                  </Col>
+                  <Col md={6}>
+                    <Form.Group>
+                      <Form.Label htmlFor="leave-notice">Apply how many days before?</Form.Label>
+                      <Form.Control
+                        id="leave-notice"
+                        type="number"
+                        min="0"
+                        value={ruleData.minimumNoticeDays}
+                        onChange={(e) => setRuleData({ ...ruleData, minimumNoticeDays: Number(e.target.value) })}
+                      />
+                      <Form.Text className="text-muted">0 = can apply the same day.</Form.Text>
+                    </Form.Group>
+                  </Col>
+                  <Col md={6}>
+                    <Form.Group>
+                      <Form.Label htmlFor="leave-maxrun">Most days in one go</Form.Label>
+                      <Form.Control
+                        id="leave-maxrun"
+                        type="number"
+                        min="0"
+                        value={ruleData.maximumConsecutiveDays}
+                        onChange={(e) => setRuleData({ ...ruleData, maximumConsecutiveDays: Number(e.target.value) })}
+                      />
+                      <Form.Text className="text-muted">0 = no limit.</Form.Text>
+                    </Form.Group>
+                  </Col>
+                  <Col md={6}>
+                    <Form.Group>
+                      <Form.Label htmlFor="leave-backdate">Apply for past days up to</Form.Label>
+                      <Form.Control
+                        id="leave-backdate"
+                        type="number"
+                        min="0"
+                        value={ruleData.allowBackdatedDays}
+                        onChange={(e) => setRuleData({ ...ruleData, allowBackdatedDays: Number(e.target.value) })}
+                      />
+                      <Form.Text className="text-muted">Days back. 0 = no past dates.</Form.Text>
+                    </Form.Group>
+                  </Col>
+                </>
+              )}
+              <Col md={6}>
+                <Form.Group>
+                  <Form.Label htmlFor="leave-category">Category</Form.Label>
+                  <Form.Select
+                    id="leave-category"
+                    value={typeFormData.category}
+                    onChange={(e) => setTypeFormData({ ...typeFormData, category: e.target.value })}
+                  >
+                    <option value="CASUAL">Casual</option>
+                    <option value="SICK">Sick</option>
+                    <option value="EARNED">Earned / Privilege</option>
+                    <option value="UNPAID">Unpaid / LOP</option>
+                    <option value="MATERNITY">Maternity</option>
+                    <option value="PATERNITY">Paternity</option>
+                    <option value="BEREAVEMENT">Bereavement</option>
+                    <option value="COMPENSATORY">Compensatory Off</option>
+                    <option value="SPECIAL">Special</option>
+                    <option value="OTHER">Other</option>
+                  </Form.Select>
+                </Form.Group>
+              </Col>
+              <Col md={3}>
+                <Form.Group>
+                  <Form.Label htmlFor="leave-color">Colour</Form.Label>
+                  <Form.Control
+                    id="leave-color"
+                    type="color"
+                    value={typeFormData.color}
+                    onChange={(e) => setTypeFormData({ ...typeFormData, color: e.target.value })}
+                    style={{ width: "100%", height: "38px", padding: "2px" }}
+                  />
+                </Form.Group>
+              </Col>
+              <Col md={3}>
+                <Form.Group>
+                  <Form.Label htmlFor="leave-code">Short code</Form.Label>
+                  <Form.Control
+                    id="leave-code"
+                    type="text"
+                    value={typeFormData.code}
+                    onChange={(e) => setTypeFormData({ ...typeFormData, code: e.target.value.toUpperCase() })}
+                    placeholder="Auto"
+                    disabled={Boolean(editingType)}
+                  />
+                </Form.Group>
+              </Col>
+            </>
+          )}
         </Row>
       </CrudModal>
 
@@ -1124,7 +1301,7 @@ function LeaveSettingsSection({ lockedBranchId }) {
       <CrudModal
         show={showPolicyModal}
         onClose={() => !modalLoading && setShowPolicyModal(false)}
-        title={editingPolicy ? "Edit Leave Policy" : "Configure Leave Policy"}
+        title={editingPolicy ? "Edit branch rule" : "Add branch rule"}
         onSubmit={handleSavePolicy}
         saving={modalLoading}
         modalError={modalError}

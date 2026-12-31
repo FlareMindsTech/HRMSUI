@@ -23,7 +23,7 @@ import {
   FaUsers,
   FaNetworkWired,
 } from "react-icons/fa";
-import { LuPencil, LuCopy, LuCheck, LuMapPin, LuCalendar, LuGlobe, LuBriefcase } from "react-icons/lu";
+import { LuPencil, LuCopy, LuCheck, LuMapPin, LuCalendar, LuGlobe, LuBriefcase, LuReceipt } from "react-icons/lu";
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthUser, useHasPermission } from '../../redux/slices/authSlice';
 import { formatFinancialYearPeriod } from '../../utils/employeeDisplay';
@@ -80,7 +80,7 @@ const ORG_NAV_GROUPS = [
     groupTitle: "Subscription",
     groupIcon: FaCrown,
     tabs: [
-      { key: "subscription", label: "Subscription", icon: FaCrown, perm: "organization.view" },
+      { key: "subscription", label: "Plan & Billing", icon: FaCrown, perm: "organization.view" },
     ],
   },
   {
@@ -548,9 +548,9 @@ function Organisation() {
       {isMasterWorkspaceView ? null : activeTab === "subscription" ? (
         <PageHeader
           className="mb-4"
-          icon={<FaCrown size={20} />}
-          title="Subscription & Plan"
-          subtitle="Manage active billing plan, seats, and workspace entitlements."
+          icon={<LuReceipt size={20} />}
+          title="Plan & Billing"
+          subtitle="Your plan, what it includes, and how much of it you are using."
           actions={quickActionsMenu(false)}
         />
       ) : (

@@ -3,13 +3,10 @@ import { useSearchParams } from "react-router-dom";
 import Button from "../Common/Button";
 import {
   Form,
-  Row,
-  Col,
   Spinner,
 } from "react-bootstrap";
 import {
   FaCog,
-  FaSave,
   FaClock,
   FaCalendarCheck,
   FaShieldAlt,
@@ -18,8 +15,6 @@ import {
   FaMapMarkerAlt,
   FaWifi,
   FaNetworkWired,
-  FaUserEdit,
-  FaFingerprint,
   FaCheckCircle,
   FaSyncAlt,
 } from "react-icons/fa";
@@ -48,6 +43,15 @@ import ThemeCustomizationSection from "./ThemeCustomizationSection";
 import AttendanceVerificationMethodConfig from "../Attendance/AttendanceVerificationMethodConfig";
 import { getLegacyOfficeRuleNotice } from "../../utils/attendanceWorkType";
 import "./OrganizationSettingsSection.css";
+import {
+  SettingsHeader,
+  SettingsGroup,
+  SettingRow,
+  SwitchRow,
+  UnitInput,
+  ChoiceCards,
+  SaveBar,
+} from "../Settings/SettingsUI";
 
 const BRANCH_MODE_LABELS = {
   NONE: "No restriction (punch from anywhere)",
@@ -97,7 +101,7 @@ export const VERIFICATION_OPTIONS = [
     badge: "Office Network",
     icon: FaWifi,
     iconClass: "verification-icon--wifi",
-    desc: "Punch only from a registered office public IP.",
+    desc: "Only on the office Wi-Fi network.",
   },
   {
     key: "GEOFENCE",
@@ -105,7 +109,7 @@ export const VERIFICATION_OPTIONS = [
     badge: "Office Perimeter",
     icon: FaMapMarkerAlt,
     iconClass: "verification-icon--geofence",
-    desc: "Punch only inside the radius (mobile).",
+    desc: "Only inside the office area, using the phone's location.",
   },
   {
     key: "ANY",
@@ -113,7 +117,7 @@ export const VERIFICATION_OPTIONS = [
     badge: "Flexible",
     icon: FaCheckCircle,
     iconClass: "verification-icon--geofence",
-    desc: "One of the two is enough.",
+    desc: "Office Wi-Fi or inside the office area. Either one is enough.",
   },
   {
     key: "BOTH",
@@ -121,7 +125,7 @@ export const VERIFICATION_OPTIONS = [
     badge: "Strict Dual",
     icon: FaNetworkWired,
     iconClass: "verification-icon--both",
-    desc: "Both must match.",
+    desc: "Office Wi-Fi and inside the office area, both needed.",
     advanced: true,
   },
 ];
@@ -264,13 +268,7 @@ function OrganizationSettingsSection({ onNavigateTab }) {
   const canUpdateLeave =
     canUpdateGeneral || (hasPermission && hasPermission("leave.policy.manage"));
 
-  const canUpdatePayroll =
-    canUpdateGeneral || (hasPermission && hasPermission("payroll.update"));
-
   const canUpdateSystem = canUpdateGeneral;
-
-  const canUpdateAlerts =
-    canUpdateGeneral || (hasPermission && hasPermission("attendance.modify"));
 
   const loadData = useCallback(async ({ force = false } = {}) => {
     setLoadState("loading");
@@ -607,6 +605,17 @@ function OrganizationSettingsSection({ onNavigateTab }) {
   const hasValidStaticIps =
     Array.isArray(formData.staticIp?.allowedIps) && formData.staticIp.allowedIps.length > 0;
 
+  // Unsaved-changes tracking: a snapshot of the form as last loaded or saved.
+  const [savedSnapshot, setSavedSnapshot] = useState("");
+  useEffect(() => {
+    if (loadState === "ready") setSavedSnapshot(JSON.stringify(formData));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadState]);
+  const isDirty = loadState === "ready" && savedSnapshot !== "" && savedSnapshot !== JSON.stringify(formData);
+  const discardChanges = () => {
+    if (savedSnapshot) setFormData(JSON.parse(savedSnapshot));
+  };
+
   const isAttendanceValidForSave = (() => {
     if (activeTab !== "attendance") return true;
     const mode = formData.attendanceMode || "GEOFENCE";
@@ -618,15 +627,6 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     return true;
   })();
 
-  const canUpdateActiveTab =
-    activeTab === "general" ? canUpdateGeneral :
-    activeTab === "appearance" ? canUpdateTheme :
-    activeTab === "attendance" ? canUpdateAttendance :
-    activeTab === "leave" ? canUpdateLeave :
-    activeTab === "payroll" ? canUpdatePayroll :
-    activeTab === "system" ? canUpdateSystem :
-    activeTab === "alerts" ? canUpdateAlerts :
-    canUpdateGeneral;
 
   // Saving an organization-settings tab writes through the
   // organizationSettings.update endpoint. Attendance can additionally be saved
@@ -670,683 +670,329 @@ function OrganizationSettingsSection({ onNavigateTab }) {
     );
   }
 
+  const NAV_ITEMS = [
+    { key: "general", label: "General", hint: "Time zone and currency", icon: FaClock, canEdit: canUpdateGeneral },
+    { key: "attendance", label: "Attendance", hint: "Punch rules, hours, overtime", icon: FaCalendarCheck, canEdit: canUpdateAttendance },
+    { key: "leave", label: "Leave & holidays", hint: "Holiday list", icon: FaShieldAlt, canEdit: canUpdateLeave },
+    { key: "system", label: "Employee codes", hint: "How IDs are made", icon: FaFileAlt, canEdit: canUpdateSystem },
+    { key: "appearance", label: "Appearance", hint: "Colours and logo", icon: FaPalette, canEdit: canUpdateTheme },
+  ];
+
+  const field = (key) => (e) => setFormData((prev) => ({ ...prev, [key]: e.target.value }));
+  const attDisabled = !canUpdateAttendance;
+  const legacyRule = getLegacyOfficeRuleNotice(formData.attendanceMode);
+  const companyMode = String(formData.attendanceMode || "GEOFENCE").toUpperCase();
+  const differingBranches = branchAttendanceOverrides.filter((b) => {
+    const mode = b.mode === "GPS" ? "GEOFENCE" : b.mode;
+    return mode !== companyMode;
+  });
+  const codePreview = `${String(formData.employeeCodePrefix || "EMP").toUpperCase().replace(/[^A-Z0-9]/g, "") || "EMP"}${String(
+    Math.max(1, Math.floor(Number(formData.employeeCodeStartingNumber)) || 1)
+  ).padStart(Math.min(12, Math.max(1, Math.floor(Number(formData.employeeCodeLength)) || 4)), "0")}`;
+
   return (
-    <div className="org-section-container">
+    <div className="org-section-container st-page">
+      <div className="st-layout">
+        {/* Left: section list (becomes a scrollable chip row on phones) */}
+        <nav className="st-nav" aria-label="Settings sections">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                className={`st-nav-item ${activeTab === item.key ? "is-active" : ""}`}
+                onClick={() => setActiveTab(item.key)}
+                aria-current={activeTab === item.key ? "page" : undefined}
+              >
+                <span className="st-nav-icon" aria-hidden="true"><Icon /></span>
+                <span className="st-nav-text">
+                  <span className="st-nav-label">{item.label}</span>
+                  <span className="st-nav-hint">{item.hint}</span>
+                </span>
+                {!item.canEdit && <span className="st-nav-badge">View only</span>}
+              </button>
+            );
+          })}
+        </nav>
 
-
-      <div className="org-settings-layout">
-        {/* ── Sidebar Navigation Tabs ── */}
-        <div className="org-settings-sidebar">
-          <button
-            type="button"
-            className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "general" ? "active" : ""}`}
-            onClick={() => setActiveTab("general")}
-          >
-            <FaClock className="org-settings-nav-icon" />
-            <span>General &amp; Localization</span>
-            {!canUpdateGeneral && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
-          </button>
-          <button
-            type="button"
-            className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "appearance" ? "active" : ""}`}
-            onClick={() => setActiveTab("appearance")}
-          >
-            <FaPalette className="org-settings-nav-icon" />
-            <span>Appearance &amp; Theme</span>
-            {!canUpdateTheme && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
-          </button>
-          <button
-            type="button"
-            className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "attendance" ? "active" : ""}`}
-            onClick={() => setActiveTab("attendance")}
-          >
-            <FaCalendarCheck className="org-settings-nav-icon" />
-            <span>Attendance &amp; Shifts</span>
-            {!canUpdateAttendance && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
-          </button>
-          <button
-            type="button"
-            className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "leave" ? "active" : ""}`}
-            onClick={() => setActiveTab("leave")}
-          >
-            <FaShieldAlt className="org-settings-nav-icon" />
-            <span>Leave &amp; Holidays</span>
-            {!canUpdateLeave && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
-          </button>
-          <button
-            type="button"
-            className={`org-settings-nav-item w-100 border-0 text-start d-flex align-items-center ${activeTab === "system" ? "active" : ""}`}
-            onClick={() => setActiveTab("system")}
-          >
-            <FaFileAlt className="org-settings-nav-icon" />
-            <span>ID Codes &amp; Standards</span>
-            {!canUpdateSystem && <span className="badge bg-light text-muted ms-auto extra-small border">View</span>}
-          </button>
-        </div>
-
-        {/* ── Settings Form Viewport ── */}
-        <div className="org-settings-content">
+        <div className="st-content">
           {activeTab === "appearance" ? (
             <ThemeCustomizationSection />
           ) : (
             <Form onSubmit={handleSubmit}>
-              {/* TAB 1: General & Localization */}
               {activeTab === "general" && (
-                <div>
-                  <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    Regional & Localization Defaults
-                  </h5>
-                  <p className="text-muted small mb-4">
-                    Time zone for punch times and the standard work hours used for overtime.
-                  </p>
-
-                  <Row className="g-3">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Default Currency</Form.Label>
-                        <Form.Control type="text" value="INR (₹ Indian Rupee)" readOnly disabled />
-                        <Form.Text className="extra-small text-muted">Payroll, PF and ESI are calculated in Indian rupees.</Form.Text>
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Default Timezone</Form.Label>
-                        <Form.Select
-                          value={formData.timeZone}
-                          onChange={(e) => setFormData({ ...formData, timeZone: e.target.value })}
-                          disabled={!canUpdateGeneral}
-                        >
-                          <option value="Asia/Kolkata">Asia/Kolkata (IST +05:30)</option>
-                          <option value="America/New_York">America/New_York (EST/EDT)</option>
-                          <option value="America/Los_Angeles">America/Los_Angeles (PST/PDT)</option>
-                          <option value="Europe/London">Europe/London (GMT/BST)</option>
-                          <option value="Asia/Dubai">Asia/Dubai (GST +04:00)</option>
-                          <option value="Asia/Singapore">Asia/Singapore (SGT +08:00)</option>
-                          <option value="UTC">UTC (Coordinated Universal Time)</option>
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Standard Work Hours / Day</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="1"
-                          max="24"
-                          step="0.5"
-                          value={formData.defaultWorkingHours}
-                          onChange={(e) => setFormData({ ...formData, defaultWorkingHours: e.target.value })}
-                          disabled={!canUpdateGeneral}
-                        />
-                      </Form.Group>
-                    </Col>
-                  </Row>
-                </div>
+                <>
+                  <SettingsHeader title="General" description="Basic details used across the whole company." />
+                  <SettingsGroup>
+                    <SettingRow label="Currency" help="Payroll, PF and ESI are worked out in Indian rupees.">
+                      <Form.Control type="text" value="INR (₹ Indian Rupee)" readOnly disabled />
+                    </SettingRow>
+                    <SettingRow label="Time zone" help="Punch times and reports use this time zone." htmlFor="org-timezone">
+                      <Form.Select id="org-timezone" value={formData.timeZone} onChange={field("timeZone")} disabled={!canUpdateGeneral}>
+                        <option value="Asia/Kolkata">India (IST, +05:30)</option>
+                        <option value="Asia/Dubai">Dubai (GST, +04:00)</option>
+                        <option value="Asia/Singapore">Singapore (SGT, +08:00)</option>
+                        <option value="Europe/London">London (GMT/BST)</option>
+                        <option value="America/New_York">New York (EST/EDT)</option>
+                        <option value="America/Los_Angeles">Los Angeles (PST/PDT)</option>
+                        <option value="UTC">UTC</option>
+                      </Form.Select>
+                    </SettingRow>
+                  </SettingsGroup>
+                </>
               )}
 
-              {/* TAB 2: Attendance & Shifts (Canonical Organization Attendance Policy) */}
               {activeTab === "attendance" && (
-                <div>
-                  <div className="d-flex justify-content-between align-items-center mb-3">
-                    <div>
-                      <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                        Attendance Policy &amp; Verification Methods
-                      </h5>
-                      <p className="text-muted small mb-0">
-                        Define organization-wide attendance verification requirements, default shift schedules, punctuality tolerances, and overtime thresholds.
-                      </p>
-                    </div>
-                    {!canUpdateAttendance && (
-                      <span className="badge bg-light text-secondary border px-3 py-2">
-                        View Only
-                      </span>
-                    )}
-                  </div>
+                <>
+                  <SettingsHeader
+                    title="Attendance"
+                    description="Where employees can punch in, working hours, late coming and overtime. These apply to the whole company."
+                    aside={attDisabled ? <span className="st-nav-badge">View only</span> : null}
+                  />
 
-                  {/* 1. Attendance Verification Mode Selector */}
-                  <div className="mb-4">
-                    <label className="small fw-bold text-secondary text-uppercase letter-spacing-1 d-block mb-2">
-                      Primary Verification Method (Organization Default)
-                    </label>
-                    {!attendanceConfiguredOnServer && !getLegacyOfficeRuleNotice(formData.attendanceMode) && (
-                      <div className="alert alert-info py-2 px-3 small mb-3">
-                        Not configured yet — pick a rule below, configure its Office Wi-Fi IP or coordinates, and click <strong>Save Changes</strong> to finish setup.
+                  <SettingsGroup step={1} title="Where can employees punch in?" description="Pick one rule. You can give a branch its own rule in Branch overrides.">
+                    {!attendanceConfiguredOnServer && !legacyRule && (
+                      <div className="st-note">Not set up yet. Pick a rule, add the office location or Wi-Fi IP, then save.</div>
+                    )}
+                    {legacyRule && (
+                      <div className="st-note st-note--warning">
+                        Right now this company uses an older rule: <strong>{String(legacyRule).replace(/^Legacy:\s*/i, "")}</strong>. Pick one of the rules below and save. Nothing changes until you save.
                       </div>
                     )}
-                    {getLegacyOfficeRuleNotice(formData.attendanceMode) && (
-                      <div className="alert alert-warning py-2 px-3 small mb-3">
-                        <strong>{getLegacyOfficeRuleNotice(formData.attendanceMode)}</strong> is currently saved on this organization. Pick a new rule below to switch; your existing value stays unchanged until you save.
-                      </div>
-                    )}
-                    {(() => {
-                      const companyMode = String(formData.attendanceMode || "GEOFENCE").toUpperCase();
-                      const differing = branchAttendanceOverrides.filter((b) => {
-                        const mode = b.mode === "GPS" ? "GEOFENCE" : b.mode;
-                        return mode !== companyMode;
-                      });
-                      if (!differing.length) return null;
-                      return (
-                        <div className="alert alert-warning py-2 px-3 small mb-3" role="alert">
-                          <strong>Some branches use their own rule, so this company rule does not apply there:</strong>{" "}
-                          {differing
+                    {differingBranches.length > 0 && (
+                      <div className="st-note st-note--warning" role="alert">
+                        <span>
+                          <strong>These branches use their own rule:</strong>{" "}
+                          {differingBranches
                             .map((b) => {
                               const opt = VERIFICATION_OPTIONS.find((o) => o.key === b.mode);
                               return `${b.name} (${opt ? opt.title : BRANCH_MODE_LABELS[b.mode] || b.mode})`;
                             })
                             .join(", ")}
-                          . To change it, open <a href="/settings/branches?tab=attendance">Branch Settings</a> for that branch.
-                        </div>
-                      );
-                    })()}
-                    <div className="verification-methods-grid">
-                      {VERIFICATION_OPTIONS.filter((opt) => !opt.advanced || showAdvancedAttendance).map((opt) => {
-                        const Icon = opt.icon;
-                        const isSelected = formData.attendanceMode === opt.key;
-                        return (
-                          <div
-                            key={opt.key}
-                            role="button"
-                            tabIndex={0}
-                            className={`verification-card ${isSelected ? "verification-card--selected" : ""} ${!canUpdateAttendance ? "verification-card--disabled" : ""}`}
-                            onClick={() => {
-                              if (canUpdateAttendance) {
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  attendanceMode: opt.key,
-                                  staticIp: opt.key === "STATIC_IP" || opt.key === "BOTH" || opt.key === "ANY"
-                                    ? { enabled: true, allowedIps: prev.staticIp?.allowedIps || [] }
-                                    : prev.staticIp,
-                                }));
-                              }
-                            }}
-                          >
-                            <div className="verification-card-header">
-                              <div className={`verification-icon-wrap ${opt.iconClass}`}>
-                                <Icon />
-                              </div>
-                              <div className="verification-radio-indicator">
-                                {isSelected && <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#C79D58" }} />}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="fw-bold text-dark mb-1" style={{ fontSize: "14px" }}>
-                                {opt.title}
-                              </div>
-                              <p className="text-muted extra-small mb-0" style={{ lineHeight: "1.4" }}>
-                                {opt.desc}
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="mt-2 mb-3">
+                          . <a href="/settings/branches?tab=attendance">Change in Branch overrides</a>
+                        </span>
+                      </div>
+                    )}
+                    <ChoiceCards
+                      name="Attendance rule"
+                      value={formData.attendanceMode}
+                      disabled={attDisabled}
+                      options={VERIFICATION_OPTIONS.filter((opt) => !opt.advanced || showAdvancedAttendance).map((opt) => ({
+                        ...opt,
+                        badge: opt.key === "ANY" ? "Recommended" : undefined,
+                      }))}
+                      onChange={(key) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          attendanceMode: key,
+                          staticIp:
+                            key === "STATIC_IP" || key === "BOTH" || key === "ANY"
+                              ? { enabled: true, allowedIps: prev.staticIp?.allowedIps || [] }
+                              : prev.staticIp,
+                        }))
+                      }
+                    />
+                    <div className="st-inline-toggle">
                       <Form.Check
                         type="switch"
                         id="org-attendance-advanced-both"
-                        label="Show Advanced option (Both Wi-Fi + Location strict mode)"
+                        label="Show the strict option (Wi-Fi and location both needed)"
                         checked={showAdvancedAttendance}
                         onChange={(e) => setShowAdvancedAttendance(e.target.checked)}
-                        className="small text-muted"
                       />
                     </div>
+                    <div className="st-embedded">
+                      <AttendanceVerificationMethodConfig
+                        value={formData.attendanceMode}
+                        staticIp={formData.staticIp}
+                        geofence={{
+                          latitude: formData.latitude,
+                          longitude: formData.longitude,
+                          radiusMeters: formData.officeRadiusMeters,
+                        }}
+                        onGeofenceChange={(geo) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            latitude: geo.latitude,
+                            longitude: geo.longitude,
+                            officeRadiusMeters: geo.radiusMeters,
+                          }))
+                        }
+                        onChange={(newMode, updatedStaticIp) =>
+                          setFormData((prev) => ({ ...prev, attendanceMode: newMode, staticIp: updatedStaticIp }))
+                        }
+                        disabled={attDisabled}
+                      />
+                    </div>
+                  </SettingsGroup>
 
-                    {/* Contextual verification config panel for Geofence coordinates & Allowed Static IPs */}
-                    <AttendanceVerificationMethodConfig
-                      value={formData.attendanceMode}
-                      staticIp={formData.staticIp}
-                      geofence={{
-                        latitude: formData.latitude,
-                        longitude: formData.longitude,
-                        radiusMeters: formData.officeRadiusMeters,
-                      }}
-                      onGeofenceChange={(geo) => {
-                        setFormData((prev) => ({
-                          ...prev,
-                          latitude: geo.latitude,
-                          longitude: geo.longitude,
-                          officeRadiusMeters: geo.radiusMeters,
-                        }));
-                      }}
-                      onChange={(newMode, updatedStaticIp) => {
-                        setFormData((prev) => ({
-                          ...prev,
-                          attendanceMode: newMode,
-                          staticIp: updatedStaticIp,
-                        }));
-                      }}
-                      disabled={!canUpdateAttendance}
+                  <SettingsGroup step={2} title="Default shift and week-offs" description="New employees get these unless their branch or profile has a different one.">
+                    <SettingRow label="Default shift" help={!formData.defaultShiftId ? "Required. Pick the shift most people work." : "Start and end time, and the lunch break."} htmlFor="org-default-shift">
+                      <Form.Select id="org-default-shift" value={formData.defaultShiftId} onChange={field("defaultShiftId")} disabled={attDisabled} isInvalid={!formData.defaultShiftId}>
+                        <option value="">Choose a shift</option>
+                        {shifts.map((s) => (
+                          <option key={s._id} value={s._id}>{s.shiftName} ({s.startTime} - {s.endTime})</option>
+                        ))}
+                      </Form.Select>
+                    </SettingRow>
+                    <SettingRow label="Week-offs" help={!formData.defaultWorkCalendarId ? "Required. Which days are off every week." : "Which days are off every week."} htmlFor="org-default-calendar">
+                      <Form.Select id="org-default-calendar" value={formData.defaultWorkCalendarId} onChange={field("defaultWorkCalendarId")} disabled={attDisabled} isInvalid={!formData.defaultWorkCalendarId}>
+                        <option value="">Choose week-offs</option>
+                        {workCalendars.map((c) => (
+                          <option key={c._id} value={c._id}>{c.calendarName}</option>
+                        ))}
+                      </Form.Select>
+                    </SettingRow>
+                  </SettingsGroup>
+
+                  <SettingsGroup step={3} title="Working hours and late coming" description="Decides present, half day, absent and late.">
+                    <SettingRow label="Full day" help="Hours of real work for a full day. Lunch break is not counted. Empty = 7 hours." htmlFor="org-full-day">
+                      <UnitInput id="org-full-day" unit="hours" min="1" max="24" step="0.5" placeholder="7" value={formData.fullDayThresholdHours} onChange={field("fullDayThresholdHours")} disabled={attDisabled} />
+                    </SettingRow>
+                    <SettingRow label="Half day" help="At least this many hours. Less is marked absent." htmlFor="org-half-day">
+                      <UnitInput id="org-half-day" unit="hours" min="1" max="12" step="0.5" value={formData.halfDayThresholdHours} onChange={field("halfDayThresholdHours")} disabled={attDisabled} />
+                    </SettingRow>
+                    <SettingRow label="Late after" help="Minutes after the shift starts before someone is marked late." htmlFor="org-grace">
+                      <UnitInput
+                        id="org-grace"
+                        unit="minutes"
+                        min="0"
+                        max="120"
+                        value={formData.gracePeriodMinutes}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, gracePeriodMinutes: e.target.value, attendanceGracePeriod: e.target.value }))}
+                        disabled={attDisabled}
+                      />
+                    </SettingRow>
+                    <SwitchRow
+                      id="late-deduction-switch"
+                      label="Cut half a day's pay for repeated late coming"
+                      help="Off by default. Payroll shows each cut with its date."
+                      checked={formData.lateDeductionEnabled}
+                      onChange={(v) => setFormData((prev) => ({ ...prev, lateDeductionEnabled: v }))}
+                      disabled={attDisabled}
+                    >
+                      <span className="st-row-help m-0">Every</span>
+                      <UnitInput className="st-unit--sm" unit="late marks" aria-label="Late marks per half day" min="1" max="31" step="1" value={formData.latesPerHalfDay} onChange={field("latesPerHalfDay")} disabled={attDisabled} />
+                      <span className="st-row-help m-0">in a month = half day cut</span>
+                    </SwitchRow>
+                    <SettingRow label="Day length without a shift" help="Only used to work out overtime for employees who have no shift." htmlFor="org-default-hours">
+                      <UnitInput id="org-default-hours" unit="hours" min="1" max="24" step="0.5" value={formData.defaultWorkingHours} onChange={field("defaultWorkingHours")} disabled={attDisabled} />
+                    </SettingRow>
+                  </SettingsGroup>
+
+                  <SettingsGroup step={4} title="Overtime and forgotten punch-outs">
+                    <SwitchRow
+                      id="orgOvertimeSwitch"
+                      label="Pay overtime"
+                      help="2x the hourly wage, only for employees with overtime turned on in their salary."
+                      checked={formData.overtimeEnabled}
+                      onChange={(v) => setFormData((prev) => ({ ...prev, overtimeEnabled: v }))}
+                      disabled={attDisabled}
+                    >
+                      <span className="st-row-help m-0">Counts after</span>
+                      <UnitInput className="st-unit--sm" unit="min" aria-label="Overtime counts after minutes" min="0" value={formData.minimumOvertimeMinutes} onChange={field("minimumOvertimeMinutes")} disabled={attDisabled} />
+                      <span className="st-row-help m-0">up to</span>
+                      <UnitInput className="st-unit--sm" unit="min a day" aria-label="Maximum overtime minutes per day" min="0" value={formData.maximumOvertimeMinutes} onChange={field("maximumOvertimeMinutes")} disabled={attDisabled} />
+                    </SwitchRow>
+                    <SwitchRow
+                      id="orgAutoCloseSwitch"
+                      label="Close the day if someone forgets to punch out"
+                      help="The punch-out is set to the shift end. Night shifts close after their shift ends, not at midnight."
+                      checked={formData.autoCloseEnabled}
+                      onChange={(v) => setFormData((prev) => ({ ...prev, autoCloseEnabled: v }))}
+                      disabled={attDisabled}
+                    >
+                      <span className="st-row-help m-0">Close</span>
+                      <UnitInput className="st-unit--sm" unit="hours" aria-label="Hours after shift end" min="1" max="24" value={formData.autoCloseCutoffHours} onChange={field("autoCloseCutoffHours")} disabled={attDisabled} />
+                      <span className="st-row-help m-0">after the shift ends</span>
+                    </SwitchRow>
+                  </SettingsGroup>
+
+                  <SettingsGroup step={5} title="Stop proxy punching" description="Optional. Stops one person punching for another. Both are off by default.">
+                    <SwitchRow
+                      id="orgRegisteredDeviceSwitch"
+                      label="Registered devices only"
+                      help={<>Each employee's first phone or computer is approved automatically. A new device needs approval in <a href="/attendance?tab=devices">Attendance › Punch devices</a>.</>}
+                      checked={formData.requireRegisteredDevice}
+                      onChange={(v) => setFormData((prev) => ({ ...prev, requireRegisteredDevice: v }))}
+                      disabled={attDisabled}
                     />
-                  </div>
-
-                  {/* 2. Default Schedules & Catalogs */}
-                  <div className="card p-3 border rounded-3 bg-light mb-4">
-                    <h6 className="fw-bold text-dark mb-2 d-flex align-items-center gap-2">
-                      <FaClock className="text-primary" /> Baseline Schedule &amp; Catalogs
-                    </h6>
-                    <p className="text-muted extra-small mb-3">
-                      Employees inherit these default schedules unless overridden at their assigned branch or individually.
-                    </p>
-                    <Row className="g-3">
-                      <Col md={6}>
-                        <Form.Group>
-                          <Form.Label className="small fw-semibold">Default Work Shift</Form.Label>
-                          <Form.Select
-                            value={formData.defaultShiftId}
-                            onChange={(e) => setFormData({ ...formData, defaultShiftId: e.target.value })}
-                            disabled={!canUpdateAttendance}
-                          >
-                            <option value="">-- Select Default Shift --</option>
-                            {shifts.map((s) => (
-                              <option key={s._id} value={s._id}>
-                                {s.shiftName} ({s.startTime} - {s.endTime})
-                              </option>
-                            ))}
-                          </Form.Select>
-                        </Form.Group>
-                      </Col>
-                      <Col md={6}>
-                        <Form.Group>
-                          <Form.Label className="small fw-semibold">Default Work Calendar</Form.Label>
-                          <Form.Select
-                            value={formData.defaultWorkCalendarId}
-                            onChange={(e) => setFormData({ ...formData, defaultWorkCalendarId: e.target.value })}
-                            disabled={!canUpdateAttendance}
-                          >
-                            <option value="">-- Select Work Calendar --</option>
-                            {workCalendars.map((c) => (
-                              <option key={c._id} value={c._id}>
-                                {c.calendarName}
-                              </option>
-                            ))}
-                          </Form.Select>
-                        </Form.Group>
-                      </Col>
-                    </Row>
-                  </div>
-
-                  {/* 3. Punctuality & Shift Hours */}
-                  <div className="card p-3 border rounded-3 bg-light mb-4">
-                    <h6 className="fw-bold text-dark mb-2 d-flex align-items-center gap-2">
-                      <FaCalendarCheck className="text-success" /> Punctuality &amp; Working Time Tolerances
-                    </h6>
-                    <Row className="g-3">
-                      <Col md={4}>
-                        <Form.Group>
-                          <Form.Label className="small fw-semibold">Standard Work Hours / Day</Form.Label>
-                          <Form.Control
-                            type="number"
-                            min="1"
-                            max="24"
-                            step="0.5"
-                            value={formData.defaultWorkingHours}
-                            onChange={(e) => setFormData({ ...formData, defaultWorkingHours: e.target.value })}
-                            disabled={!canUpdateAttendance}
-                          />
-                          <Form.Text className="extra-small text-muted">Used for overtime when an employee has no shift</Form.Text>
-                        </Form.Group>
-                      </Col>
-                      <Col md={4}>
-                        <Form.Group>
-                          <Form.Label className="small fw-semibold">Half-Day Threshold (Hours)</Form.Label>
-                          <Form.Control
-                            type="number"
-                            min="1"
-                            max="12"
-                            step="0.5"
-                            value={formData.halfDayThresholdHours}
-                            onChange={(e) => setFormData({ ...formData, halfDayThresholdHours: e.target.value })}
-                            disabled={!canUpdateAttendance}
-                          />
-                          <Form.Text className="extra-small text-muted">Less than this counts as Absent; from this up to a full day counts as Half Day</Form.Text>
-                        </Form.Group>
-                      </Col>
-                      <Col md={4}>
-                        <Form.Group>
-                          <Form.Label className="small fw-semibold">Full-Day Threshold (Hours)</Form.Label>
-                          <Form.Control
-                            type="number"
-                            min="1"
-                            max="24"
-                            step="0.5"
-                            value={formData.fullDayThresholdHours}
-                            onChange={(e) => setFormData({ ...formData, fullDayThresholdHours: e.target.value })}
-                            disabled={!canUpdateAttendance}
-                            aria-describedby="full-day-help"
-                          />
-                          <Form.Text id="full-day-help" className="extra-small text-muted">
-                            Real work (punch time minus the shift's lunch break) this long or more = Present. Empty = 7 h default.
-                          </Form.Text>
-                        </Form.Group>
-                      </Col>
-                      <Col md={12}>
-                        <div className="d-flex flex-wrap align-items-center gap-3">
-                          <Form.Check
-                            type="switch"
-                            id="late-deduction-switch"
-                            label="Cut half a day for repeated late coming"
-                            checked={Boolean(formData.lateDeductionEnabled)}
-                            onChange={(e) => setFormData({ ...formData, lateDeductionEnabled: e.target.checked })}
-                            disabled={!canUpdateAttendance}
-                          />
-                          {formData.lateDeductionEnabled && (
-                            <div className="d-flex align-items-center gap-2">
-                              <span className="small">Every</span>
-                              <Form.Control
-                                type="number"
-                                min="1"
-                                max="31"
-                                step="1"
-                                style={{ width: 80 }}
-                                aria-label="Late marks per half day"
-                                value={formData.latesPerHalfDay}
-                                onChange={(e) => setFormData({ ...formData, latesPerHalfDay: e.target.value })}
-                                disabled={!canUpdateAttendance}
-                              />
-                              <span className="small">late marks in a month = half day loss of pay</span>
-                            </div>
-                          )}
-                        </div>
-                        <Form.Text className="extra-small text-muted">
-                          Off by default. Only full days worked late are counted. Payroll shows each cut with its date.
-                        </Form.Text>
-                      </Col>
-                      <Col md={6}>
-                        <Form.Group>
-                          <Form.Label className="small fw-semibold">Grace Period Tolerance (Minutes)</Form.Label>
-                          <Form.Control
-                            type="number"
-                            min="0"
-                            max="120"
-                            value={formData.gracePeriodMinutes}
-                            onChange={(e) => setFormData({
-                              ...formData,
-                              gracePeriodMinutes: e.target.value,
-                              attendanceGracePeriod: e.target.value,
-                            })}
-                            disabled={!canUpdateAttendance}
-                          />
-                          <Form.Text className="extra-small text-muted">Forgiveness buffer before late penalties activate</Form.Text>
-                        </Form.Group>
-                      </Col>
-                    </Row>
-                  </div>
-
-                  {/* 4. Overtime & Shift Auto-Close */}
-                  <div className="card p-3 border rounded-3 bg-light">
-                    <h6 className="fw-bold text-dark mb-2 d-flex align-items-center gap-2">
-                      <FaShieldAlt className="text-warning" /> Overtime &amp; Auto-Clock-Out Policies
-                    </h6>
-                    <Row className="g-3">
-                      <Col md={6}>
-                        <Form.Check
-                          type="switch"
-                          id="orgOvertimeSwitch"
-                          label="Enable Overtime Calculation"
-                          checked={formData.overtimeEnabled}
-                          onChange={(e) => setFormData({ ...formData, overtimeEnabled: e.target.checked })}
-                          disabled={!canUpdateAttendance}
-                          className="fw-semibold mb-2"
-                        />
-                        <div className="ps-4">
-                          <Row className="g-2">
-                            <Col sm={6}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-semibold">Min Overtime (Mins)</Form.Label>
-                                <Form.Control
-                                  type="number"
-                                  size="sm"
-                                  min="0"
-                                  value={formData.minimumOvertimeMinutes}
-                                  onChange={(e) => setFormData({ ...formData, minimumOvertimeMinutes: e.target.value })}
-                                  disabled={!canUpdateAttendance || !formData.overtimeEnabled}
-                                />
-                              </Form.Group>
-                            </Col>
-                            <Col sm={6}>
-                              <Form.Group>
-                                <Form.Label className="extra-small fw-semibold">Max Overtime (Mins)</Form.Label>
-                                <Form.Control
-                                  type="number"
-                                  size="sm"
-                                  min="0"
-                                  value={formData.maximumOvertimeMinutes}
-                                  onChange={(e) => setFormData({ ...formData, maximumOvertimeMinutes: e.target.value })}
-                                  disabled={!canUpdateAttendance || !formData.overtimeEnabled}
-                                />
-                              </Form.Group>
-                            </Col>
-                          </Row>
-                        </div>
-                      </Col>
-
-                      <Col md={6}>
-                        <Form.Check
-                          type="switch"
-                          id="orgAutoCloseSwitch"
-                          label="Auto-Close Missing Clock-Out Shifts"
-                          checked={formData.autoCloseEnabled}
-                          onChange={(e) => setFormData({ ...formData, autoCloseEnabled: e.target.checked })}
-                          disabled={!canUpdateAttendance}
-                          className="fw-semibold mb-2"
-                        />
-                        <div className="ps-4">
-                          <Form.Group>
-                            <Form.Label className="extra-small fw-semibold">Auto-Close Cutoff Window (Hours)</Form.Label>
-                            <Form.Control
-                              type="number"
-                              size="sm"
-                              min="1"
-                              max="24"
-                              value={formData.autoCloseCutoffHours}
-                              onChange={(e) => setFormData({ ...formData, autoCloseCutoffHours: e.target.value })}
-                              disabled={!canUpdateAttendance || !formData.autoCloseEnabled}
-                            />
-                            <Form.Text className="extra-small text-muted">
-                              Automatically closes active sessions at shift end plus this window if punch-out is omitted. Overnight shifts are closed after their shift end, not at midnight.
-                            </Form.Text>
-                          </Form.Group>
-                        </div>
-                      </Col>
-                    </Row>
-
-                    <div className="org-punch-safety mt-4">
-                      <h6 className="fw-bold text-dark mb-1">Punch safety</h6>
-                      <p className="text-muted small mb-3">
-                        Stops one person punching for another. Both are off by default.
-                      </p>
-                      <Row className="g-3">
-                        <Col md={6}>
-                          <Form.Check
-                            type="switch"
-                            id="orgRegisteredDeviceSwitch"
-                            label="Registered devices only"
-                            checked={Boolean(formData.requireRegisteredDevice)}
-                            onChange={(e) => setFormData({ ...formData, requireRegisteredDevice: e.target.checked })}
-                            disabled={!canUpdateAttendance}
-                            className="fw-semibold mb-1"
-                          />
-                          <div className="ps-4 extra-small text-muted">
-                            Each employee's first phone or computer is approved automatically. A new device needs
-                            approval in <a href="/attendance?tab=devices">Attendance &rsaquo; Punch devices</a>.
-                          </div>
-                        </Col>
-                        <Col md={6}>
-                          <Form.Group>
-                            <Form.Label className="extra-small fw-semibold">Selfie when punching</Form.Label>
-                            <Form.Select
-                              size="sm"
-                              value={formData.selfieRequiredFor || "NONE"}
-                              onChange={(e) => setFormData({ ...formData, selfieRequiredFor: e.target.value })}
-                              disabled={!canUpdateAttendance}
-                            >
-                              <option value="NONE">Not required</option>
-                              <option value="FIELD">Field staff only</option>
-                              <option value="ALL">Everyone</option>
-                            </Form.Select>
-                            <Form.Text className="extra-small text-muted">
-                              The photo is saved with the punch, and managers can see it in Daily Logs.
-                            </Form.Text>
-                          </Form.Group>
-                        </Col>
-                      </Row>
-                    </div>
-                  </div>
-                </div>
+                    <SettingRow label="Selfie when punching" help="The photo is saved with the punch. Managers see it in Daily Logs." htmlFor="org-selfie">
+                      <Form.Select id="org-selfie" value={formData.selfieRequiredFor || "NONE"} onChange={field("selfieRequiredFor")} disabled={attDisabled}>
+                        <option value="NONE">Not required</option>
+                        <option value="FIELD">Field staff only</option>
+                        <option value="ALL">Everyone</option>
+                      </Form.Select>
+                    </SettingRow>
+                  </SettingsGroup>
+                </>
               )}
 
-              {/* TAB 3: Leave & Approvals */}
               {activeTab === "leave" && (
-                <div>
-                  <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    Leave &amp; holidays
-                  </h5>
-                  <p className="text-muted small mb-3">
-                    Organisation-wide leave defaults. Leave types, yearly days and carry-forward are set per branch.
-                  </p>
-                  <div className="org-settings-linkbox mb-4">
-                    <div>
-                      <strong>Who approves leave?</strong> Set it in{" "}
-                      <a href="/approval-workflows">Approval Workflows</a>.
-                    </div>
-                    <div>
-                      <strong>Leave types and yearly days?</strong> Set them in{" "}
-                      <a href="/settings/branches?tab=leave">Branch Settings</a> or the branch's Leave Settings.
-                    </div>
-                  </div>
-
-                  <Row className="g-3">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Default Holiday Catalog</Form.Label>
-                        <Form.Select
-                          value={formData.defaultHolidayCalendarId}
-                          onChange={(e) => setFormData({ ...formData, defaultHolidayCalendarId: e.target.value })}
-                          disabled={!canUpdateLeave}
-                        >
-                          <option value="">-- Select Holiday Catalog --</option>
-                          {holidayCalendars.map((h) => (
-                            <option key={h._id} value={h._id}>{h.calendarName} ({h.year})</option>
-                          ))}
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={12}>
-                      <div className="small text-muted">
-                        Advance (negative) leave is allowed per leave type in Leave Settings.
-                      </div>
-                    </Col>
-                  </Row>
-                </div>
+                <>
+                  <SettingsHeader title="Leave & holidays" description="Company-wide holiday list. Leave types and yearly days are set per branch." />
+                  <SettingsGroup>
+                    <SettingRow label="Holiday list" help="Public holidays everyone gets off." htmlFor="org-holidays">
+                      <Form.Select id="org-holidays" value={formData.defaultHolidayCalendarId} onChange={field("defaultHolidayCalendarId")} disabled={!canUpdateLeave}>
+                        <option value="">Choose a holiday list</option>
+                        {holidayCalendars.map((h) => (
+                          <option key={h._id} value={h._id}>{h.calendarName} ({h.year})</option>
+                        ))}
+                      </Form.Select>
+                    </SettingRow>
+                    <SettingRow label="Who approves leave?" help="Set the approvers for each type of request.">
+                      <a className="st-link-btn" href="/approval-workflows">Open approval workflows</a>
+                    </SettingRow>
+                    <SettingRow label="Leave types and yearly days" help="Casual, sick and others, with carry-forward. Advance (negative) leave is set per leave type.">
+                      <a className="st-link-btn" href="/settings/branches?tab=leave">Open branch leave settings</a>
+                    </SettingRow>
+                  </SettingsGroup>
+                </>
               )}
 
-              {/* TAB 5: ID Codes & System Standards */}
               {activeTab === "system" && (
-                <div>
-                  <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                    Employee Code Format & Security Standards
-                  </h5>
-                  <p className="text-muted small mb-4">
-                    Control automatic employee code generation sequence, file upload thresholds, and session timeout policies.
-                  </p>
-
-                  <Row className="g-3">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Employee Code Prefix</Form.Label>
-                        <Form.Control
-                          placeholder="e.g. EMP, FLMT"
-                          value={formData.employeeCodePrefix}
-                          onChange={(e) => setFormData({ ...formData, employeeCodePrefix: e.target.value.toUpperCase() })}
-                          disabled={!canUpdateSystem}
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Starting Sequence Number</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="1"
-                          value={formData.employeeCodeStartingNumber}
-                          onChange={(e) => setFormData({ ...formData, employeeCodeStartingNumber: e.target.value })}
-                          disabled={!canUpdateSystem}
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label className="small fw-semibold">Code Number Length (Digits)</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="1"
-                          max="12"
-                          value={formData.employeeCodeLength}
-                          onChange={(e) => setFormData({ ...formData, employeeCodeLength: e.target.value })}
-                          disabled={!canUpdateSystem}
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={12}>
-                      <div className="p-3 bg-light rounded border">
-                        <Form.Check
-                          type="checkbox"
-                          id="autoGenEmpCodeCheck"
-                          label="Auto-generate Employee Code on New User Creation"
-                          checked={formData.autoGenerateEmployeeCode}
-                          onChange={(e) => setFormData({ ...formData, autoGenerateEmployeeCode: e.target.checked })}
-                          disabled={!canUpdateSystem}
-                        />
-                        <div className="small text-muted mt-1">
-                          Example generated code preview: <strong>{String(formData.employeeCodePrefix || "EMP").toUpperCase().replace(/[^A-Z0-9]/g, "") || "EMP"}{String(Math.max(1, Math.floor(Number(formData.employeeCodeStartingNumber)) || 1)).padStart(Math.min(12, Math.max(1, Math.floor(Number(formData.employeeCodeLength)) || 4)), "0")}</strong>
-                        </div>
-                      </div>
-                    </Col>
-                  </Row>
-                </div>
+                <>
+                  <SettingsHeader title="Employee codes" description="How employee IDs are made for new staff." />
+                  <SettingsGroup>
+                    <SwitchRow
+                      id="autoGenEmpCodeCheck"
+                      label="Create employee codes automatically"
+                      help="A new employee gets the next code when they are added."
+                      checked={formData.autoGenerateEmployeeCode}
+                      onChange={(v) => setFormData((prev) => ({ ...prev, autoGenerateEmployeeCode: v }))}
+                      disabled={!canUpdateSystem}
+                    />
+                    <SettingRow label="Prefix" help="Letters at the start, for example EMP." htmlFor="org-code-prefix">
+                      <Form.Control id="org-code-prefix" placeholder="EMP" value={formData.employeeCodePrefix} onChange={(e) => setFormData((prev) => ({ ...prev, employeeCodePrefix: e.target.value.toUpperCase() }))} disabled={!canUpdateSystem} />
+                    </SettingRow>
+                    <SettingRow label="Start from number" htmlFor="org-code-start">
+                      <Form.Control id="org-code-start" type="number" min="1" value={formData.employeeCodeStartingNumber} onChange={field("employeeCodeStartingNumber")} disabled={!canUpdateSystem} />
+                    </SettingRow>
+                    <SettingRow label="Number length" help="Zeros are added in front to reach this length." htmlFor="org-code-length">
+                      <UnitInput id="org-code-length" unit="digits" min="1" max="12" value={formData.employeeCodeLength} onChange={field("employeeCodeLength")} disabled={!canUpdateSystem} />
+                    </SettingRow>
+                    <SettingRow label="Example">
+                      <span className="st-code-preview">{codePreview}</span>
+                    </SettingRow>
+                  </SettingsGroup>
+                </>
               )}
 
-              {/* ── Sticky Save Actions Footer ── */}
-              <div className="org-settings-footer mt-4">
-                <Button
-                  variant="outline-secondary"
-                  size="sm"
-                  onClick={() => loadData({ force: true })}
-                  disabled={saveLoading || loadState !== "ready"}
-                >
-                  Discard Changes
-                </Button>
-                <div className="d-flex align-items-center gap-3">
-                  {!canPersistActiveTab && (
-                    <span className="text-muted small d-flex align-items-center gap-2">
-                      <FaShieldAlt className="text-secondary" />
-                      Read-only: your role cannot update this tab.
-                    </span>
-                  )}
-                  <Button
-                    variant="success"
-                    className="org-action-btn"
-                    type="submit"
-                    disabled={
-                      saveLoading ||
-                      loadState !== "ready" ||
-                      !canPersistActiveTab ||
-                      !isAttendanceValidForSave
-                    }
-                    title={
-                      !canPersistActiveTab
-                        ? "You do not have permission to update this settings tab"
-                        : loadState !== "ready"
-                          ? "Wait for settings to load successfully before saving"
-                          : undefined
-                    }
-                  >
-                    <FaSave className="me-2" />
-                    {saveLoading ? "Saving Settings..." : "Save Settings"}
-                  </Button>
-                </div>
-              </div>
+              <SaveBar
+                dirty={isDirty}
+                saving={saveLoading}
+                onDiscard={discardChanges}
+                saveDisabled={loadState !== "ready" || !canPersistActiveTab || !isAttendanceValidForSave}
+                saveTitle={
+                  !canPersistActiveTab
+                    ? "You do not have permission to change these settings"
+                    : !isAttendanceValidForSave
+                      ? "Add the office location or Wi-Fi IP for the chosen rule first"
+                      : undefined
+                }
+                readOnlyNote={!canPersistActiveTab ? "View only: your role cannot change these settings." : null}
+              />
             </Form>
           )}
         </div>

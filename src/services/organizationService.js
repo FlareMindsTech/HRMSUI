@@ -1332,3 +1332,25 @@ export const checkOrganizationAvailability = async ({
   }
 };
 
+
+// ── Plan upgrade requests ──
+export const fetchPlanCatalog = async () => {
+  const res = await apiFetch("/organization/plan-catalog", { method: "GET" });
+  if (!res.ok) throw apiError(res, "Could not load plans.");
+  return res.data?.data || [];
+};
+
+export const fetchMyPlanRequest = async () => {
+  const res = await apiFetch("/organization/plan-requests/mine", { method: "GET" });
+  if (!res.ok) throw apiError(res, "Could not load your plan request.");
+  return res.data?.data || null;
+};
+
+export const createPlanRequest = async (payload) => {
+  const res = await apiFetch("/organization/plan-requests", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw apiError(res, "Could not send your plan request.");
+  return res.data;
+};

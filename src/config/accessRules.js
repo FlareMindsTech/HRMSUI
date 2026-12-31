@@ -125,6 +125,10 @@ export const isRuleAllowed = (access, rule = {}) => {
 const COMPANY_PROFILE_RULE = {
   anyPermissions: ['organization.company.view', 'organization.view'],
 };
+// Same check the server uses for GET /organization/plan-usage.
+const PLAN_BILLING_RULE = {
+  anyPermissions: ['organizationSettings.view', 'organization.view', 'finance.mis.view'],
+};
 const BRANCHES_RULE = {
   anyPermissions: ['organization.branches.view', 'branch.view'],
 };
@@ -345,6 +349,7 @@ const NAV_RULES = {
   '/people/teams': { anyPermissions: ['team.view'] },
   '/people/hierarchy': { anyPermissions: ['people.hierarchy.view', 'reportingHierarchy.view'] },
   '/organisation': COMPANY_PROFILE_RULE,
+  '/organisation/subscription': PLAN_BILLING_RULE,
   '/organisation/branches': BRANCHES_RULE,
   '/branches': BRANCHES_RULE,
   '/organisation/departments': ORG_DEPARTMENTS_RULE,
@@ -425,6 +430,7 @@ const NAV_RULES = {
   '/platform': { platformOnly: true },
   '/platform/organizations': { platformOnly: true },
   '/platform/plans': { platformOnly: true },
+  '/platform/plan-requests': { platformOnly: true },
   '/platform/audit-logs': { platformOnly: true },
 };
 
@@ -498,12 +504,13 @@ export const canSeeAttendanceTab = (access, tabKey = 'overview') => {
 // Section-level visibility for the sidebar and top navbar. A section is shown
 // only when at least one of its navigation items is visible.
 export const SECTION_NAV_ITEMS = {
-  platform: ['/platform', '/platform/organizations', '/platform/plans', '/platform/audit-logs'],
+  platform: ['/platform', '/platform/organizations', '/platform/plans', '/platform/plan-requests', '/platform/audit-logs'],
   home: ['/dashboard', '/attendance', '/projects'],
   dashboard: ['/dashboard'],
   organization: [
     '/organisation',
     '/organisation/branches',
+    '/organisation/subscription',
     '/organisation/departments',
     '/organisation/designations',
     '/organisation/job-grades',

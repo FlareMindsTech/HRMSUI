@@ -837,3 +837,36 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Explains why Complete & activate is not available yet. */
+.cws-blocker {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--status-warning-border, #f3dcb4);
+  background: var(--status-warning-tint, #fdf4e6);
+  border-radius: 12px;
+}
+.cws-blocker-icon {
+  color: var(--status-warning, #b87a14);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.cws-blocker-title {
+  font-weight: 650;
+  font-size: 0.9rem;
+  color: var(--ink-primary, #0f172a);
+}
+.cws-blocker-text {
+  font-size: 0.8125rem;
+  color: var(--ink-secondary, #475569);
+  margin-top: 2px;
+}
+.cws-blocker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}

@@ -1,0 +1,40 @@
+.plan-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  margin: 0 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  border: 1px solid transparent;
+}
+.plan-notice--info { background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }
+.plan-notice--warning { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.plan-notice--danger { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.plan-notice-limits { opacity: 0.85; }
+.plan-notice-btn { white-space: nowrap; background: #fff; }
+.plan-welcome-list { list-style: none; padding: 0; margin: 0 0 14px; border: 1px solid var(--bs-border-color, #e5e7eb); border-radius: 10px; }
+.plan-welcome-list li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 14px; font-size: 14px; }
+.plan-welcome-list li + li { border-top: 1px solid var(--bs-border-color, #e5e7eb); }
+.plan-welcome-list li span { color: #6b7280; }
+@media (max-width: 575px) {
+  .plan-notice { flex-wrap: wrap; }
+}
+.upgrade-plan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.upgrade-plan-card {
+  text-align: left;
+  border: 1.5px solid var(--bs-border-color, #e5e7eb);
+  border-radius: 12px;
+  padding: 14px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.upgrade-plan-card:hover:not(:disabled) { border-color: #94a3b8; }
+.upgrade-plan-card.is-selected { border-color: #0f172a; box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.08); }
+.upgrade-plan-card:disabled { opacity: 0.6; cursor: not-allowed; }
+.upgrade-plan-price { font-size: 22px; font-weight: 700; margin: 6px 0 8px; }
+.upgrade-plan-price span { font-size: 12px; font-weight: 500; color: #6b7280; margin-left: 2px; }
+.upgrade-plan-card ul { list-style: none; padding: 0; margin: 0; font-size: 12.5px; color: #475569; }
+.upgrade-plan-card li { padding: 2px 0; }
+.plan-notice-btn--primary { background: #0f172a; color: #fff; }

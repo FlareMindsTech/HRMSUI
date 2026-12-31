@@ -5959,10 +5959,10 @@ function HrOnboarding() {
           <div className="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-2">
             <div>
               <div className="fw-bold small text-dark">
-                Finish core setup to complete onboarding: {coreSetupState.completedCount} of {coreSetupState.totalCount} done
+                Company setup: {coreSetupState.completedCount} of {coreSetupState.totalCount} done
               </div>
               <div className="extra-small text-muted">
-                You can browse and start onboarding drafts now. Complete &amp; Activate requires all {coreSetupState.totalCount} required settings.
+                You can add employees and fill their details now. They can be activated (login, attendance, payroll) only after these {coreSetupState.totalCount} are set up.
               </div>
             </div>
             <div className="d-flex flex-wrap align-items-center gap-2">

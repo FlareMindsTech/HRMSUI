@@ -10,6 +10,8 @@ import OrgSetupWizard from "../Components/Organisation/OrgSetupWizard";
 import LoadingSpinner from "../Components/Common/LoadingSpinner";
 import { SAAS_NAME } from "../config/brand";
 import Sidebar from "../Components/Sidebar/Sidebar";
+import PlanNotice from "../Components/Plan/PlanNotice";
+import PlatformRequestAlert from "../Components/Plan/PlatformRequestAlert";
 import PageSkeleton from "../Components/skeleton/PageSkeleton";
 import "./Layout.css";
 
@@ -150,6 +152,8 @@ export default function Layout() {
           className="th-workspace-content"
           id="main-content"
         >
+          <PlanNotice />
+          <PlatformRequestAlert />
           <React.Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </React.Suspense>
